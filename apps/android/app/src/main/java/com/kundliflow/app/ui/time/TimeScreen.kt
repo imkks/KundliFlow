@@ -26,7 +26,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -326,26 +325,15 @@ private fun ChaptersSubPage(
             }
         }
 
-        // 4. UPCOMING ANTARDASHAS Section (Stitch time_expansive.png)
+        // 4. UPCOMING ANTARDASHAS Section (Stitch time_v6.png — Data Below Title)
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("UPCOMING ANTARDASHAS", style = MaterialTheme.typography.titleLarge, color = KundliColors.TextMain)
-                Surface(
-                    color = KundliColors.Surface,
-                    border = BorderStroke(1.dp, KundliColors.SubtleDivider),
-                    shape = RoundedCornerShape(999.dp),
-                ) {
-                    Text(
-                        text = "${activeDasha.mahadashaLord} Maha",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = KundliColors.Gold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
-                }
+                Text(
+                    text = "${activeDasha.mahadashaLord} Mahadasha continuation",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = KundliColors.Gold,
+                )
             }
             val renderedUpcoming = if (state.upcomingPeriods.isNotEmpty()) {
                 state.upcomingPeriods
@@ -381,47 +369,56 @@ private fun ChaptersSubPage(
                                     .background(KundliColors.Gold),
                             )
                         }
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(10.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isMajor) KundliColors.Gold else KundliColors.Teal),
-                            )
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isMajor) KundliColors.Gold else KundliColors.Teal),
+                                )
                                 Text(
                                     text = item.title,
                                     style = MaterialTheme.typography.titleSmall,
                                     color = if (isMajor) KundliColors.Gold else KundliColors.TextMain,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
                                 )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Surface(
+                                    color = if (isMajor) KundliColors.Gold.copy(alpha = 0.14f) else KundliColors.Teal.copy(alpha = 0.14f),
+                                    border = BorderStroke(1.dp, if (isMajor) KundliColors.GoldHairline else KundliColors.Teal.copy(alpha = 0.35f)),
+                                    shape = RoundedCornerShape(999.dp),
+                                ) {
+                                    Text(
+                                        text = item.dateRange,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isMajor) KundliColors.Gold else KundliColors.Teal,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                    )
+                                }
                                 Text(
                                     text = item.subtitle,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = KundliColors.TextMuted,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            Surface(
-                                color = KundliColors.SurfaceRecessed,
-                                border = BorderStroke(1.dp, KundliColors.SubtleDivider),
-                                shape = RoundedCornerShape(999.dp),
-                            ) {
-                                Text(
-                                    text = item.dateRange,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (isMajor) KundliColors.Gold else KundliColors.Teal,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                    modifier = Modifier.weight(1f),
                                 )
                             }
                         }
@@ -440,14 +437,28 @@ private fun ChaptersSubPage(
             )
         }
 
-        // 6. TRANSITS & SKY MOVERS Vertical Cards + Sade Sati Status (Stitch time_expansive.png)
+        // 6. TRANSITS & SKY MOVERS Vertical Cards + Sade Sati Status (Data Below Title)
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("TRANSITS & SKY MOVERS", style = MaterialTheme.typography.titleLarge, color = KundliColors.TextMain)
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "TRANSITS & SKY MOVERS",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = KundliColors.TextMain,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "Live planetary transits mapped to your chart",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = KundliColors.TextMuted,
+                        maxLines = 1,
+                    )
+                }
                 Surface(
                     color = KundliColors.Teal.copy(alpha = 0.14f),
                     border = BorderStroke(1.dp, KundliColors.Teal.copy(alpha = 0.4f)),
@@ -455,10 +466,12 @@ private fun ChaptersSubPage(
                     modifier = Modifier.clickable { onJumpToTab(1) },
                 ) {
                     Text(
-                        text = "LIVE GOCHAR",
+                        text = "Gochar →",
                         style = MaterialTheme.typography.labelSmall,
                         color = KundliColors.Teal,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                     )
                 }
             }
@@ -700,10 +713,18 @@ private fun MahadashaHorizonRibbon(
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("● $activeMahadashaLord ($activeRange)", style = MaterialTheme.typography.labelSmall, color = KundliColors.Gold)
-                    Text("Total span: 120 Years", style = MaterialTheme.typography.labelSmall, color = KundliColors.TextMuted)
+                    Text(
+                        text = "● $activeMahadashaLord ($activeRange)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = KundliColors.Gold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text("120-Year Span", style = MaterialTheme.typography.labelSmall, color = KundliColors.TextMuted, maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -721,53 +742,96 @@ private fun TransitsSubPage(state: TimeTabState) {
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 14.dp)
-            .padding(bottom = 100.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = 20.dp, vertical = 16.dp)
+            .padding(bottom = 116.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Surface(
             color = KundliColors.Surface,
             border = BorderStroke(1.dp, KundliColors.GoldHairline),
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(18.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("SADE SATI", style = MaterialTheme.typography.labelMedium, color = KundliColors.Gold)
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("SADE SATI STATUS", style = MaterialTheme.typography.labelSmall, color = KundliColors.Gold)
                 Text(state.sadeSatiStatus, style = MaterialTheme.typography.titleMedium, color = KundliColors.TextMain)
             }
         }
 
-        // Horizontal Planet Filter Rail
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // Horizontal Stitch Planet Filter Pill Rail
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
-                FilterChip(
-                    selected = selectedPlanet == null,
-                    onClick = { selectedPlanet = null },
-                    label = { Text("All (${state.skyMovers.size})") },
-                )
+                val active = selectedPlanet == null
+                Surface(
+                    color = if (active) KundliColors.Gold else KundliColors.Surface,
+                    border = BorderStroke(1.dp, if (active) KundliColors.Gold else KundliColors.SubtleDivider),
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier.clickable { selectedPlanet = null },
+                ) {
+                    Text(
+                        text = if (active) "● All (${state.skyMovers.size})" else "All (${state.skyMovers.size})",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (active) KundliColors.OrbInk else KundliColors.TextMuted,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    )
+                }
             }
             items(state.skyMovers.map { it.planet }.distinct()) { p ->
-                FilterChip(
-                    selected = selectedPlanet == p,
-                    onClick = { selectedPlanet = if (selectedPlanet == p) null else p },
-                    label = { Text(p.displayName) },
-                )
+                val active = selectedPlanet == p
+                Surface(
+                    color = if (active) KundliColors.Gold else KundliColors.Surface,
+                    border = BorderStroke(1.dp, if (active) KundliColors.Gold else KundliColors.SubtleDivider),
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier.clickable { selectedPlanet = if (active) null else p },
+                ) {
+                    Text(
+                        text = if (active) "● ${p.displayName}" else p.displayName,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (active) KundliColors.OrbInk else KundliColors.TextMuted,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    )
+                }
             }
         }
 
         filtered.forEach { mover ->
             Surface(
                 color = KundliColors.Surface,
-                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, KundliColors.SubtleDivider),
+                shape = RoundedCornerShape(18.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("${mover.planet.displayName} in ${mover.signName}", style = MaterialTheme.typography.titleMedium, color = KundliColors.TextMain)
-                        Text("H${mover.houseFromLagna} Lagna · H${mover.houseFromMoon} Moon", style = TelemetryNumberStyle, color = KundliColors.Gold)
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Data Below Title: full planet+sign title on line 1, house coordinates cleanly below
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            text = "${mover.planet.displayName} in ${mover.signName}",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = KundliColors.TextMain,
+                        )
+                        Text(
+                            text = "House ${mover.houseFromLagna} from Lagna · House ${mover.houseFromMoon} from Moon",
+                            style = TelemetryNumberStyle,
+                            color = KundliColors.Gold,
+                        )
                     }
-                    Text(mover.plainMeaning, style = MaterialTheme.typography.bodySmall, color = KundliColors.TextMuted)
-                    Text("${mover.vedhaNote} · ${mover.kakshyaLabel}", style = MaterialTheme.typography.labelMedium, color = KundliColors.Teal)
+                    Text(
+                        text = mover.plainMeaning,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = KundliColors.TextMain.copy(alpha = 0.86f),
+                    )
+                    Surface(
+                        color = KundliColors.SurfaceRecessed,
+                        border = BorderStroke(1.dp, KundliColors.Teal.copy(alpha = 0.3f)),
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Text(
+                            text = "${mover.vedhaNote} · ${mover.kakshyaLabel}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = KundliColors.Teal,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
+                    }
                 }
             }
         }

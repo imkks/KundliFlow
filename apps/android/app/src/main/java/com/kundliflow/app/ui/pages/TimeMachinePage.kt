@@ -2,6 +2,7 @@ package com.kundliflow.app.ui.pages
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +28,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -123,11 +123,20 @@ fun TimeMachinePage(
 
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(nearbyYears) { yr ->
-                    FilterChip(
-                        selected = selectedYear == yr,
-                        onClick = { selectedYear = yr },
-                        label = { Text("$yr", style = TelemetryNumberStyle) },
-                    )
+                    val active = selectedYear == yr
+                    Surface(
+                        color = if (active) KundliColors.Gold else KundliColors.Surface,
+                        border = BorderStroke(1.dp, if (active) KundliColors.Gold else KundliColors.SubtleDivider),
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.clickable { selectedYear = yr },
+                    ) {
+                        Text(
+                            text = if (active) "● $yr" else "$yr",
+                            style = TelemetryNumberStyle,
+                            color = if (active) KundliColors.OrbInk else KundliColors.TextMuted,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                        )
+                    }
                 }
             }
 
@@ -164,16 +173,31 @@ fun TimeMachinePage(
                 milestones.forEach { m ->
                     val yr = m.eventDate.take(4).toIntOrNull()
                     Surface(
-                        color = KundliColors.SurfaceAlt,
-                        shape = RoundedCornerShape(14.dp),
+                        color = KundliColors.Surface,
+                        border = BorderStroke(1.dp, KundliColors.SubtleDivider),
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(m.title, style = MaterialTheme.typography.titleMedium, color = KundliColors.TextMain)
-                                Text(m.eventDate, style = TelemetryNumberStyle, color = KundliColors.Gold)
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(m.title, style = MaterialTheme.typography.titleMedium, color = KundliColors.TextMain)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Surface(
+                                    color = KundliColors.Gold.copy(alpha = 0.14f),
+                                    border = BorderStroke(1.dp, KundliColors.GoldHairline),
+                                    shape = RoundedCornerShape(999.dp),
+                                ) {
+                                    Text(
+                                        text = m.eventDate,
+                                        style = TelemetryNumberStyle,
+                                        color = KundliColors.Gold,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp),
+                                    )
+                                }
+                                Text(m.category.uppercase(), style = MaterialTheme.typography.labelSmall, color = KundliColors.Teal)
                             }
-                            Text(m.category.uppercase(), style = MaterialTheme.typography.labelMedium, color = KundliColors.Teal)
                             if (yr != null) {
                                 Text(lookupDashaForYear(yr), style = MaterialTheme.typography.bodySmall, color = KundliColors.TextMuted)
                             }
@@ -211,9 +235,25 @@ private fun AddMilestoneModal(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("Add Milestone", style = MaterialTheme.typography.headlineSmall)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 listOf("Career", "Move", "Relationship", "Health", "Breakthrough").forEach { cat ->
-                    FilterChip(selected = category == cat, onClick = { category = cat }, label = { Text(cat) })
+                    val active = category == cat
+                    Surface(
+                        color = if (active) KundliColors.Gold else KundliColors.SurfaceRecessed,
+                        border = BorderStroke(1.dp, if (active) KundliColors.Gold else KundliColors.SubtleDivider),
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.clickable { category = cat },
+                    ) {
+                        Text(
+                            text = if (active) "● $cat" else cat,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (active) KundliColors.OrbInk else KundliColors.TextMuted,
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+                        )
+                    }
                 }
             }
             OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("What happened?") }, modifier = Modifier.fillMaxWidth(), singleLine = true)

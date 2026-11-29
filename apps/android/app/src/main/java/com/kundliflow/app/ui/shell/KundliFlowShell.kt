@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -152,7 +153,9 @@ fun KundliFlowShell(
             ModalDrawerSheet(
                 drawerContainerColor = KundliColors.Surface,
                 drawerContentColor = KundliColors.TextMain,
-                modifier = Modifier.width(310.dp),
+                modifier = Modifier
+                    .fillMaxWidth(0.86f)
+                    .widthIn(min = 304.dp, max = 328.dp),
             ) {
                 Column(
                     modifier = Modifier
@@ -160,22 +163,23 @@ fun KundliFlowShell(
                         .statusBarsPadding()
                         .navigationBarsPadding()
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
-                    // Drawer Brand Header (Stitch drawer.png)
+                    // 1. Drawer Brand Header (Stitch drawer_v6.png)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Row(
+                            modifier = Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(32.dp)
+                                    .size(36.dp)
                                     .clip(CircleShape)
                                     .background(KundliColors.SurfaceRecessed)
                                     .border(1.5.dp, KundliColors.Gold, CircleShape),
@@ -183,86 +187,98 @@ fun KundliFlowShell(
                             ) {
                                 Text("✦", style = MaterialTheme.typography.labelLarge, color = KundliColors.Gold)
                             }
-                            Column {
+                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                 Text(
                                     text = "KUNDLIFLOW",
                                     style = MaterialTheme.typography.titleLarge,
                                     color = KundliColors.TextMain,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     text = "VEDIC ASTROLOGY",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = KundliColors.TextMuted,
+                                    color = KundliColors.Gold,
+                                    maxLines = 1,
                                 )
                             }
                         }
-                        IconButton(onClick = { closeDrawerAnd { onNavigatePage(AppPage.SettingsAndVault) } }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Settings,
-                                contentDescription = "Settings and Data Vault",
-                                tint = KundliColors.TextMuted,
-                            )
+                        Surface(
+                            color = KundliColors.SurfaceRecessed,
+                            border = BorderStroke(1.dp, KundliColors.SubtleDivider),
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clickable { closeDrawerAnd { onNavigatePage(AppPage.SettingsAndVault) } },
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Settings,
+                                    contentDescription = "Settings and Data Vault",
+                                    tint = KundliColors.TextMuted,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         }
                     }
 
-                    // Active Profile Card (Stitch drawer.png: Cinzel name + inline Band pill + Edit >)
+                    // 2. Active Profile Card (Stitch drawer_v6.png: Data Below Title — zero single-line crush)
                     Surface(
                         color = KundliColors.SurfaceAlt.copy(alpha = 0.72f),
                         border = BorderStroke(1.dp, KundliColors.GoldHairline),
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(18.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { closeDrawerAnd { onSelectDestination(MainDestination.Today) } },
                     ) {
                         Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Row(
+                                Text(
+                                    text = activeProfileName.uppercase(),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = KundliColors.TextMain,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Text(
-                                        text = activeProfileName.uppercase(),
-                                        style = MaterialTheme.typography.titleLarge,
-                                        color = KundliColors.TextMain,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    if (!liveSkyBandLabel.isNullOrBlank()) {
-                                        Surface(
-                                            color = liveSkyBandColor.copy(alpha = 0.16f),
-                                            border = BorderStroke(1.dp, liveSkyBandColor.copy(alpha = 0.45f)),
-                                            shape = RoundedCornerShape(999.dp),
-                                        ) {
-                                            Text(
-                                                text = "● $liveSkyBandLabel",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = liveSkyBandColor,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                            )
-                                        }
-                                    }
-                                }
+                                )
                                 Surface(
                                     color = KundliColors.SurfaceRecessed,
                                     border = BorderStroke(1.dp, KundliColors.GoldHairline),
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(999.dp),
                                     modifier = Modifier.clickable {
                                         closeDrawerAnd { onNavigatePage(AppPage.SettingsAndVault) }
                                     },
                                 ) {
                                     Text(
-                                        text = "Edit >",
+                                        text = "Edit ›",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = KundliColors.Gold,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                                    )
+                                }
+                            }
+                            if (!liveSkyBandLabel.isNullOrBlank()) {
+                                Surface(
+                                    color = liveSkyBandColor.copy(alpha = 0.16f),
+                                    border = BorderStroke(1.dp, liveSkyBandColor.copy(alpha = 0.45f)),
+                                    shape = RoundedCornerShape(999.dp),
+                                ) {
+                                    Text(
+                                        text = "● $liveSkyBandLabel",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = liveSkyBandColor,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
                                     )
                                 }
                             }
@@ -270,8 +286,8 @@ fun KundliFlowShell(
                                 Text(
                                     text = activeProfileSubtitle,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = KundliColors.TextMain.copy(alpha = 0.85f),
-                                    maxLines = 1,
+                                    color = KundliColors.TextMain.copy(alpha = 0.92f),
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
@@ -280,291 +296,300 @@ fun KundliFlowShell(
                                     text = liveSkySubtitle,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = KundliColors.TextMuted,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
                     }
 
-                    // Horizontal Orbit Profile Switcher Rail
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("YOUR ORBIT", style = MaterialTheme.typography.labelSmall, color = KundliColors.TextMuted)
-                        Text(
-                            text = "${savedProfiles.size} charts cached",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = KundliColors.TextMuted,
-                        )
-                    }
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(end = 4.dp),
-                    ) {
-                        items(savedProfiles, key = { it.id }) { prof ->
-                            val isActive = prof.id == activeProfileId
-                            val ringColor = prof.todayBand?.color ?: if (isActive) KundliColors.Gold else KundliColors.SubtleDivider
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier
-                                    .width(64.dp)
-                                    .clickable {
-                                        closeDrawerAnd { onSelectProfile(prof.id) }
-                                    },
-                            ) {
-                                Box(modifier = Modifier.size(48.dp)) {
+                    // 3. YOUR ORBIT Section (Stacked header + horizontal avatar rail)
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("YOUR ORBIT", style = MaterialTheme.typography.labelMedium, color = KundliColors.TextMain)
+                            Text(
+                                text = "${savedProfiles.size} chart${if (savedProfiles.size == 1) "" else "s"} saved locally",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = KundliColors.TextMuted,
+                            )
+                        }
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            contentPadding = PaddingValues(end = 4.dp),
+                        ) {
+                            items(savedProfiles, key = { it.id }) { prof ->
+                                val isActive = prof.id == activeProfileId
+                                val ringColor = prof.todayBand?.color ?: if (isActive) KundliColors.Gold else KundliColors.SubtleDivider
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .width(60.dp)
+                                        .clickable {
+                                            closeDrawerAnd { onSelectProfile(prof.id) }
+                                        },
+                                ) {
+                                    Box(modifier = Modifier.size(48.dp)) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(46.dp)
+                                                .align(Alignment.Center)
+                                                .clip(CircleShape)
+                                                .background(if (isActive) KundliColors.SurfaceAlt else KundliColors.BgInk)
+                                                .border(if (isActive) 2.dp else 1.5.dp, ringColor, CircleShape),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                text = prof.name.take(2).uppercase(),
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = if (isActive) KundliColors.Gold else KundliColors.TextMain,
+                                            )
+                                        }
+                                        if (prof.todayBand != null) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(11.dp)
+                                                    .align(Alignment.BottomEnd)
+                                                    .clip(CircleShape)
+                                                    .background(prof.todayBand.color)
+                                                    .border(1.5.dp, KundliColors.Surface, CircleShape),
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.height(5.dp))
+                                    Text(
+                                        text = prof.name,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (isActive) KundliColors.Gold else KundliColors.TextMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            item {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .width(60.dp)
+                                        .clickable { closeDrawerAnd(onAddProfile) },
+                                ) {
                                     Box(
                                         modifier = Modifier
                                             .size(46.dp)
-                                            .align(Alignment.Center)
                                             .clip(CircleShape)
-                                            .background(if (isActive) KundliColors.SurfaceAlt else KundliColors.BgInk)
-                                            .border(if (isActive) 2.dp else 1.5.dp, ringColor, CircleShape),
+                                            .background(KundliColors.BgInk)
+                                            .border(1.dp, KundliColors.Teal.copy(alpha = 0.6f), CircleShape),
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        Text(
-                                            text = prof.name.take(2).uppercase(),
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = if (isActive) KundliColors.Gold else KundliColors.TextMain,
-                                        )
+                                        Icon(Icons.Rounded.Add, contentDescription = "Add chart", tint = KundliColors.Teal)
                                     }
-                                    if (prof.todayBand != null) {
-                                        Box(
+                                    Spacer(Modifier.height(5.dp))
+                                    Text("+ Add", style = MaterialTheme.typography.labelMedium, color = KundliColors.Teal)
+                                }
+                            }
+                        }
+                    }
+
+                    // 4. READING DEPTH & CHART STYLE Controls (Apt spacing & clear headings)
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("READING DEPTH", style = MaterialTheme.typography.labelSmall, color = KundliColors.TextMuted)
+                            Surface(
+                                color = KundliColors.SurfaceRecessed,
+                                border = BorderStroke(1.dp, KundliColors.SubtleDivider),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(modifier = Modifier.padding(4.dp)) {
+                                    listOf("simple" to "Simple", "balanced" to "Balanced", "full" to "Full").forEach { (id, label) ->
+                                        val active = detailLevel == id
+                                        Surface(
+                                            color = if (active) KundliColors.SurfaceAlt else Color.Transparent,
+                                            border = if (active) BorderStroke(1.dp, KundliColors.GoldHairline) else null,
+                                            shape = RoundedCornerShape(9.dp),
                                             modifier = Modifier
-                                                .size(11.dp)
-                                                .align(Alignment.BottomEnd)
-                                                .clip(CircleShape)
-                                                .background(prof.todayBand.color)
-                                                .border(1.5.dp, KundliColors.Surface, CircleShape),
-                                        )
+                                                .weight(1f)
+                                                .clickable { onChangeDetailLevel(id) },
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.padding(vertical = 9.dp, horizontal = 4.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text(
+                                                    text = if (active) "● $label" else label,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (active) KundliColors.Gold else KundliColors.TextMuted,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                )
+                                            }
+                                        }
                                     }
                                 }
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = prof.name,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (isActive) KundliColors.Gold else KundliColors.TextMuted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                            }
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("CHART STYLE", style = MaterialTheme.typography.labelSmall, color = KundliColors.TextMuted)
+                            Surface(
+                                color = KundliColors.SurfaceRecessed,
+                                border = BorderStroke(1.dp, KundliColors.SubtleDivider),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(modifier = Modifier.padding(4.dp)) {
+                                    listOf("NORTH" to "North Indian", "SOUTH" to "South Indian").forEach { (id, label) ->
+                                        val active = chartStyle.equals(id, ignoreCase = true)
+                                        Surface(
+                                            color = if (active) KundliColors.SurfaceAlt else Color.Transparent,
+                                            border = if (active) BorderStroke(1.dp, KundliColors.GoldHairline) else null,
+                                            shape = RoundedCornerShape(9.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable { onChangeChartStyle(id) },
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.padding(vertical = 9.dp, horizontal = 4.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text(
+                                                    text = if (active) "● $label" else label,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (active) KundliColors.Gold else KundliColors.TextMuted,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 5. UTILITIES & STUDIOS (Grouped spacious card, Data Below Title on every row)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("UTILITIES & STUDIOS", style = MaterialTheme.typography.labelSmall, color = KundliColors.TextMuted)
+                        Surface(
+                            color = KundliColors.SurfaceRecessed.copy(alpha = 0.65f),
+                            border = BorderStroke(1.dp, KundliColors.SubtleDivider),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column {
+                                DrawerPageItem(
+                                    icon = Icons.Rounded.WorkspacePremium,
+                                    title = "Strengths, Yogas & SAV",
+                                    subtitle = "Shadbala · 337 Bindus · Dignities",
+                                    badgeText = if (activeYogasCount > 0) "$activeYogasCount active" else null,
+                                    badgeColor = KundliColors.Gold,
+                                    accent = KundliColors.Gold,
+                                    onClick = { closeDrawerAnd { onNavigatePage(AppPage.StrengthsAndYogas) } },
+                                )
+                                HorizontalDivider(color = KundliColors.SubtleDivider, modifier = Modifier.padding(horizontal = 14.dp))
+                                DrawerPageItem(
+                                    icon = Icons.Rounded.Build,
+                                    title = "Deep Calculation Tables",
+                                    subtitle = "Chalit · KP Sub-Lords · Varshaphal · Quant",
+                                    accent = KundliColors.Gold,
+                                    onClick = { closeDrawerAnd { onNavigatePage(AppPage.ToolsStudio) } },
+                                )
+                                HorizontalDivider(color = KundliColors.SubtleDivider, modifier = Modifier.padding(horizontal = 14.dp))
+                                DrawerPageItem(
+                                    icon = Icons.Rounded.Stars,
+                                    title = "Discovery Constellation",
+                                    subtitle = "Chart Journey",
+                                    badgeText = "$discoveryLitCount/$discoveryTotalCount lit",
+                                    badgeColor = KundliColors.Teal,
+                                    accent = KundliColors.Teal,
+                                    onClick = { closeDrawerAnd { onNavigatePage(AppPage.DiscoveryMap) } },
+                                )
+                                HorizontalDivider(color = KundliColors.SubtleDivider, modifier = Modifier.padding(horizontal = 14.dp))
+                                DrawerPageItem(
+                                    icon = Icons.Rounded.History,
+                                    title = "Time-Machine & Milestones",
+                                    subtitle = "1950–2060 Historical Calibration",
+                                    accent = KundliColors.Gold,
+                                    onClick = { closeDrawerAnd { onNavigatePage(AppPage.TimeMachine) } },
+                                )
+                                HorizontalDivider(color = KundliColors.SubtleDivider, modifier = Modifier.padding(horizontal = 14.dp))
+                                DrawerPageItem(
+                                    icon = Icons.Rounded.Timeline,
+                                    title = "24-Hora Sky Wave",
+                                    subtitle = "Hourly energy scrubber & city sky",
+                                    accent = KundliColors.Teal,
+                                    onClick = { closeDrawerAnd(onOpenTodayWave) },
+                                )
+                                HorizontalDivider(color = KundliColors.SubtleDivider, modifier = Modifier.padding(horizontal = 14.dp))
+                                DrawerPageItem(
+                                    icon = Icons.AutoMirrored.Rounded.MenuBook,
+                                    title = "Plain English Glossary",
+                                    subtitle = "22 classical terms explained simply",
+                                    accent = KundliColors.TextMain,
+                                    onClick = { closeDrawerAnd { onNavigatePage(AppPage.Glossary) } },
+                                )
+                                HorizontalDivider(color = KundliColors.SubtleDivider, modifier = Modifier.padding(horizontal = 14.dp))
+                                DrawerPageItem(
+                                    icon = Icons.Rounded.Share,
+                                    title = "Share 9:16 Blueprint",
+                                    subtitle = "Editorial natal sky wallpaper",
+                                    accent = KundliColors.Gold,
+                                    onClick = { closeDrawerAnd(onShareBlueprint) },
+                                )
+                                HorizontalDivider(color = KundliColors.SubtleDivider, modifier = Modifier.padding(horizontal = 14.dp))
+                                DrawerPageItem(
+                                    icon = Icons.Rounded.Settings,
+                                    title = "Settings & Data Vault",
+                                    subtitle = "Sync & JSON Backup",
+                                    badgeText = if (!signedInEmail.isNullOrBlank()) "Synced" else "Local Encrypted",
+                                    badgeColor = if (!signedInEmail.isNullOrBlank()) KundliColors.Teal else KundliColors.Teal,
+                                    accent = KundliColors.TextMuted,
+                                    onClick = { closeDrawerAnd { onNavigatePage(AppPage.SettingsAndVault) } },
                                 )
                             }
                         }
-                        item {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier
-                                    .width(64.dp)
-                                    .clickable { closeDrawerAnd(onAddProfile) },
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(46.dp)
-                                        .clip(CircleShape)
-                                        .background(KundliColors.BgInk)
-                                        .border(1.dp, KundliColors.Teal.copy(alpha = 0.6f), CircleShape),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(Icons.Rounded.Add, contentDescription = "Add chart", tint = KundliColors.Teal)
-                                }
-                                Spacer(Modifier.height(4.dp))
-                                Text("Add", style = MaterialTheme.typography.labelMedium, color = KundliColors.Teal)
-                            }
-                        }
                     }
 
-                    // Unified Segmented Reading Depth Bar (Stitch drawer.png)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("READING DEPTH", style = MaterialTheme.typography.labelSmall, color = KundliColors.TextMuted)
-                        Text(
-                            text = when (detailLevel) {
-                                "simple" -> "SIMPLE (L1)"
-                                "full" -> "FULL (L3)"
-                                else -> "BALANCED (L2)"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = KundliColors.Gold,
-                        )
-                    }
-                    Surface(
-                        color = KundliColors.SurfaceRecessed,
-                        border = BorderStroke(1.dp, KundliColors.SubtleDivider),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(modifier = Modifier.padding(3.dp)) {
-                            listOf("simple" to "Simple", "balanced" to "Balanced", "full" to "Full").forEach { (id, label) ->
-                                val active = detailLevel == id
-                                Surface(
-                                    color = if (active) KundliColors.SurfaceAlt else Color.Transparent,
-                                    border = if (active) BorderStroke(1.dp, KundliColors.GoldHairline) else null,
-                                    shape = RoundedCornerShape(9.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clickable { onChangeDetailLevel(id) },
-                                ) {
-                                    Box(
-                                        modifier = Modifier.padding(vertical = 8.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = if (active) KundliColors.Gold else KundliColors.TextMuted,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Unified 2-Way Chart Style Segmented Bar
-                    Surface(
-                        color = KundliColors.SurfaceRecessed,
-                        border = BorderStroke(1.dp, KundliColors.SubtleDivider),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(modifier = Modifier.padding(3.dp)) {
-                            listOf("NORTH" to "North Indian", "SOUTH" to "South Indian").forEach { (id, label) ->
-                                val active = chartStyle.equals(id, ignoreCase = true)
-                                Surface(
-                                    color = if (active) KundliColors.SurfaceAlt else Color.Transparent,
-                                    border = if (active) BorderStroke(1.dp, KundliColors.Teal.copy(alpha = 0.4f)) else null,
-                                    shape = RoundedCornerShape(9.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clickable { onChangeChartStyle(id) },
-                                ) {
-                                    Box(
-                                        modifier = Modifier.padding(vertical = 7.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (active) KundliColors.Teal else KundliColors.TextMuted,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    HorizontalDivider(color = KundliColors.SubtleDivider)
-
-                    // Explore & Specialist Studios (Stitch drawer.png rows with 36dp icon tiles + subtitles)
-                    Text("EXPLORE & SPECIALIST STUDIOS", style = MaterialTheme.typography.labelSmall, color = KundliColors.TextMuted)
-                    DrawerPageItem(
-                        icon = Icons.Rounded.WorkspacePremium,
-                        title = "Strengths, Yogas & SAV",
-                        subtitle = "Shadbala · 337 Bindus · Dignities",
-                        badgeText = if (activeYogasCount > 0) "$activeYogasCount" else null,
-                        badgeColor = KundliColors.Gold,
-                        accent = KundliColors.Gold,
-                        onClick = { closeDrawerAnd { onNavigatePage(AppPage.StrengthsAndYogas) } },
-                    )
-                    DrawerPageItem(
-                        icon = Icons.Rounded.Build,
-                        title = "Tools & Systems Studio",
-                        subtitle = "Chalit · KP Star-Lords · Varshaphal",
-                        accent = KundliColors.Gold,
-                        onClick = { closeDrawerAnd { onNavigatePage(AppPage.ToolsStudio) } },
-                    )
-                    DrawerPageItem(
-                        icon = Icons.Rounded.Stars,
-                        title = "Discovery Constellation",
-                        subtitle = "24-Node Chart Journey",
-                        badgeText = "$discoveryLitCount/$discoveryTotalCount",
-                        badgeColor = KundliColors.Teal,
-                        accent = KundliColors.Teal,
-                        onClick = { closeDrawerAnd { onNavigatePage(AppPage.DiscoveryMap) } },
-                    )
-                    DrawerPageItem(
-                        icon = Icons.Rounded.History,
-                        title = "Time-Machine & Milestones",
-                        subtitle = "1950–2060 Historical Calibration",
-                        accent = KundliColors.Gold,
-                        onClick = { closeDrawerAnd { onNavigatePage(AppPage.TimeMachine) } },
-                    )
-                    DrawerPageItem(
-                        icon = Icons.Rounded.Timeline,
-                        title = "Today's Wave & Almanac",
-                        subtitle = "24-Hora Scrubber · Monthly Calendar",
-                        accent = KundliColors.Teal,
-                        onClick = { closeDrawerAnd(onOpenTodayWave) },
-                    )
-                    DrawerPageItem(
-                        icon = Icons.AutoMirrored.Rounded.MenuBook,
-                        title = "Plain English Glossary",
-                        subtitle = "7 Categories · Vedic Lexicon",
-                        accent = KundliColors.TextMain,
-                        onClick = { closeDrawerAnd { onNavigatePage(AppPage.Glossary) } },
-                    )
-                    DrawerPageItem(
-                        icon = Icons.Rounded.Share,
-                        title = "Share 9:16 Blueprint",
-                        subtitle = "Editorial Astro Wallpaper",
-                        accent = KundliColors.Gold,
-                        onClick = { closeDrawerAnd(onShareBlueprint) },
-                    )
-                    DrawerPageItem(
-                        icon = Icons.Rounded.Settings,
-                        title = "Settings & Data Vault",
-                        subtitle = "Local-First · JSON Export & Sync",
-                        badgeText = if (!signedInEmail.isNullOrBlank()) "Synced" else "Local",
-                        badgeColor = if (!signedInEmail.isNullOrBlank()) KundliColors.Teal else KundliColors.TextMuted,
-                        accent = KundliColors.TextMuted,
-                        onClick = { closeDrawerAnd { onNavigatePage(AppPage.SettingsAndVault) } },
-                    )
-
-                    Spacer(Modifier.height(4.dp))
-
-                    // Pinned Teal-Bordered Support Card (Stitch drawer.png)
-                    Surface(
-                        color = KundliColors.Teal.copy(alpha = 0.08f),
-                        border = BorderStroke(1.dp, KundliColors.Teal.copy(alpha = 0.35f)),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { closeDrawerAnd(onOpenSupport) },
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    // 6. Pinned Teal-Bordered Support Card + Encrypted Footer (Stitch drawer_v6.png)
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Surface(
+                            color = KundliColors.Teal.copy(alpha = 0.08f),
+                            border = BorderStroke(1.dp, KundliColors.Teal.copy(alpha = 0.38f)),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { closeDrawerAnd(onOpenSupport) },
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(KundliColors.Teal.copy(alpha = 0.14f)),
-                                contentAlignment = Alignment.Center,
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Icon(Icons.Rounded.FavoriteBorder, contentDescription = null, tint = KundliColors.Teal, modifier = Modifier.size(18.dp))
+                                Surface(
+                                    color = KundliColors.Teal.copy(alpha = 0.14f),
+                                    border = BorderStroke(1.dp, KundliColors.Teal.copy(alpha = 0.35f)),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.size(36.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Rounded.FavoriteBorder, contentDescription = null, tint = KundliColors.Teal, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text("Need grounding support?", style = MaterialTheme.typography.titleSmall, color = KundliColors.TextMain)
+                                    Text("24/7 Grounding & Helplines", style = MaterialTheme.typography.labelSmall, color = KundliColors.Teal)
+                                }
+                                Text("›", style = MaterialTheme.typography.titleMedium, color = KundliColors.Teal)
                             }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Need support?", style = MaterialTheme.typography.titleSmall, color = KundliColors.Teal)
-                                Text("24/7 Grounding & Helplines", style = MaterialTheme.typography.labelSmall, color = KundliColors.TextMuted)
-                            }
-                            Text(">", style = MaterialTheme.typography.bodyMedium, color = KundliColors.Teal)
                         }
-                    }
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 2.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text("● Local Vault encrypted", style = MaterialTheme.typography.labelSmall, color = KundliColors.Teal.copy(alpha = 0.8f))
-                        Text("v5.0", style = MaterialTheme.typography.labelSmall, color = KundliColors.TextMuted)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("● Local Vault encrypted", style = MaterialTheme.typography.labelSmall, color = KundliColors.Teal.copy(alpha = 0.85f))
+                            Text("v6.0", style = MaterialTheme.typography.labelSmall, color = KundliColors.TextMuted)
+                        }
                     }
                 }
             }
@@ -643,67 +668,68 @@ private fun DrawerPageItem(
     badgeColor: Color = KundliColors.Teal,
     onClick: () -> Unit,
 ) {
-    Surface(
-        color = Color.Transparent,
-        shape = RoundedCornerShape(12.dp),
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(13.dp),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        Surface(
+            color = KundliColors.Surface,
+            border = BorderStroke(1.dp, accent.copy(alpha = 0.25f)),
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.size(38.dp),
         ) {
-            Surface(
-                color = KundliColors.SurfaceRecessed,
-                border = BorderStroke(1.dp, accent.copy(alpha = 0.22f)),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.size(36.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
-                }
+            Box(contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(19.dp))
             }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = KundliColors.TextMain,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            // Data Below Title: status/count pill + description cleanly stacked on line 2
+            if (!badgeText.isNullOrBlank() || subtitle.isNotBlank()) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = KundliColors.TextMain,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
                     if (!badgeText.isNullOrBlank()) {
                         Surface(
                             color = badgeColor.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.35f)),
                             shape = RoundedCornerShape(999.dp),
                         ) {
                             Text(
                                 text = badgeText,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = badgeColor,
+                                maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                             )
                         }
                     }
-                }
-                if (subtitle.isNotBlank()) {
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = KundliColors.TextMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    if (subtitle.isNotBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = KundliColors.TextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
-            Text(">", style = MaterialTheme.typography.bodySmall, color = KundliColors.TextMuted)
         }
+        Text("›", style = MaterialTheme.typography.titleMedium, color = KundliColors.Gold.copy(alpha = 0.75f))
     }
 }
 
@@ -725,7 +751,7 @@ private fun TopHeaderBar(
                 .height(56.dp)
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -758,50 +784,68 @@ private fun TopHeaderBar(
                         }
                     }
                     MainDestination.Chart -> {
-                        Column(modifier = Modifier.clickable(onClick = onOpenDrawer)) {
-                            Text("NATAL BLUEPRINT", style = MaterialTheme.typography.titleLarge, color = KundliColors.TextMain)
-                            Text("$profileName · Vedic Workbench", style = MaterialTheme.typography.labelSmall, color = KundliColors.Gold)
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable(onClick = onOpenDrawer),
+                        ) {
+                            Text(
+                                text = "NATAL BLUEPRINT",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = KundliColors.TextMain,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "$profileName · Vedic Chart",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = KundliColors.Gold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                     MainDestination.Time -> {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.clickable(onClick = onOpenDrawer),
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable(onClick = onOpenDrawer),
                         ) {
-                            Text("TIME", style = MaterialTheme.typography.titleLarge, color = KundliColors.TextMain)
-                            Text("$profileName ▾", style = MaterialTheme.typography.labelMedium, color = KundliColors.Gold)
+                            Text(
+                                text = "TIME & CYCLES",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = KundliColors.TextMain,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "$profileName ▾",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = KundliColors.Gold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                     MainDestination.Journal -> {
-                        Column(modifier = Modifier.clickable(onClick = onOpenDrawer)) {
-                            Text("JOURNAL & RHYTHMS", style = MaterialTheme.typography.titleLarge, color = KundliColors.TextMain)
-                            Text("$profileName ▾", style = MaterialTheme.typography.labelSmall, color = KundliColors.TextMuted)
-                        }
-                    }
-                }
-
-                AnimatedVisibility(visible = showBackToTodayPill) {
-                    Surface(
-                        color = KundliColors.SurfaceAlt,
-                        shape = RoundedCornerShape(20.dp),
-                        modifier = Modifier.clickable(onClick = onBackToToday),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable(onClick = onOpenDrawer),
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "Back to Today",
-                                tint = KundliColors.Teal,
-                                modifier = Modifier.size(15.dp),
-                            )
-                            Spacer(Modifier.width(4.dp))
                             Text(
-                                text = "Today",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = KundliColors.Teal,
+                                text = "JOURNAL & ALMANAC",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = KundliColors.TextMain,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "$profileName ▾",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = KundliColors.TextMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -834,6 +878,30 @@ private fun TopHeaderBar(
                         color = KundliColors.Gold,
                     )
                 }
+            }
+        }
+
+        // Clean full-width Back-to-Today strip (never crowds TopHeaderBar titles on 360dp phones)
+        AnimatedVisibility(visible = showBackToTodayPill) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onBackToToday)
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Back to Today",
+                    tint = KundliColors.Teal,
+                    modifier = Modifier.size(14.dp),
+                )
+                Text(
+                    text = "Back to Today",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = KundliColors.Teal,
+                )
             }
         }
 

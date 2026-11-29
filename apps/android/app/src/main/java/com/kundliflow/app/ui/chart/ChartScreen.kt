@@ -176,9 +176,9 @@ fun ChartScreen(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
             .padding(top = 6.dp, bottom = 116.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
-        // 1. Dynamic Chart Headline Pill Bar + Options Button (Stitch chart_expansive.png)
+        // 1. Dynamic Chart Headline Pill Bar + Options Button (Stitch chart_v6.png)
         Surface(
             color = KundliColors.Surface,
             border = BorderStroke(1.dp, KundliColors.SubtleDivider),
@@ -188,8 +188,8 @@ fun ChartScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
@@ -211,7 +211,7 @@ fun ChartScreen(
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = KundliColors.TextMain,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -582,19 +582,42 @@ fun ChartScreen(
                     }
                 }
 
-                // 5. INLINE 4-STEP PATTERN CHAIN (Stitch chart_expansive.png — directly visible on scroll!)
+                // 5. INLINE 4-STEP PATTERN CHAIN (Data Below Title stacked header)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("4-STEP PATTERN CHAIN", style = MaterialTheme.typography.titleLarge, color = KundliColors.TextMain)
-                    Text(
-                        text = "SEQUENTIAL SYNTHESIS",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = KundliColors.Gold,
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "4-STEP PATTERN CHAIN",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = KundliColors.TextMain,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "Sequential Parashari Synthesis",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = KundliColors.Gold,
+                            maxLines = 1,
+                        )
+                    }
+                    Surface(
+                        color = KundliColors.Surface,
+                        border = BorderStroke(1.dp, KundliColors.GoldHairline),
+                        shape = RoundedCornerShape(999.dp),
                         modifier = Modifier.clickable { decoderHouseNumber = currentHouseData.number },
-                    )
+                    ) {
+                        Text(
+                            text = "Decode →",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = KundliColors.Gold,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
+                    }
                 }
 
                 Surface(
@@ -647,20 +670,43 @@ fun ChartScreen(
             }
         }
 
-        // 6. KEY YOGAS & STRENGTHS Section (Stitch: 2-Up Yoga Cards + 3-Col Shadbala Spotlight + 6x2 SAV Grid)
+        // 6. KEY YOGAS & STRENGTHS Section (Data Below Title stacked header)
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("KEY YOGAS & STRENGTHS", style = MaterialTheme.typography.titleLarge, color = KundliColors.TextMain)
-                Text(
-                    text = "ACTIVE ALIGNMENTS →",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = KundliColors.Teal,
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "KEY YOGAS & STRENGTHS",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = KundliColors.TextMain,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "${displayedChart.activeYogas.size} active yogas · Shadbala & SAV",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = KundliColors.Teal,
+                        maxLines = 1,
+                    )
+                }
+                Surface(
+                    color = KundliColors.Teal.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, KundliColors.Teal.copy(alpha = 0.4f)),
+                    shape = RoundedCornerShape(999.dp),
                     modifier = Modifier.clickable(onClick = onOpenStrengthsPage),
-                )
+                ) {
+                    Text(
+                        text = "View All →",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = KundliColors.Teal,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    )
+                }
             }
 
             // 2-Up Yoga Cards (Equal height via IntrinsicSize.Min)

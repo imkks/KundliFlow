@@ -230,50 +230,43 @@ fun JournalScreen(
                         .clickable { expandPatterns = !expandPatterns },
                 ) {
                     Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Top,
-                        ) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    text = "Your Sky Patterns · Calibration",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = KundliColors.TextMain,
-                                )
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Surface(
-                                        color = KundliColors.Gold.copy(alpha = 0.14f),
-                                        shape = RoundedCornerShape(999.dp),
-                                    ) {
-                                        Text(
-                                            text = "${entries.size} of 30 entries logged",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = KundliColors.Gold,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                        )
-                                    }
-                                    Text("· No deadline", style = MaterialTheme.typography.labelSmall, color = KundliColors.TextMuted)
-                                }
-                            }
-                            Surface(
-                                color = KundliColors.SurfaceRecessed,
-                                border = BorderStroke(1.dp, KundliColors.GoldHairline),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.clickable {
-                                    expandPatterns = true
-                                    showPatternMath = !showPatternMath
-                                },
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "YOUR SKY PATTERNS",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = KundliColors.TextMain,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = if (showPatternMath) "Hide math" else "Show math",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    text = "${entries.size} of 30 entries · No deadline",
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = KundliColors.Gold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
                                 )
+                                Surface(
+                                    color = KundliColors.SurfaceRecessed,
+                                    border = BorderStroke(1.dp, KundliColors.GoldHairline),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.clickable {
+                                        expandPatterns = true
+                                        showPatternMath = !showPatternMath
+                                    },
+                                ) {
+                                    Text(
+                                        text = if (showPatternMath) "Hide math" else "Show math",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = KundliColors.Gold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    )
+                                }
                             }
                         }
 
@@ -357,26 +350,41 @@ fun JournalScreen(
                 )
             }
 
-            // 3. Filter Strip
+            // 3. Stitch Horizontal Scrollable Filter Strip (zero clipping on 360dp phones)
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    JournalFilter.entries.forEach { filter ->
-                        FilterChip(
-                            selected = activeFilter == filter,
-                            onClick = { activeFilter = filter },
-                            label = { Text(filter.label) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = KundliColors.SurfaceAlt,
-                                selectedLabelColor = KundliColors.Gold,
-                            ),
-                        )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(JournalFilter.entries) { filter ->
+                        val active = activeFilter == filter
+                        Surface(
+                            color = if (active) KundliColors.Gold else KundliColors.Surface,
+                            border = BorderStroke(1.dp, if (active) KundliColors.Gold else KundliColors.SubtleDivider),
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier.clickable { activeFilter = filter },
+                        ) {
+                            Text(
+                                text = if (active) "● ${filter.label}" else filter.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (active) KundliColors.OrbInk else KundliColors.TextMuted,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                            )
+                        }
                     }
                     if (selectedTag != null) {
-                        FilterChip(
-                            selected = true,
-                            onClick = { selectedTag = null },
-                            label = { Text("#$selectedTag ×") },
-                        )
+                        item {
+                            Surface(
+                                color = KundliColors.Teal.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, KundliColors.Teal.copy(alpha = 0.45f)),
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier.clickable { selectedTag = null },
+                            ) {
+                                Text(
+                                    text = "#$selectedTag ×",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = KundliColors.Teal,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -711,14 +719,10 @@ private fun WeeklyRhythmCard(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("This week", style = MaterialTheme.typography.titleMedium, color = KundliColors.TextMain)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("THIS WEEK'S RHYTHM", style = MaterialTheme.typography.titleLarge, color = KundliColors.TextMain)
                 Text(
-                    text = "${daysLogged.size} of 7 days logged (Mon reset)",
+                    text = "${daysLogged.size} of 7 days logged · Monday reset",
                     style = MaterialTheme.typography.labelSmall,
                     color = KundliColors.Teal,
                 )
