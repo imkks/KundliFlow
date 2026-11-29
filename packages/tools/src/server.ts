@@ -121,6 +121,10 @@ export class ToolServer {
     }
   }
 
+  getBudget(): { stepsLeft: number; tokensLeft: number } {
+    return { stepsLeft: this.stepsLeft, tokensLeft: this.tokensLeft };
+  }
+
   private consumeBudget(items: ToolItem[]): ToolResult['budget'] {
     this.recordObserved(items);
     this.stepsLeft = Math.max(0, this.stepsLeft - 1);
@@ -137,7 +141,7 @@ export class ToolServer {
       };
     }
 
-    const cappedLimit = Math.min(20, Math.max(1, limit));
+    const cappedLimit = Math.min(40, Math.max(1, limit));
     const offset = cursor ? Math.max(0, Number(cursor) || 0) : 0;
     const slice = allItems.slice(offset, offset + cappedLimit);
     const remaining = Math.max(0, allItems.length - (offset + slice.length));
@@ -434,9 +438,16 @@ export class ToolServer {
     }
 
     windows.sort((a, b) => b.score - a.score);
-    this.scannedWindows = windows.slice(0, 5);
+    const topBatch = windows.slice(0, 5);
+    const existingIds = new Set(this.scannedWindows.map((w) => w.id));
+    for (const w of topBatch) {
+      if (!existingIds.has(w.id)) {
+        this.scannedWindows.push(w);
+        existingIds.add(w.id);
+      }
+    }
 
-    const items: ToolItem[] = this.scannedWindows.map((w) => {
+    const items: ToolItem[] = topBatch.map((w) => {
       const text = capWords(w.reason, 42);
       return {
         id: w.id,

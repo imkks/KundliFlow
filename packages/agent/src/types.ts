@@ -50,17 +50,44 @@ export interface ToolDefinition {
   parameters: Record<string, any>;
 }
 
+export interface AgentTokenUsage {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens?: number;
+  cacheCreationTokens?: number;
+}
+
 export interface AgentTurnResult {
   text?: string;
   toolCalls?: NativeToolCall[];
+  usage?: AgentTokenUsage;
 }
 
 export interface LlmClient {
   runAgentTurn(context: {
     systemPrompt: string;
+    staticSystemPrompt?: string;
+    dynamicSystemContext?: string;
     messages: AgentMessage[];
     tools: ToolDefinition[];
+    signal?: AbortSignal;
+    maxTokens?: number;
   }): Promise<AgentTurnResult>;
+}
+
+export interface AgentRunMetrics {
+  requestId?: string;
+  turns: number;
+  toolCalls: number;
+  dedupedCalls: number;
+  verifierRetries: number;
+  forcedSynthesisUsed: boolean;
+  toolsExposedCount: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheCreationTokens: number;
+  durationMs: number;
 }
 
 export interface AgentTraceEvent {
@@ -92,4 +119,5 @@ export interface AskResult {
   observedEvidenceIds: string[];
   activeSkills?: string[];
   verifierErrors?: string[];
+  metrics?: AgentRunMetrics;
 }

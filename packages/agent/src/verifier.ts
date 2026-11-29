@@ -52,8 +52,11 @@ export function verifyComposedAnswer(
     .toLowerCase();
   const fullCorpus = `${observed.corpus} ${windowCorpus}`;
 
-  // 1. Check evidence IDs
   for (const b of answer.because) {
+    if (b.evidenceIds.length === 0) {
+      errors.push(`Claim "${b.claim.slice(0, 48)}" must include at least one observed evidenceId.`);
+      continue;
+    }
     for (const eid of b.evidenceIds) {
       if (observed.ids.has(eid)) continue;
       const inFacts = Boolean(ws.getFact(eid));
@@ -62,7 +65,10 @@ export function verifyComposedAnswer(
       );
       const inPeriods = Boolean(ws.db.prepare('SELECT id FROM period WHERE id = ?').get(eid));
       if (!inFacts && !inFindings && !inPeriods) {
-        errors.push(`Evidence ID "${eid}" was not observed in tool outputs and does not exist in chart.db.`);
+        const sampleValid = Array.from(observed.ids).slice(0, 6).join(', ');
+        errors.push(
+          `Evidence ID "${eid}" was not observed in tool outputs.${sampleValid ? ` Use observed IDs such as: ${sampleValid}` : ''}`,
+        );
       }
     }
   }

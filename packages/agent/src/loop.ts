@@ -2,7 +2,7 @@ import type { ChartWorkspace } from '@astro/facts';
 import type { KnowledgeBase } from '@astro/kb';
 import { renderHouse, type Finding } from '@astro/rules';
 import { EngineSession, ToolServer, type ToolResult } from '@astro/tools';
-import { buildDeepAgentSystemPrompt, extractJsonObject } from './llm.js';
+import { DEEP_AGENT_SYSTEM_PROMPT, buildDeepAgentSystemPrompt, extractJsonObject } from './llm.js';
 import { routeQuestion } from './router.js';
 import {
   getAgentSkill,
@@ -14,6 +14,7 @@ import { verifyComposedAnswer } from './verifier.js';
 import {
   ComposedAnswerSchema,
   type AgentMessage,
+  type AgentRunMetrics,
   type AgentTraceEvent,
   type AskResult,
   type ComposedAnswer,
@@ -614,27 +615,128 @@ async function executeToolCall(server: ToolServer, tc: NativeToolCall): Promise<
   }
 }
 
+const CORE_TOOL_NAMES = new Set<string>([
+  'read',
+  'find',
+  'window_scan',
+  'search_knowledge',
+  'load_skill',
+  'inspect_functional_roles',
+  'inspect_dashas',
+  'inspect_transits',
+  'compare_perspectives',
+]);
+
+const ALL_TOOL_NAME_SET = new Set<string>(DEEP_AGENT_TOOLS.map((t) => t.name));
+
+function selectToolsForTurn(
+  activeSkillIds: Set<string>,
+  deep: boolean | undefined,
+  matchedBy: string,
+): ToolDefinition[] {
+  if (deep || matchedBy === 'default') return DEEP_AGENT_TOOLS;
+
+  const allowed = new Set<string>(CORE_TOOL_NAMES);
+  for (const sid of activeSkillIds) {
+    const skill = getAgentSkill(sid);
+    if (!skill) continue;
+    for (const expr of [...skill.recommendedTools, ...skill.protocolSteps]) {
+      const matches = expr.matchAll(/\b([a-z][a-z0-9_]+)\s*\(/g);
+      for (const m of matches) {
+        if (ALL_TOOL_NAME_SET.has(m[1]!)) allowed.add(m[1]!);
+      }
+    }
+  }
+  return DEEP_AGENT_TOOLS.filter((t) => allowed.has(t.name));
+}
+
+function stableStringify(val: unknown): string {
+  if (val === null || typeof val !== 'object') return JSON.stringify(val);
+  if (Array.isArray(val)) return `[${val.map((v) => stableStringify(v)).join(',')}]`;
+  const entries = Object.entries(val as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableStringify(v)}`).join(',')}}`;
+}
+
+function toolSignature(name: string, args: Record<string, any> | undefined): string {
+  return `${name}:${stableStringify(args ?? {})}`;
+}
+
+function compactMessagesIfNeeded(messages: AgentMessage[], maxTotalChars: number = 22000): AgentMessage[] {
+  const totalChars = messages.reduce((s, m) => s + m.content.length, 0);
+  if (totalChars <= maxTotalChars || messages.length <= 6) return messages;
+
+  // Preserve first user question and the latest 4 messages verbatim; summarize older tool outputs
+  const cutoff = messages.length - 4;
+  return messages.map((m, idx) => {
+    if (idx === 0 || idx >= cutoff || m.role !== 'tool' || m.content.length <= 260) return m;
+    const ids = Array.from(m.content.matchAll(/\[([a-z0-9_.:-]+)\]/gi)).map((x) => x[1]);
+    const uniqueIds = Array.from(new Set(ids)).slice(0, 12);
+    return {
+      ...m,
+      content: `[Compacted earlier ${m.toolName ?? 'tool'} output; observed IDs: ${uniqueIds.join(', ') || 'none'}. First line: ${m.content.split('\n')[0]?.slice(0, 140) ?? ''}]`,
+    };
+  });
+}
+
+const TOPIC_TO_FALLBACK_HOUSES: Record<string, number[]> = {
+  career: [10, 6],
+  relationships: [7, 2],
+  money: [2, 11],
+  self_personality: [1, 9],
+  home_family: [4, 2],
+  children_progeny: [5, 9],
+  education: [5, 4],
+  travel_relocation: [9, 12],
+  spirituality: [9, 12],
+  disputes_litigation: [6, 8],
+  health_routine: [6, 1],
+  longevity_vulnerability: [8, 1],
+  year_ahead: [1, 10],
+  decision_timing: [1, 10],
+};
+
 function buildLevel2Fallback(
   ws: ChartWorkspace,
   findings: Finding[],
   note: string,
+  topicId: string = 'self_personality',
+  primaryHouses?: number[],
 ): ComposedAnswer {
-  const reading = renderHouse(1, ws, findings, 'standard');
-  const topStatements = reading.findings.slice(0, 2).map((f) => f.text).join(' ');
-  const evidenceIds = reading.evidenceChips.slice(0, 3).map((c) => c.id);
+  const houses = Array.from(
+    new Set(
+      (TOPIC_TO_FALLBACK_HOUSES[topicId] ?? primaryHouses?.slice(0, 2) ?? [1]).filter(
+        (h) => h >= 1 && h <= 12,
+      ),
+    ),
+  ).slice(0, 2);
+  if (houses.length === 0) houses.push(1);
+
+  const readings = houses.map((h) => renderHouse(h, ws, findings, 'standard'));
+  const primaryReading = readings[0]!;
+  const allRendered = readings.flatMap((r) => r.findings);
+  const topStatements = allRendered.slice(0, 2).map((f) => f.text).join(' ');
+  const primaryLordId = `lord.house${houses[0]}`;
+  const fallbackIds = Array.from(
+    new Set([primaryLordId, ...readings.flatMap((r) => r.evidenceChips.slice(0, 2).map((c) => c.id))]),
+  );
 
   return {
     responseType: 'chart_reading',
-    answer: `${topStatements} (${note})`,
-    because: reading.findings.slice(0, 3).map((f) => ({
+    answer: `${primaryReading.bottomLine}${topStatements ? ` ${topStatements}` : ''} (${note})`,
+    because: allRendered.slice(0, 3).map((f, idx) => ({
       claim: f.text,
-      evidenceIds: f.evidenceChips.length > 0 ? f.evidenceChips.map((c) => c.id) : evidenceIds,
+      evidenceIds: Array.from(
+        new Set([
+          ...(idx === 0 ? [primaryLordId] : []),
+          ...(f.evidenceChips.length > 0 ? f.evidenceChips.map((c) => c.id) : fallbackIds),
+        ]),
+      ),
     })),
     timing: [],
     uncertainty: note,
-    reflect: reading.reflectionPrompt,
+    reflect: primaryReading.reflectionPrompt,
     followUps: [
-      'How is my 10th house and D10 Dashamsha positioned for career?',
+      'How does my relevant divisional chart (D9/D10) refine this area?',
       'What does my current Vimshottari Mahadasha emphasize?',
     ],
   };
@@ -649,11 +751,14 @@ export interface RunDeepAgentOptions {
   llm: LlmClient;
   engineSession?: EngineSession;
   deep?: boolean;
+  signal?: AbortSignal;
+  requestId?: string;
   onTrace?: (ev: AgentTraceEvent) => void;
 }
 
 export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResult> {
-  const { question, history = [], ws, kb, findings, llm, engineSession, deep, onTrace } = opts;
+  const startedAt = Date.now();
+  const { question, history = [], ws, kb, findings, llm, engineSession, deep, signal, requestId, onTrace } = opts;
   const trace: string[] = [];
 
   const emitTrace = (type: AgentTraceEvent['type'], message: string, step?: number, data?: unknown) => {
@@ -678,6 +783,20 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
       mode: 'conversational',
       trace,
       observedEvidenceIds: [],
+      metrics: {
+        requestId,
+        turns: 0,
+        toolCalls: 0,
+        dedupedCalls: 0,
+        verifierRetries: 0,
+        forcedSynthesisUsed: false,
+        toolsExposedCount: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        cacheReadTokens: 0,
+        cacheCreationTokens: 0,
+        durationMs: Date.now() - startedAt,
+      },
       response: {
         responseType: 'conversational',
         answer,
@@ -700,6 +819,20 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
       mode: 'declined',
       trace,
       observedEvidenceIds: [],
+      metrics: {
+        requestId,
+        turns: 0,
+        toolCalls: 0,
+        dedupedCalls: 0,
+        verifierRetries: 0,
+        forcedSynthesisUsed: false,
+        toolsExposedCount: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        cacheReadTokens: 0,
+        cacheCreationTokens: 0,
+        durationMs: Date.now() - startedAt,
+      },
       response: {
         responseType: 'conversational',
         answer: routed.declineMessage,
@@ -716,7 +849,7 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
   }
 
   const maxTurns = deep ? 10 : 7;
-  const server = new ToolServer(ws, kb, { maxSteps: maxTurns * 4, maxTokens: 12000 }, engineSession);
+  const server = new ToolServer(ws, kb, { maxSteps: maxTurns * 4, maxTokens: 16000 }, engineSession);
 
   // Route domain + timescale Deep Agent Skill(s) for progressive disclosure
   const skillRoute = routeSkills(question, routed.topicId, routed.riskClass);
@@ -741,53 +874,197 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
 
   const messages: AgentMessage[] = [
     ...history.slice(-6).map((h) => ({ role: h.role, content: h.content })),
-    { role: 'user', content: question },
+    { role: 'user', content: `<user_query>\n${question}\n</user_query>` },
   ];
+
+  // Enterprise telemetry & loop-governance state
+  let turnsExecuted = 0;
+  let totalToolCalls = 0;
+  let dedupedCalls = 0;
+  let verifierRetries = 0;
+  let forcedSynthesisUsed = false;
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let cacheReadTokens = 0;
+  let cacheCreationTokens = 0;
+  let maxToolsExposed = 0;
+
+  const seenToolCalls = new Map<string, { turn: number }>();
+  let consecutiveDupTurns = 0;
+
+  const accumulateUsage = (usage?: {
+    inputTokens: number;
+    outputTokens: number;
+    cacheReadTokens?: number;
+    cacheCreationTokens?: number;
+  }) => {
+    if (!usage) return;
+    inputTokens += usage.inputTokens || 0;
+    outputTokens += usage.outputTokens || 0;
+    cacheReadTokens += usage.cacheReadTokens || 0;
+    cacheCreationTokens += usage.cacheCreationTokens || 0;
+  };
+
+  const buildMetrics = (): AgentRunMetrics => ({
+    requestId,
+    turns: turnsExecuted,
+    toolCalls: totalToolCalls,
+    dedupedCalls,
+    verifierRetries,
+    forcedSynthesisUsed,
+    toolsExposedCount: maxToolsExposed,
+    inputTokens,
+    outputTokens,
+    cacheReadTokens,
+    cacheCreationTokens,
+    durationMs: Date.now() - startedAt,
+  });
+
+  const validateAndAccept = (rawText: string): { ok: true; answer: ComposedAnswer } | { ok: false; errors: string[] } => {
+    let parsedAnswer: ComposedAnswer;
+    try {
+      const obj = extractJsonObject(rawText);
+      parsedAnswer = ComposedAnswerSchema.parse(obj);
+    } catch {
+      parsedAnswer = {
+        responseType: server.getObservedEvidence().ids.size === 0 ? 'conversational' : 'chart_reading',
+        answer: rawText || 'How can I help explore your chart today?',
+        because: [],
+        timing: [],
+        uncertainty: '',
+        reflect: '',
+        followUps: [],
+      };
+    }
+
+    const verification = verifyComposedAnswer(
+      parsedAnswer,
+      server.getObservedEvidence(),
+      server.getScannedWindows(),
+      ws,
+    );
+    if (verification.valid) return { ok: true, answer: parsedAnswer };
+    return { ok: false, errors: verification.errors };
+  };
 
   try {
     let finalComposed: ComposedAnswer | null = null;
     let lastVerifierErrors: string[] = [];
 
     for (let turn = 1; turn <= maxTurns; turn++) {
-      if (turn === 1) {
+      if (signal?.aborted) {
+        throw new Error('Client disconnected or request aborted');
+      }
+
+      const budget = server.getBudget();
+      const shouldForceSynthesisNow =
+        budget.stepsLeft <= 1 || budget.tokensLeft <= 500 || consecutiveDupTurns >= 2;
+
+      const scopedTools = shouldForceSynthesisNow
+        ? []
+        : selectToolsForTurn(activeSkillIds, deep, skillRoute.matchedBy);
+      if (scopedTools.length > maxToolsExposed) maxToolsExposed = scopedTools.length;
+
+      if (shouldForceSynthesisNow) {
+        forcedSynthesisUsed = true;
+        emitTrace('trace', 'Loop/budget threshold reached; forcing grounded synthesis…', turn);
+        messages.push({
+          role: 'user',
+          content:
+            'Tool budget or repeat limit reached. Do NOT request more tools. Synthesize your final grounded JSON response now using ONLY the tool outputs already observed above.',
+        });
+      } else if (turn === 1) {
         emitTrace('trace', 'Understanding your question & picking the right chart tools…', turn);
       } else {
         emitTrace('trace', 'Synthesizing chart insights into plain English…', turn);
       }
 
+      const compactedMessages = compactMessagesIfNeeded(messages);
+      turnsExecuted++;
       const result = await llm.runAgentTurn({
         systemPrompt,
-        messages,
-        tools: DEEP_AGENT_TOOLS,
+        staticSystemPrompt: DEEP_AGENT_SYSTEM_PROMPT,
+        dynamicSystemContext: skillBriefing,
+        messages: compactedMessages,
+        tools: scopedTools,
+        signal,
+        maxTokens: deep ? 4096 : 3072,
       });
+      accumulateUsage(result.usage);
 
-      if (result.toolCalls && result.toolCalls.length > 0) {
+      if (result.toolCalls && result.toolCalls.length > 0 && !shouldForceSynthesisNow) {
         messages.push({
           role: 'assistant',
           content: result.text ?? '',
           toolCalls: result.toolCalls,
         });
 
-        // Execute all parallel tool calls requested in this turn (with per-tool error isolation)
-        for (const tc of result.toolCalls) {
-          emitTrace('tool_call', describeToolForUser(tc), turn, { name: tc.name, args: tc.args });
+        let freshCallsInTurn = 0;
+
+        // Unlock skills before parallel execution & check loop-guard deduplication
+        const prepared = result.toolCalls.map((tc) => {
+          totalToolCalls++;
+          if (tc.args && typeof tc.args.__parseError === 'string') {
+            return { tc, status: 'parse_error' as const };
+          }
+          const sig = toolSignature(tc.name, tc.args);
+          const prev = seenToolCalls.get(sig);
+          if (prev) {
+            dedupedCalls++;
+            return { tc, status: 'duplicate' as const, prevTurn: prev.turn };
+          }
+          seenToolCalls.set(sig, { turn });
+          freshCallsInTurn++;
           if (tc.name === 'load_skill' && tc.args?.skillId) {
             const loaded = getAgentSkill(String(tc.args.skillId));
             if (loaded) activeSkillIds.add(loaded.id);
           }
-          let compactText: string;
-          try {
-            const toolOut = await executeToolCall(server, tc);
-            compactText =
-              toolOut.items.map((i) => `[${i.id}] ${i.text}`).join('\n') || '(no matching records)';
-          } catch (toolErr: any) {
-            compactText = `Tool error in ${tc.name}: ${toolErr?.message ?? 'unknown error'}. Try another tool or continue with available evidence.`;
+          return { tc, status: 'execute' as const };
+        });
+
+        consecutiveDupTurns = freshCallsInTurn === 0 ? consecutiveDupTurns + 1 : 0;
+
+        for (const p of prepared) {
+          if (p.status === 'execute') {
+            emitTrace('tool_call', describeToolForUser(p.tc), turn, { name: p.tc.name, args: p.tc.args });
+          } else if (p.status === 'duplicate') {
+            emitTrace('trace', `Skipped duplicate call ${p.tc.name} (already run on turn ${p.prevTurn})`, turn);
           }
+        }
+
+        // Execute all fresh tool calls concurrently via Promise.all
+        const resolvedContents = await Promise.all(
+          prepared.map(async (p) => {
+            if (p.status === 'parse_error') {
+              return `Malformed JSON arguments for ${p.tc.name}: ${p.tc.args.__parseError}. Provide valid JSON arguments and try again.`;
+            }
+            if (p.status === 'duplicate') {
+              return `[Loop Guard] You already called ${p.tc.name} with identical arguments on turn ${p.prevTurn}. Reuse that earlier output instead of repeating the call, or output your final JSON answer.`;
+            }
+            try {
+              const toolOut = await executeToolCall(server, p.tc);
+              let compactText =
+                toolOut.items.map((i) => `[${i.id}] ${i.text}`).join('\n') || '(no matching records)';
+              if (toolOut.more) {
+                compactText += `\n[pagination: ${toolOut.more.remaining} more items not shown; narrow target if needed or synthesize from items above]`;
+              }
+              if (toolOut.budget.stepsLeft <= 3 || toolOut.budget.tokensLeft <= 1500) {
+                compactText += `\n[budget: ${toolOut.budget.stepsLeft} tool steps left, ${toolOut.budget.tokensLeft} tokens left]`;
+              }
+              return compactText;
+            } catch (toolErr: any) {
+              return `Tool error in ${p.tc.name}: ${toolErr?.message ?? 'unknown error'}. Try another tool or continue with available evidence.`;
+            }
+          }),
+        );
+
+        for (let i = 0; i < prepared.length; i++) {
+          const tc = prepared[i]!.tc;
           messages.push({
             role: 'tool',
             toolCallId: tc.id,
             toolName: tc.name,
-            content: compactText,
+            content: resolvedContents[i]!,
           });
         }
         continue;
@@ -795,43 +1072,50 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
 
       // Final answer turn (no tool calls)
       const rawText = (result.text ?? '').trim();
-      let parsedAnswer: ComposedAnswer;
-      try {
-        const obj = extractJsonObject(rawText);
-        parsedAnswer = ComposedAnswerSchema.parse(obj);
-      } catch {
-        // If model replied in plain prose (e.g. conversational greeting), wrap cleanly
-        parsedAnswer = {
-          responseType: server.getObservedEvidence().ids.size === 0 ? 'conversational' : 'chart_reading',
-          answer: rawText || 'How can I help explore your chart today?',
-          because: [],
-          timing: [],
-          uncertainty: '',
-          reflect: '',
-          followUps: [],
-        };
-      }
-
-      const verification = verifyComposedAnswer(
-        parsedAnswer,
-        server.getObservedEvidence(),
-        server.getScannedWindows(),
-        ws,
-      );
-
-      if (verification.valid) {
-        finalComposed = parsedAnswer;
-        emitTrace('answer', `Verified ${parsedAnswer.responseType} answer`);
+      const verdict = validateAndAccept(rawText);
+      if (verdict.ok) {
+        finalComposed = verdict.answer;
+        emitTrace('answer', `Verified ${verdict.answer.responseType} answer`);
         break;
       }
 
-      lastVerifierErrors = verification.errors;
+      lastVerifierErrors = verdict.errors;
+      verifierRetries++;
       emitTrace('trace', `Verifier flagged ${lastVerifierErrors.length} issue(s); requesting grounded correction`);
       messages.push({ role: 'assistant', content: rawText });
       messages.push({
         role: 'user',
         content: `Verification failed: ${lastVerifierErrors.join(' | ')}. Please correct and output ONLY valid JSON using strictly the planets, signs, dates, and IDs observed in the tool outputs above.`,
       });
+    }
+
+    // Zero-cliff recovery: if maxTurns ended on tool calls without ever reaching a synthesis turn, force 1 tool-free synthesis turn
+    if (!finalComposed && !forcedSynthesisUsed && server.getObservedEvidence().ids.size > 0 && !signal?.aborted) {
+      forcedSynthesisUsed = true;
+      emitTrace('trace', 'Final turn reached with gathered evidence; running tool-free synthesis…', maxTurns + 1);
+      messages.push({
+        role: 'user',
+        content:
+          'Maximum tool turns reached. Do NOT call any tools. Output ONLY your final grounded JSON answer using strictly the evidence IDs, planets, signs, and dates already observed above.',
+      });
+      turnsExecuted++;
+      const synthResult = await llm.runAgentTurn({
+        systemPrompt,
+        staticSystemPrompt: DEEP_AGENT_SYSTEM_PROMPT,
+        dynamicSystemContext: skillBriefing,
+        messages: compactMessagesIfNeeded(messages),
+        tools: [],
+        signal,
+        maxTokens: deep ? 4096 : 3072,
+      });
+      accumulateUsage(synthResult.usage);
+      const verdict = validateAndAccept((synthResult.text ?? '').trim());
+      if (verdict.ok) {
+        finalComposed = verdict.answer;
+        emitTrace('answer', `Verified ${verdict.answer.responseType} answer (final synthesis)`);
+      } else {
+        lastVerifierErrors = verdict.errors;
+      }
     }
 
     if (finalComposed) {
@@ -848,6 +1132,7 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
         trace,
         observedEvidenceIds: Array.from(server.getObservedEvidence().ids),
         activeSkills: Array.from(activeSkillIds),
+        metrics: buildMetrics(),
       };
     }
 
@@ -858,10 +1143,13 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
       observedEvidenceIds: Array.from(server.getObservedEvidence().ids),
       activeSkills: Array.from(activeSkillIds),
       verifierErrors: lastVerifierErrors,
+      metrics: buildMetrics(),
       response: buildLevel2Fallback(
         ws,
         findings,
         'Showing deterministic Level 2 reading because verification could not confirm all citations.',
+        routed.topicId,
+        skillRoute.primarySkill.primaryHouses,
       ),
     };
   } catch (err: any) {
@@ -870,10 +1158,14 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
       mode: 'level2_fallback',
       trace,
       observedEvidenceIds: Array.from(server.getObservedEvidence().ids),
+      activeSkills: Array.from(activeSkillIds),
+      metrics: buildMetrics(),
       response: buildLevel2Fallback(
         ws,
         findings,
         'Showing deterministic Level 2 reading because the AI service was unavailable.',
+        routed.topicId,
+        skillRoute.primarySkill.primaryHouses,
       ),
     };
   }

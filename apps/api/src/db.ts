@@ -150,6 +150,27 @@ CREATE TABLE IF NOT EXISTS daily_sky_cache (
   PRIMARY KEY (profile_id, date, tz_id, lat_bucket, lon_bucket)
 );
 CREATE INDEX IF NOT EXISTS idx_daily_sky_lookup ON daily_sky_cache(profile_id, date);
+
+CREATE TABLE IF NOT EXISTS agent_runs (
+  id TEXT PRIMARY KEY,
+  profile_id TEXT,
+  user_id TEXT,
+  question TEXT NOT NULL,
+  mode TEXT NOT NULL,
+  active_skills_json TEXT NOT NULL DEFAULT '[]',
+  turns INTEGER NOT NULL DEFAULT 0,
+  tool_calls INTEGER NOT NULL DEFAULT 0,
+  deduped_calls INTEGER NOT NULL DEFAULT 0,
+  verifier_retries INTEGER NOT NULL DEFAULT 0,
+  forced_synthesis INTEGER NOT NULL DEFAULT 0,
+  input_tokens INTEGER NOT NULL DEFAULT 0,
+  output_tokens INTEGER NOT NULL DEFAULT 0,
+  cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+  duration_ms INTEGER NOT NULL DEFAULT 0,
+  error TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_agent_runs_time ON agent_runs(created_at DESC);
 `;
 
 export function createAppDatabase(dbFilePath: string) {
@@ -412,8 +433,16 @@ export function createAppDatabase(dbFilePath: string) {
     },
 
     getQaMessages(profileId: string, limit: number = 40): StoredQaMessage[] {
+      // Select the latest `limit` messages first, then restore chronological ASC order
       const rows = db
-        .prepare('SELECT * FROM qa_messages WHERE profile_id = ? ORDER BY created_at ASC LIMIT ?')
+        .prepare(
+          `SELECT * FROM (
+             SELECT rowid AS _rid, * FROM qa_messages
+             WHERE profile_id = ?
+             ORDER BY created_at DESC, rowid DESC
+             LIMIT ?
+           ) ORDER BY created_at ASC, _rid ASC`,
+        )
         .all(profileId, limit) as any[];
       return rows.map((r) => ({
         id: r.id,
@@ -425,6 +454,51 @@ export function createAppDatabase(dbFilePath: string) {
         structured: r.structured_json ? JSON.parse(r.structured_json) : undefined,
         createdAt: r.created_at,
       }));
+    },
+
+    recordAgentRun(run: {
+      id: string;
+      profileId?: string | null;
+      userId?: string | null;
+      question: string;
+      mode: string;
+      activeSkills?: string[];
+      turns?: number;
+      toolCalls?: number;
+      dedupedCalls?: number;
+      verifierRetries?: number;
+      forcedSynthesisUsed?: boolean;
+      inputTokens?: number;
+      outputTokens?: number;
+      cacheReadTokens?: number;
+      durationMs?: number;
+      error?: string | null;
+    }) {
+      db.prepare(`
+        INSERT INTO agent_runs (
+          id, profile_id, user_id, question, mode, active_skills_json,
+          turns, tool_calls, deduped_calls, verifier_retries, forced_synthesis,
+          input_tokens, output_tokens, cache_read_tokens, duration_ms, error, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        run.id,
+        run.profileId ?? null,
+        run.userId ?? null,
+        run.question.slice(0, 500),
+        run.mode,
+        JSON.stringify(run.activeSkills ?? []),
+        run.turns ?? 0,
+        run.toolCalls ?? 0,
+        run.dedupedCalls ?? 0,
+        run.verifierRetries ?? 0,
+        run.forcedSynthesisUsed ? 1 : 0,
+        run.inputTokens ?? 0,
+        run.outputTokens ?? 0,
+        run.cacheReadTokens ?? 0,
+        run.durationMs ?? 0,
+        run.error ?? null,
+        new Date().toISOString(),
+      );
     },
 
     clearQaMessages(profileId: string): number {
@@ -535,3 +609,5 @@ export function createAppDatabase(dbFilePath: string) {
     },
   };
 }
+
+export type AppDatabase = ReturnType<typeof createAppDatabase>;
