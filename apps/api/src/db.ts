@@ -157,6 +157,13 @@ CREATE TABLE IF NOT EXISTS agent_runs (
   user_id TEXT,
   question TEXT NOT NULL,
   mode TEXT NOT NULL,
+  prompt_version TEXT,
+  lane TEXT,
+  route_confidence REAL,
+  planner_used INTEGER NOT NULL DEFAULT 0,
+  critic_triggered INTEGER NOT NULL DEFAULT 0,
+  critic_revised INTEGER NOT NULL DEFAULT 0,
+  prefetched_tools_json TEXT NOT NULL DEFAULT '[]',
   active_skills_json TEXT NOT NULL DEFAULT '[]',
   turns INTEGER NOT NULL DEFAULT 0,
   tool_calls INTEGER NOT NULL DEFAULT 0,
@@ -171,6 +178,42 @@ CREATE TABLE IF NOT EXISTS agent_runs (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_agent_runs_time ON agent_runs(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS qa_session_memory (
+  profile_id TEXT PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
+  version INTEGER NOT NULL DEFAULT 1,
+  summary_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS qa_analytical_memory (
+  id TEXT PRIMARY KEY,
+  profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  topic TEXT NOT NULL,
+  verdict TEXT NOT NULL,
+  confidence TEXT NOT NULL DEFAULT 'Moderate',
+  evidence_ids_json TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_analytical_profile_time ON qa_analytical_memory(profile_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS user_memory_facts (
+  id TEXT PRIMARY KEY,
+  profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  category TEXT NOT NULL,
+  fact_key TEXT NOT NULL,
+  fact_value TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(profile_id, fact_key)
+);
+CREATE INDEX IF NOT EXISTS idx_user_mem_profile ON user_memory_facts(profile_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS conceptual_cache (
+  query_hash TEXT PRIMARY KEY,
+  question TEXT NOT NULL,
+  response_json TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
 `;
 
 export function createAppDatabase(dbFilePath: string) {
@@ -191,6 +234,13 @@ export function createAppDatabase(dbFilePath: string) {
     'ALTER TABLE journal_entries ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0',
     "ALTER TABLE journal_entries ADD COLUMN kind TEXT NOT NULL DEFAULT 'checkin'",
     "ALTER TABLE journal_entries ADD COLUMN tags_json TEXT NOT NULL DEFAULT '[]'",
+    'ALTER TABLE agent_runs ADD COLUMN prompt_version TEXT',
+    'ALTER TABLE agent_runs ADD COLUMN lane TEXT',
+    'ALTER TABLE agent_runs ADD COLUMN route_confidence REAL',
+    'ALTER TABLE agent_runs ADD COLUMN planner_used INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE agent_runs ADD COLUMN critic_triggered INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE agent_runs ADD COLUMN critic_revised INTEGER NOT NULL DEFAULT 0',
+    "ALTER TABLE agent_runs ADD COLUMN prefetched_tools_json TEXT NOT NULL DEFAULT '[]'",
   ]) {
     try {
       db.exec(sql);
@@ -304,6 +354,9 @@ export function createAppDatabase(dbFilePath: string) {
         db.prepare('DELETE FROM chart_snapshots WHERE profile_id = ?').run(profileId);
         db.prepare('DELETE FROM journal_entries WHERE profile_id = ?').run(profileId);
         db.prepare('DELETE FROM qa_messages WHERE profile_id = ?').run(profileId);
+        db.prepare('DELETE FROM qa_session_memory WHERE profile_id = ?').run(profileId);
+        db.prepare('DELETE FROM qa_analytical_memory WHERE profile_id = ?').run(profileId);
+        db.prepare('DELETE FROM user_memory_facts WHERE profile_id = ?').run(profileId);
         db.prepare('DELETE FROM life_events WHERE profile_id = ?').run(profileId);
         const info = db.prepare('DELETE FROM profiles WHERE id = ?').run(profileId);
         return info.changes > 0;
@@ -462,6 +515,13 @@ export function createAppDatabase(dbFilePath: string) {
       userId?: string | null;
       question: string;
       mode: string;
+      promptVersion?: string;
+      lane?: string;
+      routeConfidence?: number;
+      plannerUsed?: boolean;
+      criticTriggered?: boolean;
+      criticRevised?: boolean;
+      prefetchedTools?: string[];
       activeSkills?: string[];
       turns?: number;
       toolCalls?: number;
@@ -476,16 +536,24 @@ export function createAppDatabase(dbFilePath: string) {
     }) {
       db.prepare(`
         INSERT INTO agent_runs (
-          id, profile_id, user_id, question, mode, active_skills_json,
+          id, profile_id, user_id, question, mode, prompt_version, lane, route_confidence,
+          planner_used, critic_triggered, critic_revised, prefetched_tools_json, active_skills_json,
           turns, tool_calls, deduped_calls, verifier_retries, forced_synthesis,
           input_tokens, output_tokens, cache_read_tokens, duration_ms, error, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         run.id,
         run.profileId ?? null,
         run.userId ?? null,
         run.question.slice(0, 500),
         run.mode,
+        run.promptVersion ?? null,
+        run.lane ?? null,
+        run.routeConfidence ?? null,
+        run.plannerUsed ? 1 : 0,
+        run.criticTriggered ? 1 : 0,
+        run.criticRevised ? 1 : 0,
+        JSON.stringify(run.prefetchedTools ?? []),
         JSON.stringify(run.activeSkills ?? []),
         run.turns ?? 0,
         run.toolCalls ?? 0,
@@ -499,6 +567,160 @@ export function createAppDatabase(dbFilePath: string) {
         run.error ?? null,
         new Date().toISOString(),
       );
+    },
+
+    getSessionMemory(profileId: string): { version: number; summary: any; updatedAt: string } | null {
+      const row = db
+        .prepare('SELECT version, summary_json, updated_at FROM qa_session_memory WHERE profile_id = ?')
+        .get(profileId) as any;
+      if (!row) return null;
+      return {
+        version: Number(row.version ?? 1),
+        summary: JSON.parse(row.summary_json || '{}'),
+        updatedAt: row.updated_at,
+      };
+    },
+
+    saveSessionMemory(profileId: string, summary: Record<string, any>, expectedVersion?: number): boolean {
+      const now = new Date().toISOString();
+      const serialized = JSON.stringify(summary);
+      if (expectedVersion !== undefined) {
+        const res = db
+          .prepare(
+            'UPDATE qa_session_memory SET version = version + 1, summary_json = ?, updated_at = ? WHERE profile_id = ? AND version = ?',
+          )
+          .run(serialized, now, profileId, expectedVersion);
+        if (res.changes > 0) return true;
+      }
+      db.prepare(`
+        INSERT INTO qa_session_memory (profile_id, version, summary_json, updated_at)
+        VALUES (?, 1, ?, ?)
+        ON CONFLICT(profile_id) DO UPDATE SET
+          version = version + 1,
+          summary_json = excluded.summary_json,
+          updated_at = excluded.updated_at
+      `).run(profileId, serialized, now);
+      return true;
+    },
+
+    appendAnalyticalConclusion(item: {
+      id: string;
+      profileId: string;
+      topic: string;
+      verdict: string;
+      confidence?: string;
+      evidenceIds?: string[];
+    }) {
+      db.prepare(`
+        INSERT OR REPLACE INTO qa_analytical_memory (id, profile_id, topic, verdict, confidence, evidence_ids_json, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        item.id,
+        item.profileId,
+        item.topic,
+        item.verdict.slice(0, 320),
+        item.confidence ?? 'Moderate',
+        JSON.stringify((item.evidenceIds ?? []).slice(0, 8)),
+        new Date().toISOString(),
+      );
+      // Prune to keep latest 15 conclusions per profile (lightweight SQLite footprint)
+      db.prepare(`
+        DELETE FROM qa_analytical_memory
+        WHERE profile_id = ? AND id NOT IN (
+          SELECT id FROM qa_analytical_memory WHERE profile_id = ? ORDER BY created_at DESC LIMIT 15
+        )
+      `).run(item.profileId, item.profileId);
+    },
+
+    getAnalyticalConclusions(profileId: string, limit: number = 6): Array<{
+      id: string;
+      topic: string;
+      verdict: string;
+      confidence: string;
+      evidenceIds: string[];
+      createdAt: string;
+    }> {
+      const rows = db
+        .prepare('SELECT * FROM qa_analytical_memory WHERE profile_id = ? ORDER BY created_at DESC LIMIT ?')
+        .all(profileId, limit) as any[];
+      return rows.map((r) => ({
+        id: r.id,
+        topic: r.topic,
+        verdict: r.verdict,
+        confidence: r.confidence,
+        evidenceIds: JSON.parse(r.evidence_ids_json || '[]'),
+        createdAt: r.created_at,
+      }));
+    },
+
+    upsertUserMemoryFact(fact: {
+      id: string;
+      profileId: string;
+      category: 'preference' | 'context' | 'calibration';
+      key: string;
+      value: string;
+    }) {
+      db.prepare(`
+        INSERT INTO user_memory_facts (id, profile_id, category, fact_key, fact_value, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(profile_id, fact_key) DO UPDATE SET
+          category = excluded.category,
+          fact_value = excluded.fact_value,
+          updated_at = excluded.updated_at
+      `).run(
+        fact.id,
+        fact.profileId,
+        fact.category,
+        fact.key.slice(0, 64),
+        fact.value.slice(0, 240),
+        new Date().toISOString(),
+      );
+    },
+
+    getUserMemoryFacts(profileId: string): Array<{
+      id: string;
+      category: string;
+      key: string;
+      value: string;
+      updatedAt: string;
+    }> {
+      const rows = db
+        .prepare('SELECT * FROM user_memory_facts WHERE profile_id = ? ORDER BY updated_at DESC LIMIT 20')
+        .all(profileId) as any[];
+      return rows.map((r) => ({
+        id: r.id,
+        category: r.category,
+        key: r.fact_key,
+        value: r.fact_value,
+        updatedAt: r.updated_at,
+      }));
+    },
+
+    deleteUserMemoryFact(profileId: string, factId: string): boolean {
+      const info = db
+        .prepare('DELETE FROM user_memory_facts WHERE profile_id = ? AND (id = ? OR fact_key = ?)')
+        .run(profileId, factId, factId);
+      return info.changes > 0;
+    },
+
+    getConceptualCache(queryHash: string): any | null {
+      const row = db
+        .prepare('SELECT response_json, expires_at FROM conceptual_cache WHERE query_hash = ?')
+        .get(queryHash) as any;
+      if (!row) return null;
+      if (row.expires_at < new Date().toISOString()) {
+        db.prepare('DELETE FROM conceptual_cache WHERE query_hash = ?').run(queryHash);
+        return null;
+      }
+      return JSON.parse(row.response_json);
+    },
+
+    setConceptualCache(queryHash: string, question: string, response: any, ttlDays: number = 7) {
+      const expiresAt = new Date(Date.now() + ttlDays * 86400 * 1000).toISOString();
+      db.prepare(`
+        INSERT OR REPLACE INTO conceptual_cache (query_hash, question, response_json, expires_at)
+        VALUES (?, ?, ?, ?)
+      `).run(queryHash, question.slice(0, 300), JSON.stringify(response), expiresAt);
     },
 
     clearQaMessages(profileId: string): number {

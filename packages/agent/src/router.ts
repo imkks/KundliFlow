@@ -6,7 +6,7 @@ const GREETING_RE =
 const DISTRESS_RE = /\b(suicide|kill myself|end my life|self[- ]?harm|(?:don'?t|do\s+not)\s+want\s+to\s+live|want\s+to\s+die)\b/i;
 const OTHER_PERSON_RE = /\b(my (ex|boss|crush|friend|neighbor|colleague)'?s chart|without their birth)\b/i;
 const LONGEVITY_RE = /\b(longevity|lifespan|ayurdaya|shoola|rudra|trishoola|maheswara|maraka|accident|vulnerability|risk period|when will i die|time of death)\b/i;
-const HEALTH_RE = /\b(diagnos|disease|medical|illness|health|surgery|chronic|body part|drekkana|cure my|will i get sick)\b/i;
+const HEALTH_RE = /\b(diagnos|disease|medical|illness|health|surgery|chronic|cure my|will i get sick)\b/i;
 const TIMING_RE = /\b(when|which month|which year|timing|next year|this year|this month)\b/i;
 const DECISION_RE = /\b(should i|decide|choose between|take this job|quit my job)\b/i;
 

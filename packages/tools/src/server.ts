@@ -25,6 +25,11 @@ import { computeTajakaEntryAnalysis, computeTajakaExtended } from './tajaka-anal
 import { computeAdvancedTajakaAudit } from './tajaka-advanced.js';
 import { computeVargaArudhaReport } from './arudha-extended.js';
 import {
+  computeDomainConvergenceMatrix,
+  evaluateLifeEventsCalibration,
+  type DomainConvergenceReport,
+} from './convergence-engine.js';
+import {
   computeDivisionalAshtakvarga,
   computeDivisionalTransits,
   computeLattaKicks,
@@ -87,6 +92,7 @@ export class ToolServer {
   private scannedWindows: TimingWindow[] = [];
   private observedIds = new Set<string>();
   private observedTexts: string[] = [];
+  private convergenceReports: DomainConvergenceReport[] = [];
   private finished = false;
 
   constructor(
@@ -102,6 +108,22 @@ export class ToolServer {
   seedObservedEvidence(ids: string[], texts: string[] = []) {
     for (const id of ids) this.observedIds.add(id);
     for (const t of texts) this.observedTexts.push(t);
+  }
+
+  seedScannedWindows(windows: TimingWindow[]) {
+    const existingIds = new Set(this.scannedWindows.map((w) => w.id));
+    for (const w of windows) {
+      if (!existingIds.has(w.id)) {
+        this.scannedWindows.push(w);
+        existingIds.add(w.id);
+      }
+      this.observedIds.add(w.id);
+      this.observedTexts.push(`${w.id} ${w.lord} ${w.startUtc.slice(0, 10)} ${w.endUtc.slice(0, 10)} ${w.reason}`);
+    }
+  }
+
+  getConvergenceReports(): DomainConvergenceReport[] {
+    return [...this.convergenceReports];
   }
 
   getObservedEvidence(): { ids: Set<string>; corpus: string } {
@@ -2423,5 +2445,94 @@ export class ToolServer {
     }
 
     return this.paginate(items, 10);
+  }
+
+  inspect_life_events(): ToolResult {
+    if (!this.engineSession) return this.paginate([], 8);
+    const report = evaluateLifeEventsCalibration(this.engineSession);
+    const items: ToolItem[] = [
+      {
+        id: 'life_events.calibration_summary',
+        kind: 'life_events',
+        text: capWords(report.summary, 60),
+        evidence: ['life_events.calibration_summary'],
+        tokens: 42,
+      },
+      ...report.items.map((ev) => ({
+        id: ev.id,
+        kind: 'life_events',
+        text: capWords(ev.note, 48),
+        evidence: [ev.id],
+        tokens: estimateTokens(ev.note),
+      })),
+    ];
+    return this.paginate(items, 12);
+  }
+
+  async inspect_convergence(
+    domainSkillId: string,
+    targetYear?: number,
+    includeAnnual?: boolean,
+  ): Promise<ToolResult> {
+    if (!this.engineSession) return this.paginate([], 8);
+    const report = await computeDomainConvergenceMatrix(this.ws, this.engineSession, domainSkillId, {
+      targetYear,
+      includeAnnual,
+    });
+    this.convergenceReports.push(report);
+
+    const prefix = `convergence.${domainSkillId}`;
+    const items: ToolItem[] = [
+      {
+        id: `${prefix}.verdict`,
+        kind: 'convergence',
+        text: capWords(
+          `Convergence [${report.label}] Confidence=${report.confidenceGrade} (${report.confidenceReason}) | ${report.threePlaneSummary}`,
+          64,
+        ),
+        evidence: [`${prefix}.verdict`],
+        tokens: 46,
+      },
+      {
+        id: `${prefix}.natal_promise`,
+        kind: 'convergence',
+        text: capWords(report.natalPromise.summary, 64),
+        evidence: [`${prefix}.natal_promise`],
+        tokens: 46,
+      },
+      {
+        id: `${prefix}.dasha_convergence`,
+        kind: 'convergence',
+        text: capWords(report.dashaConvergence.summary, 64),
+        evidence: [`${prefix}.dasha_convergence`],
+        tokens: 46,
+      },
+      {
+        id: `${prefix}.transit_gate`,
+        kind: 'convergence',
+        text: capWords(report.transitGate.summary, 52),
+        evidence: [`${prefix}.transit_gate`],
+        tokens: 36,
+      },
+      ...(report.annualConfirmation
+        ? [
+            {
+              id: `${prefix}.annual`,
+              kind: 'convergence',
+              text: capWords(report.annualConfirmation.summary, 60),
+              evidence: [`${prefix}.annual`],
+              tokens: 42,
+            },
+          ]
+        : []),
+      ...report.mustDisclose.map((m) => ({
+        id: `${prefix}.must_disclose.${m.code}`,
+        kind: 'convergence',
+        text: capWords(`MUST_DISCLOSE [${m.severity.toUpperCase()}]: ${m.summary}`, 58),
+        evidence: [`${prefix}.must_disclose.${m.code}`],
+        tokens: 40,
+      })),
+    ];
+    return this.paginate(items, 16);
   }
 }

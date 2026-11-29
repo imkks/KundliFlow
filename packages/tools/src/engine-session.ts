@@ -83,6 +83,13 @@ export interface JournalContextEntry {
   };
 }
 
+export interface LifeEventContextEntry {
+  id: string;
+  title: string;
+  eventDate: string;
+  category: string;
+}
+
 export interface EngineSessionInput {
   natal: NatalChart;
   shadbala?: ShadbalaResult | null;
@@ -91,6 +98,7 @@ export interface EngineSessionInput {
   transits?: TransitOverview | null;
   avasthas?: Record<string, GrahaAvasthas> | null;
   journalEntries?: JournalContextEntry[];
+  lifeEvents?: LifeEventContextEntry[];
 }
 
 /**
@@ -121,6 +129,7 @@ export class EngineSession {
   private _muhurtaCache = new Map<string, DayView>();
   private _eph: EphemerisProvider | null = null;
   private _journalEntries: JournalContextEntry[];
+  readonly lifeEvents: LifeEventContextEntry[];
 
   constructor(input: EngineSessionInput) {
     this.natal = input.natal;
@@ -130,6 +139,7 @@ export class EngineSession {
     this._transits = input.transits ?? null;
     this._avasthas = input.avasthas ?? null;
     this._journalEntries = input.journalEntries ?? [];
+    this.lifeEvents = input.lifeEvents ?? [];
   }
 
   getJournalEntries(): JournalContextEntry[] {

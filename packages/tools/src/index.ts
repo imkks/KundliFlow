@@ -11,4 +11,5 @@ export * from './kalachakra-ashtottari.js';
 export * from './sbc-and-family.js';
 export * from './kn-rao-analysis.js';
 export * from './arudha-extended.js';
+export * from './convergence-engine.js';
 export * from './server.js';

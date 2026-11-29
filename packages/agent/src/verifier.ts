@@ -1,10 +1,23 @@
-import { PLANET_IDS, SIGN_IDS, type ChartWorkspace } from '@astro/facts';
-import type { TimingWindow } from '@astro/tools';
+import { VARGA_TYPES, type VargaType } from '@astro/engine';
+import { PLANET_IDS, SIGN_IDS, SIGN_LORDS, type ChartWorkspace, type PlanetId } from '@astro/facts';
+import {
+  getFunctionalRolesForLagna,
+  type DomainConvergenceReport,
+  type EngineSession,
+  type TimingWindow,
+} from '@astro/tools';
 import { ComposedAnswerSchema, type ComposedAnswer } from './types.js';
 
 export interface VerifyResult {
   valid: boolean;
   errors: string[];
+  repairedAnswer?: ComposedAnswer;
+}
+
+export interface VerifierOptions {
+  engineSession?: EngineSession;
+  userQuestion?: string;
+  convergenceReports?: DomainConvergenceReport[];
 }
 
 // Keep strict evidence grounding while allowing candid, high-precision analytical phrasing
@@ -16,11 +29,153 @@ const BANNED_ANSWER_PHRASES = [
   'you will die on',
 ];
 
+const NEGATION_PREFIX_RE =
+  /\b(not|no|never|isn'?t|aren'?t|wasn'?t|without|absent|free of|neither|nor|rather than|instead of|avoid|don'?t|do not|contraindicated|skip|harmful|caution against)\b/i;
+
+const GEMSTONE_TO_PLANET: Array<{ re: RegExp; planet: PlanetId; label: string }> = [
+  { re: /\b(blue sapphire|neelam)\b/gi, planet: 'saturn', label: 'Blue Sapphire (Saturn)' },
+  { re: /\b(ruby|manik|manikya)\b/gi, planet: 'sun', label: 'Ruby (Sun)' },
+  { re: /\b(pearl|moti)\b/gi, planet: 'moon', label: 'Pearl (Moon)' },
+  { re: /\b(red coral|moonga)\b/gi, planet: 'mars', label: 'Red Coral (Mars)' },
+  { re: /\b(emerald|panna)\b/gi, planet: 'mercury', label: 'Emerald (Mercury)' },
+  { re: /\b(yellow sapphire|pukhraj)\b/gi, planet: 'jupiter', label: 'Yellow Sapphire (Jupiter)' },
+  { re: /\b(diamond|white sapphire|heera|opal)\b/gi, planet: 'venus', label: 'Diamond/Opal (Venus)' },
+  { re: /\b(hessonite|gomed)\b/gi, planet: 'rahu', label: 'Hessonite/Gomed (Rahu)' },
+  { re: /\b(cat'?s eye|lehsunia|vaidurya)\b/gi, planet: 'ketu', label: "Cat's Eye (Ketu)" },
+];
+
+const GEM_RECOMMEND_RE = /\b(wear|try|consider wearing|recommend|beneficial|strengthen with|put on|suggest wearing)\b/i;
+
+function isNegatedContext(text: string, matchIndex: number, matchLen: number): boolean {
+  const before = text.slice(Math.max(0, matchIndex - 42), matchIndex);
+  const after = text.slice(matchIndex + matchLen, Math.min(text.length, matchIndex + matchLen + 28));
+  return NEGATION_PREFIX_RE.test(before) || /\b(is not|are not|isn't|absent|avoided|contraindicated)\b/i.test(after);
+}
+
+interface RelationalGroundTruth {
+  validPlanetSigns: Map<PlanetId, Set<string>>;
+  validPlanetHouses: Map<PlanetId, Set<number>>;
+  validHouseLords: Map<number, Set<PlanetId>>;
+  lagnaIndex: number;
+}
+
+function buildRelationalGroundTruth(
+  ws: ChartWorkspace,
+  observedIds: Set<string>,
+  engineSession?: EngineSession,
+): RelationalGroundTruth {
+  const validPlanetSigns = new Map<PlanetId, Set<string>>();
+  const validPlanetHouses = new Map<PlanetId, Set<number>>();
+  const validHouseLords = new Map<number, Set<PlanetId>>();
+
+  for (const p of PLANET_IDS) {
+    validPlanetSigns.set(p, new Set());
+    validPlanetHouses.set(p, new Set());
+  }
+  for (let h = 1; h <= 12; h++) {
+    validHouseLords.set(h, new Set());
+  }
+
+  const lagnaFact = ws.getFact('lagna.sign');
+  const lagnaIndex = Number(lagnaFact?.args.signIndex ?? engineSession?.natal.lagna?.signIndex ?? 0);
+
+  // 1. D1 whole-sign house lords (including co-lords Ketu/Scorpio, Rahu/Aquarius)
+  const addLordsForLagna = (lIdx: number) => {
+    for (let h = 1; h <= 12; h++) {
+      const sIdx = (lIdx + h - 1) % 12;
+      validHouseLords.get(h)!.add(SIGN_LORDS[sIdx]!);
+      if (sIdx === 7) validHouseLords.get(h)!.add('ketu');
+      if (sIdx === 10) validHouseLords.get(h)!.add('rahu');
+    }
+  };
+  addLordsForLagna(lagnaIndex);
+
+  // 2. D1 natal & transit placements from ws
+  for (const p of PLANET_IDS) {
+    const pl = ws.getFact(`placement.${p}`);
+    if (pl) {
+      if (pl.args.sign) validPlanetSigns.get(p)!.add(String(pl.args.sign).toLowerCase());
+      if (pl.args.house) validPlanetHouses.get(p)!.add(Number(pl.args.house));
+    }
+    const tr = ws.getFact(`transit.${p}`);
+    if (tr) {
+      if (tr.args.sign) validPlanetSigns.get(p)!.add(String(tr.args.sign).toLowerCase());
+      if (tr.args.houseFromLagna) validPlanetHouses.get(p)!.add(Number(tr.args.houseFromLagna));
+      if (tr.args.houseFromMoon) validPlanetHouses.get(p)!.add(Number(tr.args.houseFromMoon));
+    }
+  }
+
+  // 3. EngineSession perspectives (Moon, Sun, AL, Paaka, Chalit) + observed Vargas
+  if (engineSession) {
+    const natal = engineSession.natal;
+    const moonIdx = natal.grahas.moon.signIndex;
+    const sunIdx = natal.grahas.sun.signIndex;
+    const alIdx = engineSession.getArudhaPadas()[0]?.signIndex;
+    const paakaIdx = natal.grahas[SIGN_LORDS[lagnaIndex]!]?.signIndex;
+
+    const addRefHouses = (refSignIdx: number | undefined) => {
+      if (refSignIdx === undefined) return;
+      for (const p of PLANET_IDS) {
+        const h = ((natal.grahas[p].signIndex - refSignIdx + 12) % 12) + 1;
+        validPlanetHouses.get(p)!.add(h);
+      }
+    };
+    addRefHouses(lagnaIndex);
+    addRefHouses(moonIdx);
+    addRefHouses(sunIdx);
+    addRefHouses(alIdx);
+    addRefHouses(paakaIdx);
+
+    // Chalit house shifts
+    try {
+      const chalit = engineSession.getChalit();
+      if (chalit) {
+        for (const p of PLANET_IDS) {
+          const lon = natal.grahas[p].lon;
+          const b = chalit.bhavas.find((x) =>
+            x.startLon <= x.endLon ? lon >= x.startLon && lon < x.endLon : lon >= x.startLon || lon < x.endLon,
+          );
+          if (b) validPlanetHouses.get(p)!.add(b.house);
+        }
+      }
+    } catch {
+      // ignore
+    }
+
+    // Any observed Varga chart (D2..D60)
+    const observedVargas = new Set<VargaType>();
+    for (const id of observedIds) {
+      const m = id.match(/\b(d(?:2|3|4|5|6|7|8|9|10|11|12|16|20|24|27|30|40|45|60))\b/i);
+      if (m) {
+        const vt = m[1]!.toUpperCase() as VargaType;
+        if ((VARGA_TYPES as readonly string[]).includes(vt)) observedVargas.add(vt);
+      }
+    }
+    // Always include D9/D10 if convergence or arudha tools ran
+    if (Array.from(observedIds).some((id) => id.startsWith('convergence.') || id.startsWith('kn_rao.'))) {
+      observedVargas.add('D9');
+      observedVargas.add('D10');
+    }
+
+    for (const vt of observedVargas) {
+      const vc = engineSession.getVargaChart(vt);
+      addLordsForLagna(vc.lagnaSignIndex);
+      for (const pl of vc.placements) {
+        validPlanetSigns.get(pl.planet)?.add(pl.sign.toLowerCase());
+        validPlanetHouses.get(pl.planet)?.add(pl.house);
+      }
+    }
+  }
+
+  return { validPlanetSigns, validPlanetHouses, validHouseLords, lagnaIndex };
+}
+
 export function verifyComposedAnswer(
   answer: ComposedAnswer,
   observed: { ids: Set<string>; corpus: string },
   scannedWindows: TimingWindow[],
   ws: ChartWorkspace,
+  options: VerifierOptions = {},
 ): VerifyResult {
   const errors: string[] = [];
 
@@ -51,24 +206,52 @@ export function verifyComposedAnswer(
     .join(' ')
     .toLowerCase();
   const fullCorpus = `${observed.corpus} ${windowCorpus}`;
+  const lowerQuestion = (options.userQuestion ?? '').toLowerCase();
 
-  for (const b of answer.because) {
+  // 1. Check evidence IDs (with safe stray-ID pruning ONLY if every claim still retains >=1 valid observed ID)
+  let hadPrunableStrayId = false;
+  const repairedBecause = answer.because.map((b) => ({
+    claim: b.claim,
+    evidenceIds: [...b.evidenceIds],
+  }));
+
+  for (let i = 0; i < answer.because.length; i++) {
+    const b = answer.because[i]!;
     if (b.evidenceIds.length === 0) {
       errors.push(`Claim "${b.claim.slice(0, 48)}" must include at least one observed evidenceId.`);
       continue;
     }
+    const validIds: string[] = [];
+    const invalidIds: string[] = [];
     for (const eid of b.evidenceIds) {
-      if (observed.ids.has(eid)) continue;
+      if (observed.ids.has(eid)) {
+        validIds.push(eid);
+        continue;
+      }
       const inFacts = Boolean(ws.getFact(eid));
       const inFindings = Boolean(
         ws.db.prepare('SELECT id FROM finding WHERE id = ? OR rule_id = ?').get(eid, eid),
       );
       const inPeriods = Boolean(ws.db.prepare('SELECT id FROM period WHERE id = ?').get(eid));
-      if (!inFacts && !inFindings && !inPeriods) {
+      if (inFacts || inFindings || inPeriods) {
+        validIds.push(eid);
+      } else {
+        invalidIds.push(eid);
+      }
+    }
+
+    if (invalidIds.length > 0) {
+      if (validIds.length > 0) {
+        // Prune stray typo ID cleanly since claim is still grounded by valid observed IDs
+        repairedBecause[i]!.evidenceIds = validIds;
+        hadPrunableStrayId = true;
+      } else {
         const sampleValid = Array.from(observed.ids).slice(0, 6).join(', ');
-        errors.push(
-          `Evidence ID "${eid}" was not observed in tool outputs.${sampleValid ? ` Use observed IDs such as: ${sampleValid}` : ''}`,
-        );
+        for (const eid of invalidIds) {
+          errors.push(
+            `Evidence ID "${eid}" was not observed in tool outputs.${sampleValid ? ` Use observed IDs such as: ${sampleValid}` : ''}`,
+          );
+        }
       }
     }
   }
@@ -94,19 +277,136 @@ export function verifyComposedAnswer(
     }
   }
 
-  // 4. Check no hallucinated planets or signs in answer
+  // 4. Negation-aware planet & sign grounding checks
   for (const planet of PLANET_IDS) {
-    const re = new RegExp(`\\b${planet}\\b`, 'i');
-    if (re.test(lowerAnswer) && !fullCorpus.includes(planet)) {
+    const re = new RegExp(`\\b${planet}\\b`, 'gi');
+    const matches = Array.from(answer.answer.matchAll(re));
+    if (matches.length === 0) continue;
+    if (fullCorpus.includes(planet)) continue;
+
+    // Allow mentioning a planet asked in userQuestion ONLY if every mention in answer is explicitly negated
+    const askedByUser = new RegExp(`\\b${planet}\\b`, 'i').test(lowerQuestion);
+    const allNegated = askedByUser && matches.every((m) => isNegatedContext(answer.answer, m.index ?? 0, m[0].length));
+    if (!allNegated) {
       errors.push(`Planet "${planet}" mentioned in answer was not observed in tool outputs.`);
     }
   }
+
   for (const sign of SIGN_IDS) {
-    const re = new RegExp(`\\b${sign}\\b`, 'i');
-    if (re.test(lowerAnswer) && !fullCorpus.includes(sign)) {
+    const re = new RegExp(`\\b${sign}\\b`, 'gi');
+    const matches = Array.from(answer.answer.matchAll(re));
+    if (matches.length === 0) continue;
+    if (fullCorpus.includes(sign)) continue;
+
+    const askedByUser = new RegExp(`\\b${sign}\\b`, 'i').test(lowerQuestion);
+    const allNegated = askedByUser && matches.every((m) => isNegatedContext(answer.answer, m.index ?? 0, m[0].length));
+    if (!allNegated) {
       errors.push(`Sign "${sign}" mentioned in answer was not observed in tool outputs.`);
     }
   }
 
-  return { valid: errors.length === 0, errors };
+  // 5. Relational Tuple Verification (Catches "Mars in Aries" even when "Mars" and "Aries" both appear separately!)
+  const truth = buildRelationalGroundTruth(ws, observed.ids, options.engineSession);
+  const textToValidate = `${answer.answer} ${answer.because.map((b) => b.claim).join(' ')}`;
+
+  // 5a. "<Planet> [is] [placed|sits|positioned|transiting] in <Sign>"
+  const planetInSignRe =
+    /\b(sun|moon|mars|mercury|jupiter|venus|saturn|rahu|ketu)\s+(?:is\s+)?(?:sits\s+|placed\s+|positioned\s+|located\s+|transiting\s+)?in\s+(aries|taurus|gemini|cancer|leo|virgo|libra|scorpio|sagittarius|capricorn|aquarius|pisces)\b/gi;
+  for (const m of textToValidate.matchAll(planetInSignRe)) {
+    if (isNegatedContext(textToValidate, m.index ?? 0, m[0].length)) continue;
+    const p = m[1]!.toLowerCase() as PlanetId;
+    const s = m[2]!.toLowerCase();
+    const allowed = truth.validPlanetSigns.get(p);
+    if (allowed && allowed.size > 0 && !allowed.has(s)) {
+      errors.push(
+        `Relational placement error: "${p} in ${s}" contradicts chart facts (${p} occupies [${Array.from(allowed).join(', ')}]).`,
+      );
+    }
+  }
+
+  // 5b. "<Planet> [is] [placed|sits|positioned|occupies] [in] [your|the] <N>th house"
+  const planetInHouseRe =
+    /\b(sun|moon|mars|mercury|jupiter|venus|saturn|rahu|ketu)\s+(?:is\s+)?(?:sits\s+|placed\s+|positioned\s+|located\s+|occupies\s+)?(?:in\s+)?(?:the\s+|your\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+house\b/gi;
+  for (const m of textToValidate.matchAll(planetInHouseRe)) {
+    if (isNegatedContext(textToValidate, m.index ?? 0, m[0].length)) continue;
+    const p = m[1]!.toLowerCase() as PlanetId;
+    const h = Number(m[2]);
+    if (h < 1 || h > 12) continue;
+    const allowed = truth.validPlanetHouses.get(p);
+    if (allowed && allowed.size > 0 && !allowed.has(h)) {
+      errors.push(
+        `Relational house error: "${p} in house ${h}" contradicts chart placements for ${p} (valid houses: [${Array.from(allowed).join(', ')}]).`,
+      );
+    }
+  }
+
+  // 5c. "<N>th [house] lord [is] <Planet>"
+  const houseLordRe =
+    /\b(\d{1,2})(?:st|nd|rd|th)\s+(?:house\s+)?lord\s+(?:is\s+)?(sun|moon|mars|mercury|jupiter|venus|saturn|rahu|ketu)\b/gi;
+  for (const m of textToValidate.matchAll(houseLordRe)) {
+    if (isNegatedContext(textToValidate, m.index ?? 0, m[0].length)) continue;
+    const h = Number(m[1]);
+    const p = m[2]!.toLowerCase() as PlanetId;
+    if (h < 1 || h > 12) continue;
+    const allowed = truth.validHouseLords.get(h);
+    if (allowed && allowed.size > 0 && !allowed.has(p)) {
+      errors.push(
+        `Relational lordship error: "${h}th lord ${p}" is wrong for this Lagna (actual lord: [${Array.from(allowed).join(', ')}]).`,
+      );
+    }
+  }
+
+  // 6. Deterministic Jyotish Policy Auditor
+  const roleProfiles = getFunctionalRolesForLagna(truth.lagnaIndex);
+  const yogakaraka = roleProfiles.find((r) => r.role === 'yogakaraka')?.planet ?? null;
+  const functionalMalefics = roleProfiles.filter((r) => r.role === 'functional_malefic').map((r) => r.planet);
+  const marakas = roleProfiles.filter((r) => r.isMaraka).map((r) => r.planet);
+
+  // 6a. Yogakaraka accuracy check
+  if (yogakaraka) {
+    const ykMaleficRe = new RegExp(`\\b${yogakaraka}\\b[^.]{0,36}\\bfunctional\\s+malefic\\b`, 'i');
+    if (ykMaleficRe.test(answer.answer)) {
+      errors.push(
+        `Jyotish logic error: ${yogakaraka} is this Lagna's Yogakaraka, NOT a functional malefic.`,
+      );
+    }
+  }
+
+  // 6b. Gemstone Safety Gate (block recommending gemstones for Functional Malefics or Marakas)
+  const forbiddenGemPlanets = new Set<PlanetId>([
+    ...functionalMalefics,
+    ...marakas,
+    ...(options.convergenceReports ?? []).flatMap((r) => r.forbiddenGemstonePlanets),
+  ]);
+  for (const g of GEMSTONE_TO_PLANET) {
+    if (!forbiddenGemPlanets.has(g.planet)) continue;
+    for (const m of answer.answer.matchAll(g.re)) {
+      const idx = m.index ?? 0;
+      const windowAround = answer.answer.slice(Math.max(0, idx - 60), Math.min(answer.answer.length, idx + m[0].length + 60));
+      if (GEM_RECOMMEND_RE.test(windowAround) && !isNegatedContext(answer.answer, idx, m[0].length)) {
+        errors.push(
+          `Rule-safe remedy violation: ${g.label} cannot be recommended because ${g.planet} is a Functional Malefic/Maraka for this Lagna.`,
+        );
+      }
+    }
+  }
+
+  // 6c. Mandatory Critical MUST_DISCLOSE Gate (Bhanga cancellation, Subordination Law, Dwi-Janma, Shoola shields)
+  const combinedDisclosureText = `${answer.answer} ${answer.uncertainty}`.toLowerCase();
+  for (const rep of options.convergenceReports ?? []) {
+    for (const item of rep.mustDisclose) {
+      if (item.severity !== 'critical') continue;
+      const mentioned = item.keywords.some((kw) => combinedDisclosureText.includes(kw.toLowerCase()));
+      if (!mentioned) {
+        errors.push(`Missing critical disclosure (${item.code}): ${item.summary}`);
+      }
+    }
+  }
+
+  const valid = errors.length === 0;
+  return {
+    valid,
+    errors,
+    ...(valid && hadPrunableStrayId ? { repairedAnswer: { ...answer, because: repairedBecause } } : {}),
+  };
 }

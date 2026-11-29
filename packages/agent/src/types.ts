@@ -77,6 +77,13 @@ export interface LlmClient {
 
 export interface AgentRunMetrics {
   requestId?: string;
+  promptVersion?: string;
+  lane?: string;
+  routeConfidence?: number;
+  plannerUsed?: boolean;
+  criticTriggered?: boolean;
+  criticRevised?: boolean;
+  prefetchedTools?: string[];
   turns: number;
   toolCalls: number;
   dedupedCalls: number;
