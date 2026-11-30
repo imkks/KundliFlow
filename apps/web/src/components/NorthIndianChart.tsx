@@ -17,6 +17,8 @@ interface NorthIndianChartProps {
   highlightHouse?: number;
   selectedPlanet?: string;
   maxWidth?: number;
+  compact?: boolean;
+  showLegend?: boolean;
   onSelectHouse?: (house: number) => void;
   onSelectPlanet?: (planet: string) => void;
 }
@@ -34,23 +36,23 @@ const LABEL_TO_PLANET: Record<string, string> = {
 };
 
 const HOUSE_POLYGONS = [
-  '180,0 270,90 180,180 90,90',   // H1
-  '0,0 180,0 90,90',              // H2
-  '0,0 90,90 0,180',              // H3
-  '90,90 180,180 90,270 0,180',   // H4
-  '0,180 90,270 0,360',           // H5
-  '0,360 90,270 180,360',         // H6
+  '180,0 270,90 180,180 90,90',     // H1
+  '0,0 180,0 90,90',                // H2
+  '0,0 90,90 0,180',                // H3
+  '90,90 180,180 90,270 0,180',     // H4
+  '0,180 90,270 0,360',             // H5
+  '0,360 90,270 180,360',           // H6
   '180,180 270,270 180,360 90,270', // H7
-  '180,360 270,270 360,360',      // H8
-  '360,360 270,270 360,180',      // H9
+  '180,360 270,270 360,360',        // H8
+  '360,360 270,270 360,180',        // H9
   '180,180 270,90 360,180 270,270', // H10
-  '360,180 270,90 360,0',         // H11
-  '180,0 360,0 270,90',           // H12
+  '360,180 270,90 360,0',           // H11
+  '180,0 360,0 270,90',             // H12
 ];
 
 /**
- * Classical North Indian diamond style Kundli chart.
- * House 1 is always the top central diamond; sign numbers rotate based on Lagna.
+ * Architectural Obsidian & Burnished Brass North Indian Diamond Kundli.
+ * House 1 stays fixed at top-center; sign numbers rotate from Lagna.
  */
 export const NorthIndianChart: React.FC<NorthIndianChartProps> = ({
   lagnaSignIndex,
@@ -59,7 +61,9 @@ export const NorthIndianChart: React.FC<NorthIndianChartProps> = ({
   selectedHouse,
   highlightHouse,
   selectedPlanet,
-  maxWidth = 360,
+  maxWidth = 370,
+  compact = false,
+  showLegend = true,
   onSelectHouse,
   onSelectPlanet,
 }) => {
@@ -69,25 +73,58 @@ export const NorthIndianChart: React.FC<NorthIndianChartProps> = ({
   }
 
   const houseCoords = [
-    { numX: 180, numY: 54, textX: 180, textY: 82 },   // H1
-    { numX: 90, numY: 22, textX: 90, textY: 42 },     // H2
-    { numX: 28, numY: 82, textX: 40, textY: 102 },    // H3
-    { numX: 90, numY: 150, textX: 90, textY: 178 },   // H4
+    { numX: 180, numY: 50, textX: 180, textY: 84 },   // H1
+    { numX: 90, numY: 22, textX: 90, textY: 44 },     // H2
+    { numX: 28, numY: 82, textX: 40, textY: 103 },    // H3
+    { numX: 90, numY: 146, textX: 90, textY: 178 },   // H4
     { numX: 28, numY: 254, textX: 40, textY: 274 },   // H5
-    { numX: 90, numY: 320, textX: 90, textY: 340 },   // H6
-    { numX: 180, numY: 244, textX: 180, textY: 272 }, // H7
-    { numX: 270, numY: 320, textX: 270, textY: 340 }, // H8
+    { numX: 90, numY: 318, textX: 90, textY: 339 },   // H6
+    { numX: 180, numY: 242, textX: 180, textY: 274 }, // H7
+    { numX: 270, numY: 318, textX: 270, textY: 339 }, // H8
     { numX: 332, numY: 254, textX: 320, textY: 274 }, // H9
-    { numX: 270, numY: 150, textX: 270, textY: 178 }, // H10
-    { numX: 332, numY: 82, textX: 320, textY: 102 },  // H11
-    { numX: 270, numY: 22, textX: 270, textY: 42 },   // H12
+    { numX: 270, numY: 146, textX: 270, textY: 178 }, // H10
+    { numX: 332, numY: 82, textX: 320, textY: 103 },  // H11
+    { numX: 270, numY: 22, textX: 270, textY: 44 },   // H12
   ];
 
+  const selectedPoly = selectedHouse ? HOUSE_POLYGONS[selectedHouse - 1] : null;
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-      {title && <h4 className="serif-title" style={{ fontSize: 13.5, marginBottom: 8, color: 'var(--gold)' }}>{title}</h4>}
-      <svg viewBox="0 0 360 360" className="chart-svg" style={{ maxWidth, width: '100%' }} role="img" aria-label={title || 'North Indian Kundli Chart'}>
-        <rect width="360" height="360" fill="var(--surface-alt)" stroke="var(--gold)" strokeWidth="1.8" />
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: '100%' }}>
+      {title && (
+        <div
+          className="eyebrow"
+          style={{
+            marginBottom: compact ? 6 : 10,
+            color: 'var(--text-secondary)',
+            letterSpacing: '0.09em',
+          }}
+        >
+          {title}
+        </div>
+      )}
+      <svg
+        viewBox="0 0 360 360"
+        className="chart-svg"
+        style={{ maxWidth, width: '100%', borderRadius: 4, overflow: 'visible' }}
+        role="img"
+        aria-label={title || 'North Indian Kundli Chart'}
+      >
+        <defs>
+          <radialGradient id="niObsidianGlow" cx="50%" cy="45%" r="65%">
+            <stop offset="0%" stopColor="#141620" />
+            <stop offset="100%" stopColor="#08090d" />
+          </radialGradient>
+        </defs>
+
+        <rect
+          width="360"
+          height="360"
+          rx="3"
+          fill="url(#niObsidianGlow)"
+          stroke="rgba(255, 255, 255, 0.16)"
+          strokeWidth="1.2"
+        />
 
         {HOUSE_POLYGONS.map((pts, i) => {
           const hNum = i + 1;
@@ -103,12 +140,12 @@ export const NorthIndianChart: React.FC<NorthIndianChartProps> = ({
               aria-label={`House ${hNum}`}
               fill={
                 isSelected
-                  ? 'rgba(227, 173, 70, 0.2)'
+                  ? 'rgba(218, 175, 98, 0.14)'
                   : isLinked
-                  ? 'rgba(95, 194, 179, 0.14)'
+                  ? 'rgba(79, 191, 159, 0.1)'
                   : 'transparent'
               }
-              style={{ cursor: onSelectHouse ? 'pointer' : 'default' }}
+              style={{ cursor: onSelectHouse ? 'pointer' : 'default', transition: 'fill 0.16s ease' }}
               onClick={() => onSelectHouse?.(hNum)}
               onKeyDown={(e) => {
                 if (onSelectHouse && (e.key === 'Enter' || e.key === ' ')) {
@@ -120,22 +157,45 @@ export const NorthIndianChart: React.FC<NorthIndianChartProps> = ({
           );
         })}
 
-        <line x1="0" y1="0" x2="360" y2="360" stroke="var(--gold)" strokeWidth="1.2" opacity="0.9" pointerEvents="none" />
-        <line x1="360" y1="0" x2="0" y2="360" stroke="var(--gold)" strokeWidth="1.2" opacity="0.9" pointerEvents="none" />
-        <polygon points="180,0 360,180 180,360 0,180" fill="none" stroke="var(--gold)" strokeWidth="1.4" pointerEvents="none" />
+        {/* Architectural fine slate geometry */}
+        <line x1="0" y1="0" x2="360" y2="360" stroke="rgba(255, 255, 255, 0.13)" strokeWidth="1" pointerEvents="none" />
+        <line x1="360" y1="0" x2="0" y2="360" stroke="rgba(255, 255, 255, 0.13)" strokeWidth="1" pointerEvents="none" />
+        <polygon points="180,0 360,180 180,360 0,180" fill="none" stroke="rgba(255, 255, 255, 0.18)" strokeWidth="1.1" pointerEvents="none" />
 
-        {selectedHouse && highlightHouse && selectedHouse !== highlightHouse && (
-          <line
-            x1={houseCoords[selectedHouse - 1]?.textX ?? 180}
-            y1={houseCoords[selectedHouse - 1]?.textY ?? 95}
-            x2={houseCoords[highlightHouse - 1]?.textX ?? 180}
-            y2={houseCoords[highlightHouse - 1]?.textY ?? 95}
-            stroke="var(--teal)"
-            strokeWidth="1.6"
-            strokeDasharray="4 3"
-            opacity="0.75"
+        {/* Burnished Brass highlight ring on active house */}
+        {selectedPoly && (
+          <polygon
+            points={selectedPoly}
+            fill="none"
+            stroke="#DAAF62"
+            strokeWidth="1.75"
             pointerEvents="none"
           />
+        )}
+
+        {/* Dashed Drishti / House-to-Lord connector */}
+        {selectedHouse && highlightHouse && selectedHouse !== highlightHouse && (
+          <>
+            <line
+              x1={houseCoords[selectedHouse - 1]?.textX ?? 180}
+              y1={houseCoords[selectedHouse - 1]?.textY ?? 95}
+              x2={houseCoords[highlightHouse - 1]?.textX ?? 180}
+              y2={houseCoords[highlightHouse - 1]?.textY ?? 95}
+              stroke="#A8B5E0"
+              strokeWidth="1.3"
+              strokeDasharray="4 4"
+              opacity="0.72"
+              pointerEvents="none"
+            />
+            <circle
+              cx={houseCoords[highlightHouse - 1]?.textX ?? 180}
+              cy={houseCoords[highlightHouse - 1]?.textY ?? 95}
+              r="3"
+              fill="#4FBF9F"
+              opacity="0.85"
+              pointerEvents="none"
+            />
+          </>
         )}
 
         {houseCoords.map((h, i) => {
@@ -149,9 +209,10 @@ export const NorthIndianChart: React.FC<NorthIndianChartProps> = ({
               <text
                 x={h.numX}
                 y={h.numY}
-                fill={selectedHouse === hNum ? 'var(--gold)' : 'var(--teal)'}
-                fontSize="10.5"
-                fontWeight="700"
+                fill={selectedHouse === hNum ? '#DAAF62' : '#6B6F82'}
+                fontFamily="JetBrains Mono, monospace"
+                fontSize={compact ? '9.5' : '10'}
+                fontWeight={selectedHouse === hNum ? '600' : '500'}
                 textAnchor="middle"
                 style={{ cursor: onSelectHouse ? 'pointer' : 'default' }}
                 onClick={() => onSelectHouse?.(hNum)}
@@ -163,9 +224,10 @@ export const NorthIndianChart: React.FC<NorthIndianChartProps> = ({
                 <text
                   x={h.textX}
                   y={h.textY}
-                  fill="var(--text-main)"
-                  fontSize="10.5"
-                  fontWeight="600"
+                  fill="#F3EFE6"
+                  fontFamily="JetBrains Mono, monospace"
+                  fontSize={compact ? '10' : '11'}
+                  fontWeight="500"
                   textAnchor="middle"
                 >
                   {items.map((item, idx) => {
@@ -176,17 +238,17 @@ export const NorthIndianChart: React.FC<NorthIndianChartProps> = ({
                       <tspan
                         key={idx}
                         x={shouldBreak ? h.textX : undefined}
-                        dy={shouldBreak ? '13' : undefined}
+                        dy={shouldBreak ? '14' : undefined}
                         fill={
                           item.isLagna
-                            ? 'var(--gold)'
+                            ? '#DAAF62'
                             : isSelectedPlanet
-                            ? 'var(--teal)'
+                            ? '#4FBF9F'
                             : item.isRetrograde
-                            ? 'var(--amber)'
-                            : 'var(--text-main)'
+                            ? '#E08A4F'
+                            : '#F3EFE6'
                         }
-                        fontWeight={item.isLagna || isSelectedPlanet ? '700' : '600'}
+                        fontWeight={item.isLagna || isSelectedPlanet ? '600' : '500'}
                         style={{
                           cursor: planetId && onSelectPlanet ? 'pointer' : 'default',
                           textDecoration: isSelectedPlanet ? 'underline' : 'none',
@@ -210,9 +272,25 @@ export const NorthIndianChart: React.FC<NorthIndianChartProps> = ({
           );
         })}
       </svg>
-      <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 6, textAlign: 'center' }}>
-        <span style={{ color: 'var(--amber)', fontWeight: 700 }}>ᴿ</span> = Retrograde • Dashed line = House → Lord placement
-      </div>
+      {showLegend && !compact && (
+        <div
+          className="mono-num"
+          style={{
+            fontSize: 10.5,
+            color: 'var(--text-muted)',
+            marginTop: 8,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 12,
+            flexWrap: 'wrap',
+            justifyContent: 'center',
+          }}
+        >
+          <span><span style={{ color: 'var(--gold)' }}>■</span> Active House</span>
+          <span><span style={{ color: 'var(--periwinkle)' }}>┄</span> House → Lord</span>
+          <span><span style={{ color: 'var(--amber)' }}>ᴿ</span> Retrograde</span>
+        </div>
+      )}
     </div>
   );
 };

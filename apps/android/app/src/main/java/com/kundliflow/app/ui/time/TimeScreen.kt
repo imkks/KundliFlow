@@ -123,7 +123,7 @@ fun TimeScreen(
 }
 
 @Composable
-private fun ChaptersSubPage(
+fun ChaptersSubPage(
     state: TimeTabState,
     milestones: List<MilestoneUi>,
     onOpenPeriodSubject: (Subject, Rung) -> Unit,
@@ -732,7 +732,7 @@ private fun MahadashaHorizonRibbon(
 }
 
 @Composable
-private fun TransitsSubPage(state: TimeTabState) {
+fun TransitsSubPage(state: TimeTabState) {
     var selectedPlanet by remember { mutableStateOf<PlanetId?>(null) }
     val filtered = remember(state.skyMovers, selectedPlanet) {
         if (selectedPlanet == null) state.skyMovers else state.skyMovers.filter { it.planet == selectedPlanet }

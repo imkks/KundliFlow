@@ -520,7 +520,7 @@ fun SettingsAndVaultPage(
                     Text("VEDIC ENGINE & PRESENTATION", style = MaterialTheme.typography.labelSmall, color = KundliColors.TextMuted)
                     Text("CALCULATION & READING PREFERENCES", style = MaterialTheme.typography.titleLarge, color = KundliColors.TextMain)
 
-                    Text("READING DEPTH", style = MaterialTheme.typography.labelSmall, color = KundliColors.TextMuted)
+                    Text("ASTROLOGY DEPTH", style = MaterialTheme.typography.labelSmall, color = KundliColors.TextMuted)
                     Surface(
                         color = KundliColors.SurfaceRecessed,
                         border = BorderStroke(1.dp, KundliColors.SubtleDivider),
@@ -528,15 +528,15 @@ fun SettingsAndVaultPage(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(modifier = Modifier.padding(3.dp)) {
-                            listOf("simple" to "Simple", "balanced" to "Balanced", "full" to "Full (Quant)").forEach { (id, label) ->
-                                val active = detailLevel == id
+                            listOf("balanced" to "Basic (Plain English)", "full" to "✦ Jyotish Pro").forEach { (id, label) ->
+                                val active = if (id == "full") detailLevel == "full" else detailLevel != "full"
                                 Surface(
                                     color = if (active) KundliColors.SurfaceAlt else Color.Transparent,
                                     border = if (active) BorderStroke(1.dp, KundliColors.GoldHairline) else null,
                                     shape = RoundedCornerShape(9.dp),
                                     modifier = Modifier.weight(1f).clickable { onChangeDetailLevel(id) },
                                 ) {
-                                    Box(modifier = Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                                    Box(modifier = Modifier.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
                                         Text(label, style = MaterialTheme.typography.labelSmall, color = if (active) KundliColors.Gold else KundliColors.TextMuted, maxLines = 1)
                                     }
                                 }

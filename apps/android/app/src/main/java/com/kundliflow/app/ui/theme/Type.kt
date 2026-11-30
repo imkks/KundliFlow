@@ -9,9 +9,12 @@ import androidx.compose.ui.unit.sp
 import com.kundliflow.app.R
 
 /**
- * KundliFlow Brand Typography (§1.2).
- * Offline-bundled Cinzel display serif + Plus Jakarta Sans body/telemetry (`tnum`).
+ * KundliFlow v2 "Obsidian Observatory Editorial" Typography.
+ * Pairs a serene editorial serif for headlines/insights, clean geometric sans for body/UI,
+ * and tabular monospace (`tnum`) for degrees, Horas, SAV bindus, and citation tokens.
  */
+val EditorialSerifFamily: FontFamily = FontFamily.Serif
+
 val CinzelDisplayFamily: FontFamily = FontFamily(
     Font(R.font.cinzel_medium, FontWeight.Medium),
     Font(R.font.cinzel_semibold, FontWeight.SemiBold),
@@ -25,46 +28,47 @@ val JakartaSansFamily: FontFamily = FontFamily(
     Font(R.font.plus_jakarta_sans_semibold, FontWeight.Bold),
 )
 
+val MonoTelemetryFamily: FontFamily = FontFamily.Monospace
+
 val KundliTypography = Typography(
     displaySmall = TextStyle(
-        fontFamily = CinzelDisplayFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 30.sp,
-        lineHeight = 36.sp,
-        letterSpacing = 1.2.sp,
+        fontFamily = EditorialSerifFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 28.sp,
+        lineHeight = 34.sp,
+        letterSpacing = (-0.3).sp,
     ),
     headlineMedium = TextStyle(
-        fontFamily = CinzelDisplayFamily,
+        fontFamily = EditorialSerifFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 22.sp,
         lineHeight = 28.sp,
-        letterSpacing = 0.9.sp,
+        letterSpacing = (-0.2).sp,
     ),
     headlineSmall = TextStyle(
-        fontFamily = CinzelDisplayFamily,
+        fontFamily = EditorialSerifFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 19.sp,
         lineHeight = 25.sp,
-        letterSpacing = 0.8.sp,
+        letterSpacing = (-0.1).sp,
     ),
     titleLarge = TextStyle(
-        fontFamily = CinzelDisplayFamily,
-        fontWeight = FontWeight.Medium,
+        fontFamily = EditorialSerifFamily,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 17.sp,
         lineHeight = 23.sp,
-        letterSpacing = 0.6.sp,
     ),
     titleMedium = TextStyle(
         fontFamily = JakartaSansFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp,
-        lineHeight = 22.sp,
+        fontSize = 15.sp,
+        lineHeight = 21.sp,
     ),
     titleSmall = TextStyle(
         fontFamily = JakartaSansFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
-        lineHeight = 20.sp,
+        lineHeight = 19.sp,
     ),
     bodyMedium = TextStyle(
         fontFamily = JakartaSansFamily,
@@ -88,23 +92,32 @@ val KundliTypography = Typography(
         fontFamily = JakartaSansFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.6.sp,
+        lineHeight = 15.sp,
+        letterSpacing = 0.4.sp,
     ),
     labelSmall = TextStyle(
         fontFamily = JakartaSansFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 10.sp,
         lineHeight = 14.sp,
-        letterSpacing = 0.7.sp,
+        letterSpacing = 0.6.sp,
     ),
 )
 
-/** Tabular numerals style for planetary degrees, Shadbala, Ashtakvarga bindus & timers. */
+/** Tabular monospace numerals for planetary degrees, Shadbala, Ashtakvarga bindus & timers. */
 val TelemetryNumberStyle = TextStyle(
-    fontFamily = JakartaSansFamily,
-    fontWeight = FontWeight.SemiBold,
-    fontSize = 14.sp,
-    lineHeight = 18.sp,
+    fontFamily = MonoTelemetryFamily,
+    fontWeight = FontWeight.Medium,
+    fontSize = 13.sp,
+    lineHeight = 17.sp,
+    fontFeatureSettings = "tnum",
+)
+
+/** Compact tabular monospace badge style for AI citations & technical tags. */
+val MonoCitationStyle = TextStyle(
+    fontFamily = MonoTelemetryFamily,
+    fontWeight = FontWeight.Medium,
+    fontSize = 11.sp,
+    lineHeight = 14.sp,
     fontFeatureSettings = "tnum",
 )

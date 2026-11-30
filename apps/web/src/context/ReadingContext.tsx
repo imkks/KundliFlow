@@ -3,7 +3,9 @@ import type { NatalChart, VargaType } from '@astro/engine';
 import { API_BASE_URL } from '../config.ts';
 import { authHeaders } from '../services/apiClient.ts';
 
-export type MainTab = 'today' | 'kundli' | 'timing' | 'strengths' | 'journal';
+export type MainTab = 'today' | 'ask' | 'kundli' | 'journal';
+export type LegacyTabAlias = MainTab | 'timing' | 'strengths';
+export type KundliModuleId = 'charts' | 'dashas' | 'strengths' | 'yogas' | 'transits' | 'systems';
 export type ReadingDepth = 'simple' | 'standard' | 'detailed';
 export type LifeTopicId = 'career' | 'love' | 'wealth' | 'health' | 'year';
 
@@ -21,7 +23,7 @@ export interface LifeTopicMeta {
 export const LIFE_TOPICS: LifeTopicMeta[] = [
   {
     id: 'career',
-    icon: '💼',
+    icon: 'briefcase',
     label: 'Career & Calling',
     shortLabel: 'Career',
     house: 10,
@@ -31,7 +33,7 @@ export const LIFE_TOPICS: LifeTopicMeta[] = [
   },
   {
     id: 'love',
-    icon: '💞',
+    icon: 'heart',
     label: 'Love & Marriage',
     shortLabel: 'Love & Marriage',
     house: 7,
@@ -41,7 +43,7 @@ export const LIFE_TOPICS: LifeTopicMeta[] = [
   },
   {
     id: 'wealth',
-    icon: '💰',
+    icon: 'wallet',
     label: 'Wealth & Assets',
     shortLabel: 'Wealth',
     house: 2,
@@ -51,7 +53,7 @@ export const LIFE_TOPICS: LifeTopicMeta[] = [
   },
   {
     id: 'health',
-    icon: '🌿',
+    icon: 'home',
     label: 'Home & Inner Peace',
     shortLabel: 'Home & Peace',
     house: 4,
@@ -61,13 +63,13 @@ export const LIFE_TOPICS: LifeTopicMeta[] = [
   },
   {
     id: 'year',
-    icon: '🗓',
-    label: 'Year Ahead Cycle',
-    shortLabel: 'Year Ahead',
+    icon: 'compass',
+    label: 'Vitality & Year Ahead',
+    shortLabel: 'Vitality',
     house: 1,
     varga: 'D9',
-    tagline: 'Varshaphal Muntha & Dasha',
-    askPrompt: 'What does my current Varshaphal year chart, Muntha, and active Dasha emphasize for the year ahead?',
+    tagline: 'Lagna, Varshaphal & annual cycle',
+    askPrompt: 'What does my Lagna, current Varshaphal year chart, and active Dasha emphasize for the year ahead?',
   },
 ];
 
@@ -82,21 +84,21 @@ export const LENS_META: Record<
 > = {
   simple: {
     id: 'simple',
-    shortLabel: 'Guided',
-    title: 'Guided AI',
-    subtitle: 'Plain English & life-event storytelling',
+    shortLabel: 'Basic',
+    title: 'Basic Essentials',
+    subtitle: 'Calm plain-English insights & daily guidance',
   },
   standard: {
     id: 'standard',
     shortLabel: 'Explorer',
     title: 'Chart Explorer',
-    subtitle: 'Navigate patterns, houses & meanings',
+    subtitle: 'Interactive houses, pattern tracing & meanings',
   },
   detailed: {
     id: 'detailed',
-    shortLabel: 'Quant',
-    title: 'Quant Pro',
-    subtitle: 'Full degrees, virupas, tables & systems',
+    shortLabel: 'Jyotish Pro',
+    title: 'Jyotish Pro Observatory',
+    subtitle: 'Full degrees, Vargas, Dashas, Shadbala, SAV, KP & Tajika',
   },
 };
 
@@ -178,13 +180,16 @@ interface ReadingContextValue {
   askOpen: boolean;
   setAskOpen: (open: boolean) => void;
   askPrefill: string;
+  setAskPrefill: (q: string) => void;
   openAskDrawer: (prefill?: string) => void;
   activeTab: MainTab;
-  setActiveTab: (t: MainTab) => void;
+  setActiveTab: (t: LegacyTabAlias) => void;
+  kundliModule: KundliModuleId;
+  setKundliModule: (m: KundliModuleId) => void;
+  openKundliModule: (m: KundliModuleId, forcePro?: boolean) => void;
   activeTopic: LifeTopicId | null;
   setActiveTopic: (t: LifeTopicId | null) => void;
   focusLifeTopic: (t: LifeTopicId) => void;
-  // Shared modal coordinators (progressive disclosure without page clutter)
   patternTarget: PatternTarget | null;
   openPatternDecoder: (target: PatternTarget) => void;
   closePatternDecoder: () => void;
@@ -208,16 +213,19 @@ interface ReadingContextValue {
 const ReadingContext = createContext<ReadingContextValue | null>(null);
 
 const DEPTH_STORAGE_KEY = 'astro_reading_depth_v1';
-const VALID_TABS: MainTab[] = ['today', 'kundli', 'timing', 'strengths', 'journal'];
 
-function parseHashTab(): MainTab {
+function parseHashLocation(): { tab: MainTab; module?: KundliModuleId } {
   try {
     const raw = window.location.hash.replace(/^#\/?/, '').toLowerCase();
-    if (VALID_TABS.includes(raw as MainTab)) return raw as MainTab;
+    if (raw === 'today' || raw === 'ask' || raw === 'kundli' || raw === 'journal') {
+      return { tab: raw };
+    }
+    if (raw === 'timing') return { tab: 'kundli', module: 'dashas' };
+    if (raw === 'strengths') return { tab: 'kundli', module: 'strengths' };
   } catch {
     // ignore
   }
-  return 'today';
+  return { tab: 'today' };
 }
 
 interface ReadingProviderProps {
@@ -250,19 +258,21 @@ export const ReadingProvider: React.FC<ReadingProviderProps> = ({
     } catch {
       // ignore
     }
-    return 'standard';
+    return 'simple';
   });
 
-  const [activeTab, setActiveTabState] = useState<MainTab>(parseHashTab);
+  const initialLoc = parseHashLocation();
+  const [activeTab, setActiveTabState] = useState<MainTab>(initialLoc.tab);
+  const [kundliModule, setKundliModule] = useState<KundliModuleId>(initialLoc.module ?? 'charts');
   const [reading, setReading] = useState<ReadingData | null>(null);
   const [readingLoading, setReadingLoading] = useState(false);
   const [apiOffline, setApiOffline] = useState(false);
   const [retryTick, setRetryTick] = useState(0);
 
-  const [selectedHouse, setSelectedHouse] = useState<number>(1);
-  const [selectedPlanet, setSelectedPlanet] = useState<string>('sun');
-  const [activeTopic, setActiveTopic] = useState<LifeTopicId | null>(null);
-  const [askOpen, setAskOpen] = useState(false);
+  const [selectedHouse, setSelectedHouse] = useState<number>(10);
+  const [selectedPlanet, setSelectedPlanet] = useState<string>('moon');
+  const [activeTopic, setActiveTopic] = useState<LifeTopicId | null>('career');
+  const [askOpen, setAskOpenState] = useState(false);
   const [askPrefill, setAskPrefill] = useState('');
 
   // Shared Modals State
@@ -283,34 +293,81 @@ export const ReadingProvider: React.FC<ReadingProviderProps> = ({
     }
   }, []);
 
-  const setActiveTab = useCallback((t: MainTab) => {
-    setActiveTabState(t);
+  const setActiveTab = useCallback((rawTab: LegacyTabAlias) => {
+    let targetTab: MainTab;
+    if (rawTab === 'timing') {
+      targetTab = 'kundli';
+      setKundliModule('dashas');
+    } else if (rawTab === 'strengths') {
+      targetTab = 'kundli';
+      setKundliModule('strengths');
+    } else {
+      targetTab = rawTab;
+    }
+    setActiveTabState(targetTab);
     try {
-      if (window.location.hash !== `#/${t}`) {
-        window.location.hash = `#/${t}`;
+      if (window.location.hash !== `#/${targetTab}`) {
+        window.location.hash = `#/${targetTab}`;
       }
     } catch {
       // ignore
     }
   }, []);
 
+  const openKundliModule = useCallback(
+    (m: KundliModuleId, forcePro = false) => {
+      if (forcePro) setDepth('detailed');
+      setKundliModule(m);
+      setActiveTab('kundli');
+    },
+    [setActiveTab, setDepth],
+  );
+
   useEffect(() => {
-    const onHashChange = () => setActiveTabState(parseHashTab());
+    const onHashChange = () => {
+      const parsed = parseHashLocation();
+      setActiveTabState(parsed.tab);
+      if (parsed.module) setKundliModule(parsed.module);
+    };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
-  const openAskDrawer = useCallback((prefill?: string) => {
-    if (prefill) setAskPrefill(prefill);
-    setAskOpen(true);
-  }, []);
+  // Promoting Ask AI from a drawer to a first-class Split-Pane Pillar
+  const setAskOpen = useCallback(
+    (open: boolean) => {
+      setAskOpenState(open);
+      if (open) {
+        setActiveTab('ask');
+      }
+    },
+    [setActiveTab],
+  );
 
-  const focusLifeTopic = useCallback((topicId: LifeTopicId) => {
-    const meta = LIFE_TOPICS.find((t) => t.id === topicId);
-    setActiveTopic(topicId);
-    if (meta) setSelectedHouse(meta.house);
-    setActiveTab('kundli');
-  }, [setActiveTab]);
+  const openAskDrawer = useCallback(
+    (prefill?: string) => {
+      if (prefill) setAskPrefill(prefill);
+      // Close overlays cleanly when jumping to Ask AI Studio
+      setPatternTarget(null);
+      setLifeEventModalOpen(false);
+      setQuantMatrixTab(null);
+      setChartSystemsTab(null);
+      setGlossaryRequest(null);
+      setActiveTab('ask');
+    },
+    [setActiveTab],
+  );
+
+  const focusLifeTopic = useCallback(
+    (topicId: LifeTopicId) => {
+      const meta = LIFE_TOPICS.find((t) => t.id === topicId);
+      setActiveTopic(topicId);
+      if (meta) setSelectedHouse(meta.house);
+      setKundliModule('charts');
+      setActiveTab('kundli');
+    },
+    [setActiveTab],
+  );
 
   const retryReading = useCallback(() => {
     setRetryTick((n) => n + 1);
@@ -410,9 +467,13 @@ export const ReadingProvider: React.FC<ReadingProviderProps> = ({
         askOpen,
         setAskOpen,
         askPrefill,
+        setAskPrefill,
         openAskDrawer,
         activeTab,
         setActiveTab,
+        kundliModule,
+        setKundliModule,
+        openKundliModule,
         activeTopic,
         setActiveTopic,
         focusLifeTopic,

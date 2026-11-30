@@ -1,29 +1,21 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
-  Sparkles,
-  Compass,
-  Layers,
-  Clock,
-  Calendar,
-  MapPin,
-  Award,
   BookOpen,
-  PenLine,
   User,
   Printer,
   HardDrive,
   Bot,
   WifiOff,
   Share2,
-  X,
   Search,
   LogIn,
   LogOut,
   Plus,
   Trash2,
-  Users,
-  Calculator,
-  Target,
+  Settings,
+  ChevronDown,
+  Download,
+  Sparkles,
 } from 'lucide-react';
 import {
   calculateVargaSign,
@@ -47,20 +39,24 @@ import { type ChartPlacement } from './components/NorthIndianChart.tsx';
 import { OnboardingModal, type UserProfileInput } from './components/OnboardingModal.tsx';
 import { FirstVisitOnboarding } from './components/FirstVisitOnboarding.tsx';
 import { AuthOnboardingGate } from './components/AuthOnboardingGate.tsx';
-import { AskCopilotDrawer } from './components/AskCopilotDrawer.tsx';
+import {
+  BrandDiamondEmblem,
+  TodayHorizonIcon,
+  AskStarIcon,
+  KundliDiamondIcon,
+  JournalAlmanacIcon,
+} from './components/StudioIcons.tsx';
 import { type JournalEntry } from './components/JournalExplorer.tsx';
 import {
   ReadingProvider,
   useReading,
   LENS_META,
-  LIFE_TOPICS,
   type MainTab,
   type ReadingDepth,
 } from './context/ReadingContext.tsx';
 import { TodayTab } from './tabs/TodayTab.tsx';
+import { AskAiTab } from './tabs/AskAiTab.tsx';
 import { KundliTab } from './tabs/KundliTab.tsx';
-import { TimingTab } from './tabs/TimingTab.tsx';
-import { StrengthsTab } from './tabs/StrengthsTab.tsx';
 import { JournalTab } from './tabs/JournalTab.tsx';
 import { API_BASE_URL } from './config.ts';
 
@@ -177,18 +173,12 @@ const AppShell: React.FC<AppShellProps> = (props) => {
   const {
     depth,
     setDepth,
-    isGuided,
     isQuant,
     reading,
     apiOffline,
     retryReading,
     activeTab,
     setActiveTab,
-    activeTopic,
-    focusLifeTopic,
-    askOpen,
-    setAskOpen,
-    openLifeEventModal,
     glossaryRequest,
     openGlossaryModal,
     closeGlossaryModal,
@@ -197,15 +187,9 @@ const AppShell: React.FC<AppShellProps> = (props) => {
   const [showShareBlueprint, setShowShareBlueprint] = useState(false);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [chartsMenuOpen, setChartsMenuOpen] = useState(false);
+  const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [avatarBroken, setAvatarBroken] = useState(false);
-  const [welcomeDismissed, setWelcomeDismissed] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem('astro_welcome_dismissed_v1') === '1';
-    } catch {
-      return false;
-    }
-  });
 
   useEffect(() => {
     setAvatarBroken(false);
@@ -219,6 +203,7 @@ const AppShell: React.FC<AppShellProps> = (props) => {
         setShowCommandPalette((o) => !o);
       } else if (e.key === 'Escape') {
         setChartsMenuOpen(false);
+        setToolsMenuOpen(false);
         setAccountMenuOpen(false);
       }
     };
@@ -226,256 +211,139 @@ const AppShell: React.FC<AppShellProps> = (props) => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const dismissWelcome = () => {
-    setWelcomeDismissed(true);
-    try {
-      localStorage.setItem('astro_welcome_dismissed_v1', '1');
-    } catch {
-      // ignore
-    }
-  };
-
-  const TABS: { id: MainTab; label: string; mobileLabel?: string; badge?: string; featured?: boolean; Icon: React.FC<any> }[] = [
-    { id: 'today', label: 'Today', Icon: Clock },
-    { id: 'kundli', label: 'Kundli', mobileLabel: 'Kundli', badge: 'D1–D60', featured: true, Icon: Compass },
-    { id: 'timing', label: 'Timing', Icon: Layers },
-    { id: 'strengths', label: 'Yogas & Power', mobileLabel: 'Yogas', Icon: Award },
-    { id: 'journal', label: 'Timeline', Icon: PenLine },
+  const PILLARS: { id: MainTab; label: string; Icon: React.FC<{ size?: number }> }[] = [
+    { id: 'today', label: 'Today', Icon: TodayHorizonIcon },
+    { id: 'ask', label: 'Ask AI', Icon: AskStarIcon },
+    { id: 'kundli', label: 'Kundli', Icon: KundliDiamondIcon },
+    { id: 'journal', label: 'Journal', Icon: JournalAlmanacIcon },
   ];
 
-  const LENS_BUTTONS: Array<{ id: ReadingDepth; Icon: React.FC<any> }> = [
-    { id: 'simple', Icon: Bot },
-    { id: 'standard', Icon: Compass },
-    { id: 'detailed', Icon: Calculator },
-  ];
+  const DEPTH_LEVELS: ReadingDepth[] = ['simple', 'standard', 'detailed'];
+
+  const lagnaSign = props.natalChart.lagna?.sign
+    ? props.natalChart.lagna.sign.charAt(0).toUpperCase() + props.natalChart.lagna.sign.slice(1)
+    : 'Chandra';
+  const moonNakshatra = props.natalChart.grahas.moon.nakshatra ?? props.natalChart.grahas.moon.sign;
+  const userInitials = (props.authUser?.name || props.userName || 'U')
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part.charAt(0).toUpperCase())
+    .join('');
+
+  const isFlushWorkspace = activeTab === 'ask' || activeTab === 'journal';
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-      {/* Full-Width Sticky Top Bar */}
-      <header className="app-topbar" style={{ flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-          <button
-            onClick={() => setActiveTab('today')}
-            style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'transparent', border: 'none', cursor: 'pointer', padding: 0 }}
-          >
-            <Sparkles size={20} style={{ color: 'var(--gold)' }} />
-            <span className="serif-title" style={{ fontSize: 17, fontWeight: 700, color: 'var(--gold)' }}>
-              MyAstro
-            </span>
-          </button>
+    <div className="studio-shell">
+      {/* 76px Slim Obsidian Navigation Rail (Desktop) */}
+      <aside className="studio-rail" aria-label="Primary pillars">
+        <button
+          type="button"
+          className="studio-rail-brand"
+          onClick={() => setActiveTab('today')}
+          title="KundliFlow Observatory"
+          aria-label="KundliFlow Home"
+        >
+          <BrandDiamondEmblem size={20} />
+        </button>
 
-          {/* Cmd+K Search Trigger */}
-          <button
-            onClick={() => setShowCommandPalette(true)}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              padding: '6px 12px',
-              borderRadius: 10,
-              background: 'var(--surface-alt)',
-              border: '1px solid var(--border-subtle)',
-              color: 'var(--text-muted)',
-              fontSize: 12,
-              minWidth: 185,
-              justifyContent: 'space-between',
-            }}
-          >
-            <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <Search size={13} style={{ color: 'var(--gold)' }} />
-              Search chart, houses…
-            </span>
-            <kbd style={{ fontSize: 10, padding: '1px 5px', borderRadius: 4, background: 'var(--surface)', border: '1px solid var(--border-subtle)', color: 'var(--text-muted)' }}>
-              ⌘K
-            </kbd>
-          </button>
+        <nav className="studio-rail-nav" role="tablist" aria-label="Primary navigation">
+          {PILLARS.map(({ id, label, Icon }) => {
+            const isActive = activeTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => setActiveTab(id)}
+                className={`studio-rail-btn ${isActive ? 'is-active' : ''}`}
+                title={label}
+              >
+                <Icon size={20} />
+                <span className="studio-rail-label">{label}</span>
+              </button>
+            );
+          })}
+        </nav>
 
-          {/* 3-Lens Experience Switcher (Noob / Some Knowledge / Expert) */}
-          <div
-            role="radiogroup"
-            aria-label="Experience level lens"
-            className="lens-switcher"
-            title="Switch between Guided AI (simple), Chart Explorer (standard), and Quant Pro (detailed)"
-          >
-            {LENS_BUTTONS.map(({ id, Icon }) => {
-              const meta = LENS_META[id];
-              const isSelected = depth === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  role="radio"
-                  aria-checked={isSelected}
-                  onClick={() => setDepth(id)}
-                  title={`${meta.title}: ${meta.subtitle}`}
-                  className={`lens-btn ${isSelected ? `active-${id}` : ''}`}
-                >
-                  <Icon size={13} />
-                  <span>{meta.shortLabel}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Right Global Controls */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            onClick={() => openLifeEventModal()}
-            className="btn btn-outline"
-            style={{ fontSize: 12, borderColor: 'rgba(95, 194, 179, 0.4)' }}
-            title="Decode a life event date with Dashas & AI"
-          >
-            <Target size={13} style={{ color: 'var(--teal)' }} /> Life Events
-          </button>
-
-          {isQuant && (
+        {/* Quiet Bottom Utility Stack */}
+        <div className="studio-rail-footer">
+          {/* Tools & Vault Popover Trigger */}
+          <div style={{ position: 'relative' }}>
             <button
               type="button"
-              onClick={props.onOpenLlmDossier}
-              className="btn btn-outline"
-              style={{ fontSize: 12 }}
-              title="Export structured JSON/Markdown chart dossier"
-            >
-              <Bot size={13} style={{ color: 'var(--gold)' }} /> Dossier
-            </button>
-          )}
-
-          <button
-            onClick={() => setShowShareBlueprint(true)}
-            className="btn btn-outline"
-            style={{ fontSize: 12 }}
-            title="Shareable Cosmic Blueprint card"
-          >
-            <Share2 size={13} style={{ color: 'var(--teal)' }} /> Share
-          </button>
-
-          {/* 1. Saved Charts / Active Profile Switcher (Mobile only; desktop uses sidebar) */}
-          <div className="mobile-only-inline" style={{ position: 'relative' }}>
-            <button
+              className="studio-rail-util"
               onClick={() => {
-                setChartsMenuOpen((o) => !o);
+                setToolsMenuOpen((o) => !o);
                 setAccountMenuOpen(false);
+                setChartsMenuOpen(false);
               }}
-              className="btn btn-outline"
-              style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 6 }}
-              title="Switch saved birth charts or add a new chart"
+              aria-label="Tools, export and glossary"
+              title="Tools, Export & Vault"
             >
-              <Users size={13} style={{ color: 'var(--gold)' }} />
-              <span style={{ maxWidth: 110, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {props.userName.split(' ')[0]}
-              </span>
-              <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>▾</span>
+              <Settings size={17} />
             </button>
 
-            {chartsMenuOpen && (
+            {toolsMenuOpen && (
               <>
-                <div onClick={() => setChartsMenuOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 90 }} />
+                <div onClick={() => setToolsMenuOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 130 }} />
                 <div
-                  className="card"
+                  className="studio-popover"
                   style={{
-                    position: 'absolute',
-                    top: 'calc(100% + 8px)',
-                    right: 0,
-                    width: 270,
-                    padding: 12,
-                    zIndex: 100,
+                    top: 'auto',
+                    bottom: 0,
+                    left: 'calc(100% + 12px)',
+                    width: 230,
+                    padding: 8,
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: 8,
-                    boxShadow: '0 14px 36px rgba(0, 0, 0, 0.55)',
+                    gap: 2,
                   }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                      Saved Charts ({props.savedProfiles.length})
-                    </span>
+                  <div className="eyebrow" style={{ padding: '6px 10px 4px' }}>Studio Tools &amp; Vault</div>
+                  {[
+                    { label: 'Share Cosmic Card', Icon: Share2, onClick: () => setShowShareBlueprint(true) },
+                    { label: 'Export AI Dossier', Icon: Bot, onClick: props.onOpenLlmDossier },
+                    { label: 'Print PDF Report', Icon: Printer, onClick: props.onOpenPrintReport },
+                    { label: 'Plain English Glossary', Icon: BookOpen, onClick: () => openGlossaryModal({ category: activeTab }) },
+                    { label: 'Data Backup Vault', Icon: HardDrive, onClick: props.onOpenDataVault },
+                  ].map(({ label, Icon, onClick }) => (
                     <button
+                      key={label}
+                      type="button"
                       onClick={() => {
-                        setChartsMenuOpen(false);
-                        props.onOpenAddProfile();
+                        setToolsMenuOpen(false);
+                        onClick();
                       }}
-                      style={{ fontSize: 11, color: 'var(--gold)', background: 'transparent', border: 'none', cursor: 'pointer', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 2 }}
-                    >
-                      <Plus size={12} /> Add Chart
-                    </button>
-                  </div>
-
-                  {props.savedProfiles.length > 0 ? (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 200, overflowY: 'auto' }}>
-                      {props.savedProfiles.map((sp) => {
-                        const isCurrent = sp.id === props.backendProfileId;
-                        return (
-                          <div
-                            key={sp.id}
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              gap: 4,
-                              padding: '6px 8px',
-                              borderRadius: 8,
-                              background: isCurrent ? 'rgba(95, 194, 179, 0.16)' : 'var(--surface-alt)',
-                              border: isCurrent ? '1px solid rgba(95, 194, 179, 0.45)' : '1px solid transparent',
-                            }}
-                          >
-                            <button
-                              onClick={() => {
-                                props.onSwitchProfile(sp);
-                                setChartsMenuOpen(false);
-                              }}
-                              style={{ flex: 1, textAlign: 'left', background: 'transparent', border: 'none', padding: 0, cursor: 'pointer', overflow: 'hidden' }}
-                            >
-                              <div style={{ fontSize: 12, fontWeight: isCurrent ? 700 : 600, color: isCurrent ? 'var(--teal)' : 'var(--text-main)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                {isCurrent ? '✓ ' : ''}{sp.name}
-                              </div>
-                              <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                                {sp.birthDate} • {sp.cityName}
-                              </div>
-                            </button>
-                            {props.savedProfiles.length > 1 && (
-                              <button
-                                onClick={() => props.onDeleteProfile(sp.id)}
-                                title={`Delete ${sp.name}`}
-                                style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: 3 }}
-                              >
-                                <Trash2 size={12} />
-                              </button>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                      {props.authUser ? 'Saving chart…' : 'Local guest chart active'}
-                    </div>
-                  )}
-
-                  <div style={{ paddingTop: 6, borderTop: '1px solid var(--border-subtle)' }}>
-                    <button
-                      onClick={() => {
-                        setChartsMenuOpen(false);
-                        props.onOpenEditProfile();
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 9,
+                        padding: '8px 10px',
+                        borderRadius: 8,
+                        fontSize: 12.5,
+                        color: 'var(--text-main)',
+                        textAlign: 'left',
                       }}
-                      className="btn btn-outline"
-                      style={{ width: '100%', fontSize: 11.5, justifyContent: 'center' }}
+                      onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--surface-elevated)')}
+                      onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
                     >
-                      <User size={12} /> Edit Current Chart
+                      <Icon size={14} style={{ color: 'var(--gold)' }} /> {label}
                     </button>
-                  </div>
+                  ))}
                 </div>
               </>
             )}
           </div>
 
-          {/* 2. Google Account Photo Button OR Guest Sign-In Button */}
-          {props.authUser ? (
-            <div style={{ position: 'relative' }}>
+          {/* Account Avatar Button */}
+          <div style={{ position: 'relative' }}>
+            {props.authUser ? (
               <button
+                type="button"
                 onClick={() => {
                   setAccountMenuOpen((o) => !o);
+                  setToolsMenuOpen(false);
                   setChartsMenuOpen(false);
                 }}
                 aria-label="Account menu"
@@ -484,14 +352,15 @@ const AppShell: React.FC<AppShellProps> = (props) => {
                   width: 34,
                   height: 34,
                   borderRadius: '50%',
-                  padding: 0,
                   overflow: 'hidden',
-                  border: '2px solid var(--gold)',
-                  background: 'var(--surface-alt)',
+                  border: '1.5px solid var(--gold-border)',
+                  background: 'var(--gold-soft)',
                   display: 'inline-flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  cursor: 'pointer',
+                  color: 'var(--gold)',
+                  fontSize: 11.5,
+                  fontWeight: 700,
                 }}
               >
                 {props.authUser.picture && !avatarBroken ? (
@@ -503,454 +372,310 @@ const AppShell: React.FC<AppShellProps> = (props) => {
                     style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                   />
                 ) : (
-                  <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--gold)' }}>
-                    {(props.authUser.name || 'U').charAt(0).toUpperCase()}
-                  </span>
+                  userInitials
                 )}
               </button>
+            ) : (
+              <button
+                type="button"
+                className="studio-rail-util"
+                onClick={props.onOpenAuthModal}
+                aria-label="Sign in"
+                title="Sign in with Google"
+                style={{ color: 'var(--gold)', borderColor: 'var(--gold-border)' }}
+              >
+                <LogIn size={16} />
+              </button>
+            )}
 
-              {accountMenuOpen && (
+            {accountMenuOpen && props.authUser && (
+              <>
+                <div onClick={() => setAccountMenuOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 130 }} />
+                <div
+                  className="studio-popover"
+                  style={{
+                    top: 'auto',
+                    bottom: 0,
+                    left: 'calc(100% + 12px)',
+                    width: 245,
+                    padding: 12,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 10,
+                  }}
+                >
+                  <div style={{ overflow: 'hidden' }}>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-main)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {props.authUser.name}
+                    </div>
+                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {props.authUser.email}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAccountMenuOpen(false);
+                      props.onLogout();
+                    }}
+                    className="btn btn-outline"
+                    style={{ width: '100%', justifyContent: 'center', fontSize: 12, color: 'var(--amber)' }}
+                  >
+                    <LogOut size={13} /> Sign out
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Fluid Column */}
+      <div className="studio-column">
+        {/* Minimal 54px Top Utility Bar */}
+        <header className="studio-topbar">
+          {/* Left: Native Identity & Saved Charts Popover */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+            <div style={{ position: 'relative' }}>
+              <button
+                type="button"
+                className="studio-identity-pill"
+                onClick={() => {
+                  setChartsMenuOpen((o) => !o);
+                  setToolsMenuOpen(false);
+                  setAccountMenuOpen(false);
+                }}
+                title="Switch saved charts or edit birth details"
+              >
+                <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--teal)', flexShrink: 0 }} />
+                <span style={{ fontWeight: 600, color: 'var(--text-main)' }}>{props.userName}</span>
+                <span className="desktop-only" style={{ color: 'var(--text-muted)' }}>·</span>
+                <span className="desktop-only mono-num" style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                  {lagnaSign} ↑ · {moonNakshatra} ☽
+                </span>
+                <ChevronDown size={13} style={{ color: 'var(--text-muted)' }} />
+              </button>
+
+              {chartsMenuOpen && (
                 <>
-                  <div onClick={() => setAccountMenuOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 90 }} />
+                  <div onClick={() => setChartsMenuOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 130 }} />
                   <div
-                    className="card"
+                    className="studio-popover"
                     style={{
-                      position: 'absolute',
-                      top: 'calc(100% + 8px)',
-                      right: 0,
-                      width: 245,
+                      left: 0,
+                      width: 290,
                       padding: 12,
-                      zIndex: 100,
                       display: 'flex',
                       flexDirection: 'column',
                       gap: 10,
-                      boxShadow: '0 14px 36px rgba(0, 0, 0, 0.55)',
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                      {props.authUser.picture && !avatarBroken ? (
-                        <img
-                          src={props.authUser.picture}
-                          alt={props.authUser.name}
-                          referrerPolicy="no-referrer"
-                          onError={() => setAvatarBroken(true)}
-                          style={{ width: 36, height: 36, borderRadius: '50%', objectFit: 'cover', border: '1px solid var(--gold)' }}
-                        />
-                      ) : (
-                        <span
-                          style={{
-                            width: 36,
-                            height: 36,
-                            borderRadius: '50%',
-                            background: 'var(--gold)',
-                            color: '#15132b',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            fontSize: 15,
-                            fontWeight: 800,
-                            flexShrink: 0,
-                          }}
-                        >
-                          {(props.authUser.name || 'U').charAt(0).toUpperCase()}
-                        </span>
-                      )}
-                      <div style={{ overflow: 'hidden' }}>
-                        <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-main)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                          {props.authUser.name}
-                        </div>
-                        <div style={{ fontSize: 11, color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                          {props.authUser.email}
-                        </div>
-                      </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span className="eyebrow">Active Birth Chart</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setChartsMenuOpen(false);
+                          props.onOpenEditProfile();
+                        }}
+                        style={{ fontSize: 11.5, color: 'var(--gold)', fontWeight: 600 }}
+                      >
+                        Edit details
+                      </button>
+                    </div>
+                    <div style={{ padding: '8px 10px', borderRadius: 8, background: 'var(--bg-well)', border: '1px solid var(--border-subtle)', fontSize: 11.5, color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: 3 }}>
+                      <strong style={{ color: 'var(--text-main)', fontSize: 13 }}>{props.userName}</strong>
+                      <span className="mono-num">{props.birthDate} · {props.birthTime.slice(0, 8)}</span>
+                      <span>{props.cityName}</span>
                     </div>
 
-                    <button
-                      onClick={() => {
-                        setAccountMenuOpen(false);
-                        props.onLogout();
-                      }}
-                      className="btn btn-outline"
-                      style={{ width: '100%', justifyContent: 'center', fontSize: 12, color: 'var(--amber)', borderColor: 'rgba(217, 119, 54, 0.35)' }}
-                    >
-                      <LogOut size={13} /> Sign out
-                    </button>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 4, borderTop: '1px solid var(--border-subtle)' }}>
+                      <span className="eyebrow">Saved Charts ({props.savedProfiles.length})</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setChartsMenuOpen(false);
+                          props.onOpenAddProfile();
+                        }}
+                        style={{ fontSize: 11.5, color: 'var(--teal)', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                      >
+                        <Plus size={12} /> Add Chart
+                      </button>
+                    </div>
+
+                    {props.savedProfiles.length > 0 ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 190, overflowY: 'auto' }}>
+                        {props.savedProfiles.map((sp) => {
+                          const isCurrent = sp.id === props.backendProfileId;
+                          return (
+                            <div
+                              key={sp.id}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: 6,
+                                padding: '6px 8px',
+                                borderRadius: 8,
+                                background: isCurrent ? 'var(--gold-soft)' : 'transparent',
+                                border: isCurrent ? '1px solid var(--gold-border)' : '1px solid transparent',
+                              }}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  props.onSwitchProfile(sp);
+                                  setChartsMenuOpen(false);
+                                }}
+                                style={{ flex: 1, textAlign: 'left', overflow: 'hidden' }}
+                              >
+                                <div style={{ fontSize: 12.5, fontWeight: isCurrent ? 600 : 500, color: isCurrent ? 'var(--gold)' : 'var(--text-main)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                  {sp.name}
+                                </div>
+                                <div className="mono-num" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                                  {sp.birthDate} · {sp.cityName}
+                                </div>
+                              </button>
+                              {props.savedProfiles.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => props.onDeleteProfile(sp.id)}
+                                  title={`Delete ${sp.name}`}
+                                  style={{ color: 'var(--text-muted)', padding: 3 }}
+                                >
+                                  <Trash2 size={12} />
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                        Local guest chart active.
+                      </div>
+                    )}
+
+                    {/* Quick mobile access to Tools */}
+                    <div className="mobile-only-inline" style={{ width: '100%', paddingTop: 8, borderTop: '1px solid var(--border-subtle)', display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                      <button type="button" onClick={() => { setChartsMenuOpen(false); props.onOpenPrintReport(); }} className="btn btn-outline" style={{ fontSize: 11, flex: 1 }}>
+                        <Printer size={12} /> PDF
+                      </button>
+                      <button type="button" onClick={() => { setChartsMenuOpen(false); openGlossaryModal({ category: activeTab }); }} className="btn btn-outline" style={{ fontSize: 11, flex: 1 }}>
+                        <BookOpen size={12} /> Glossary
+                      </button>
+                      {props.authUser ? (
+                        <button type="button" onClick={() => { setChartsMenuOpen(false); props.onLogout(); }} className="btn btn-outline" style={{ fontSize: 11, color: 'var(--amber)' }}>
+                          <LogOut size={12} />
+                        </button>
+                      ) : (
+                        <button type="button" onClick={() => { setChartsMenuOpen(false); props.onOpenAuthModal(); }} className="btn btn-brass-soft" style={{ fontSize: 11 }}>
+                          <User size={12} /> Sign in
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </>
               )}
             </div>
-          ) : (
-            <button
-              type="button"
-              onClick={props.onOpenAuthModal}
-              className="btn btn-outline"
-              style={{ fontSize: 12, borderColor: 'rgba(227, 173, 70, 0.35)' }}
-              title="Sign in with Google to sync charts across devices"
-            >
-              <LogIn size={13} style={{ color: 'var(--gold)' }} /> Sign in
-            </button>
-          )}
-        </div>
-      </header>
 
-      {/* Full-Width Body: Left Sidebar + Fluid Main Workspace */}
-      <div className="app-body">
-        {/* Left Sidebar Navigation (Desktop) */}
-        <aside className="app-sidebar" aria-label="Sidebar navigation">
-          {/* Active Profile Card */}
-          <div style={{ padding: 12, borderRadius: 12, background: 'var(--surface)', border: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-              <strong style={{ fontSize: 13.5, color: 'var(--gold)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {props.userName}
-              </strong>
+            {isQuant && props.natalChart.ayanamsa?.id && (
               <button
+                type="button"
                 onClick={props.onOpenEditProfile}
-                style={{ fontSize: 11, color: 'var(--teal)', background: 'transparent', border: 'none', cursor: 'pointer', fontWeight: 600 }}
+                className="desktop-only mono-num badge"
+                style={{ fontSize: 10.5, textTransform: 'capitalize' }}
+                title="Active Ayanamsa (click to change calculation settings)"
               >
-                Edit
+                {props.natalChart.ayanamsa.id.replace('_', ' ')}
               </button>
-            </div>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: 3 }}>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                <Calendar size={11} style={{ color: 'var(--gold)' }} /> {props.birthDate} • {props.birthTime.slice(0, 8)}
-              </span>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                <MapPin size={11} style={{ color: 'var(--teal)' }} /> {props.cityName}
-              </span>
-            </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 2 }}>
-              <span className="gold-badge" style={{ fontSize: 10.5, padding: '2px 7px' }}>
-                Asc: {props.natalChart.lagna?.sign?.toUpperCase() ?? 'CHANDRA'}
-              </span>
-              <span className="teal-badge" style={{ fontSize: 10.5, padding: '2px 7px', textTransform: 'capitalize' }}>
-                Moon: {props.natalChart.grahas.moon.sign}
-              </span>
-              {props.natalChart.ayanamsa?.id && (
-                <button
-                  type="button"
-                  onClick={props.onOpenEditProfile}
-                  className={props.natalChart.ayanamsa.id === 'lahiri' ? 'badge' : 'amber-badge'}
-                  style={{ fontSize: 10, padding: '2px 7px', textTransform: 'uppercase', cursor: 'pointer' }}
-                  title="Active Ayanamsa (click to edit calculation settings)"
-                >
-                  {props.natalChart.ayanamsa.id.replace('_', ' ')}
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Saved Profiles History Switcher (Per Google Account) */}
-          <div style={{ padding: 10, borderRadius: 12, background: 'var(--surface)', border: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: 5 }}>
-                <Users size={12} style={{ color: 'var(--teal)' }} />
-                {props.authUser ? `Saved Charts (${props.savedProfiles.length})` : 'Cloud Sync'}
-              </span>
-              {props.authUser ? (
-                <button
-                  onClick={props.onOpenAddProfile}
-                  style={{ fontSize: 11, color: 'var(--gold)', background: 'transparent', border: 'none', cursor: 'pointer', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 2 }}
-                  title="Add another birth chart under your account"
-                >
-                  <Plus size={11} /> Add
-                </button>
-              ) : (
-                <button
-                  onClick={props.onOpenAuthModal}
-                  style={{ fontSize: 11, color: 'var(--gold)', background: 'transparent', border: 'none', cursor: 'pointer', fontWeight: 700 }}
-                >
-                  Sign in
-                </button>
-              )}
-            </div>
-
-            {props.authUser ? (
-              props.savedProfiles.length > 0 ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 165, overflowY: 'auto' }}>
-                  {props.savedProfiles.map((sp) => {
-                    const isCurrent = sp.id === props.backendProfileId;
-                    return (
-                      <div
-                        key={sp.id}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 4,
-                          padding: '5px 7px',
-                          borderRadius: 8,
-                          background: isCurrent ? 'rgba(95, 194, 179, 0.14)' : 'var(--surface-alt)',
-                          border: isCurrent ? '1px solid rgba(95, 194, 179, 0.45)' : '1px solid transparent',
-                        }}
-                      >
-                        <button
-                          onClick={() => props.onSwitchProfile(sp)}
-                          style={{
-                            flex: 1,
-                            textAlign: 'left',
-                            background: 'transparent',
-                            border: 'none',
-                            padding: 0,
-                            cursor: 'pointer',
-                            overflow: 'hidden',
-                          }}
-                        >
-                          <div style={{ fontSize: 12, fontWeight: isCurrent ? 700 : 600, color: isCurrent ? 'var(--teal)' : 'var(--text-main)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                            {sp.name}
-                          </div>
-                          <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>
-                            {sp.birthDate} • {sp.cityName}
-                          </div>
-                        </button>
-                        {props.savedProfiles.length > 1 && (
-                          <button
-                            onClick={() => props.onDeleteProfile(sp.id)}
-                            title={`Delete ${sp.name}`}
-                            style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: 2 }}
-                          >
-                            <Trash2 size={11} />
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                  No saved charts yet — click <strong>+ Add</strong> to save your first chart.
-                </div>
-              )
-            ) : (
-              <div style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.4 }}>
-                Sign in with Google to save multiple charts &amp; switch profiles with isolated AI chats.
-              </div>
             )}
           </div>
 
-          {/* Primary Navigation Links */}
-          <nav role="tablist" aria-label="Primary chart sections" style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-            <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', padding: '0 8px 4px' }}>
-              Explore
+          {/* Right: 3-Mode Progressive Disclosure Pill + Quick Jump */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div
+              role="radiogroup"
+              aria-label="Experience complexity mode"
+              className="lens-switcher"
+              title="Switch seamlessly between Basic, Explorer, and Jyotish Pro"
+            >
+              {DEPTH_LEVELS.map((id) => {
+                const meta = LENS_META[id];
+                const isSelected = depth === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    onClick={() => setDepth(id)}
+                    title={`${meta.title}: ${meta.subtitle}`}
+                    className={`lens-btn ${isSelected ? `active-${id}` : ''}`}
+                  >
+                    {meta.shortLabel}
+                  </button>
+                );
+              })}
             </div>
-            {TABS.map(({ id, label, badge, featured, Icon }) => {
-              const isActive = activeTab === id;
-              return (
-                <button
-                  key={id}
-                  role="tab"
-                  aria-selected={isActive}
-                  onClick={() => setActiveTab(id)}
-                  className={featured && !isActive ? 'nav-item-featured' : undefined}
-                  style={{
-                    width: '100%',
-                    padding: featured ? '10px 12px' : '9px 12px',
-                    borderRadius: 10,
-                    fontSize: featured ? 13.5 : 13,
-                    fontWeight: isActive || featured ? 700 : 500,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 8,
-                    textAlign: 'left',
-                    background: isActive
-                      ? 'rgba(227, 173, 70, 0.2)'
-                      : featured
-                      ? 'rgba(227, 173, 70, 0.08)'
-                      : 'transparent',
-                    color: isActive || featured ? 'var(--gold)' : 'var(--text-main)',
-                    border: isActive
-                      ? '1px solid rgba(227, 173, 70, 0.55)'
-                      : featured
-                      ? '1px solid rgba(227, 173, 70, 0.28)'
-                      : '1px solid transparent',
-                  }}
-                >
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
-                    <Icon size={15} /> {label}
-                  </span>
-                  {badge && (
-                    <span
-                      style={{
-                        fontSize: 10,
-                        fontWeight: 700,
-                        padding: '1px 6px',
-                        borderRadius: 6,
-                        background: isActive ? 'var(--gold)' : 'rgba(227, 173, 70, 0.16)',
-                        color: isActive ? '#15132b' : 'var(--gold)',
-                      }}
-                    >
-                      {badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
 
-          {/* Highlighted Life Topics Quick Focus */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, paddingTop: 10, borderTop: '1px solid var(--border-subtle)' }}>
-            <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--teal)', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '0 8px 3px' }}>
-              Life Topics
-            </div>
-            {LIFE_TOPICS.map((t) => {
-              const isTopicActive = activeTab === 'kundli' && activeTopic === t.id;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => {
-                    props.onVargaChange(t.varga);
-                    focusLifeTopic(t.id);
-                  }}
-                  style={{
-                    width: '100%',
-                    padding: '6px 10px',
-                    borderRadius: 8,
-                    fontSize: 12,
-                    fontWeight: isTopicActive ? 700 : 500,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 6,
-                    textAlign: 'left',
-                    background: isTopicActive ? 'rgba(95, 194, 179, 0.16)' : 'transparent',
-                    color: isTopicActive ? 'var(--teal)' : 'var(--text-main)',
-                    border: isTopicActive ? '1px solid rgba(95, 194, 179, 0.35)' : '1px solid transparent',
-                  }}
-                  title={t.tagline}
-                >
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-                    <span>{t.icon}</span>
-                    <span>{t.shortLabel}</span>
-                  </span>
-                  <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>
-                    {t.id === 'year' ? 'Annual' : `H${t.house}`}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+            {isQuant && (
+              <button
+                type="button"
+                onClick={props.onOpenLlmDossier}
+                className="desktop-only btn btn-outline"
+                style={{ padding: '5px 10px', fontSize: 11.5 }}
+                title="Export AI Dossier (Markdown / JSON)"
+              >
+                <Download size={13} style={{ color: 'var(--gold)' }} /> Dossier
+              </button>
+            )}
 
-          {/* Tools & Export */}
-          <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: 4, paddingTop: 12, borderTop: '1px solid var(--border-subtle)' }}>
-            <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', padding: '0 8px 4px' }}>
-              Tools &amp; Vault
-            </div>
-            <button onClick={props.onOpenPrintReport} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', fontSize: 12, color: 'var(--text-muted)', textAlign: 'left' }}>
-              <Printer size={13} style={{ color: 'var(--gold)' }} /> Print PDF Dossier
-            </button>
-            <button onClick={props.onOpenLlmDossier} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', fontSize: 12, color: 'var(--text-muted)', textAlign: 'left' }}>
-              <Bot size={13} style={{ color: 'var(--teal)' }} /> AI LLM Context
-            </button>
-            <button onClick={props.onOpenDataVault} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', fontSize: 12, color: 'var(--text-muted)', textAlign: 'left' }}>
-              <HardDrive size={13} style={{ color: 'var(--teal)' }} /> Data Vault
-            </button>
-            <button onClick={() => openGlossaryModal({ category: activeTab })} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', fontSize: 12, color: 'var(--text-muted)', textAlign: 'left' }}>
-              <BookOpen size={13} style={{ color: 'var(--gold)' }} /> Plain English Glossary
+            <button
+              type="button"
+              onClick={() => setShowCommandPalette(true)}
+              className="btn btn-outline"
+              style={{ padding: '5px 10px', fontSize: 11.5, color: 'var(--text-secondary)' }}
+              title="Quick Jump to any house, planet, Dasha, or tool"
+            >
+              <Search size={13} />
+              <span className="desktop-only mono-num" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>⌘K</span>
             </button>
           </div>
-        </aside>
+        </header>
 
-        {/* Fluid Main Workspace */}
-        <main className="app-main">
-          {/* Global API Offline Banner */}
-          {apiOffline && (
-            <div
-              style={{
-                marginBottom: 14,
-                padding: '9px 14px',
-                borderRadius: 10,
-                background: 'rgba(217, 119, 54, 0.14)',
-                border: '1px solid var(--amber)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: 10,
-                fontSize: 12,
-              }}
-            >
-              <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <WifiOff size={14} style={{ color: 'var(--amber)' }} />
-                Backend API is offline — showing cached chart data &amp; client calculations. Live AI chat is paused.
-              </span>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button onClick={props.onOpenLlmDossier} className="btn btn-outline" style={{ fontSize: 11 }}>
-                  Copy AI Dossier
-                </button>
-                <button onClick={retryReading} className="btn btn-outline" style={{ fontSize: 11 }}>
-                  Retry
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Dismissible Adaptive Quick-Start Strip */}
-          {!welcomeDismissed && (
-            <div
-              className="card"
-              style={{
-                marginBottom: 16,
-                padding: '10px 14px',
-                background: 'rgba(95, 194, 179, 0.08)',
-                border: '1px solid rgba(95, 194, 179, 0.3)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: 10,
-                fontSize: 12,
-              }}
-            >
-              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
-                <strong style={{ color: 'var(--teal)' }}>
-                  ✨ {isGuided ? 'Guided Start:' : isQuant ? 'Quant Workspace:' : 'Explorer Start:'}
-                </strong>
-                {isGuided ? (
-                  <>
-                    <button onClick={() => openLifeEventModal()} style={{ color: 'var(--text-main)', textDecoration: 'underline', fontSize: 12 }}>
-                      1. Decode a Past or Future Life Event
-                    </button>
-                    <button onClick={() => setAskOpen(true)} style={{ color: 'var(--text-main)', textDecoration: 'underline', fontSize: 12 }}>
-                      2. Ask AI About Your Life
-                    </button>
-                    <button onClick={() => setActiveTab('today')} style={{ color: 'var(--text-main)', textDecoration: 'underline', fontSize: 12 }}>
-                      3. Check Today&apos;s Best Hours
-                    </button>
-                  </>
-                ) : isQuant ? (
-                  <>
-                    <button onClick={() => setActiveTab('kundli')} style={{ color: 'var(--text-main)', textDecoration: 'underline', fontSize: 12 }}>
-                      1. Inspect Degrees, Vargas &amp; KP
-                    </button>
-                    <button onClick={() => setActiveTab('strengths')} style={{ color: 'var(--text-main)', textDecoration: 'underline', fontSize: 12 }}>
-                      2. Shadbala &amp; Ashtakvarga Tables
-                    </button>
-                    <button onClick={props.onOpenLlmDossier} style={{ color: 'var(--text-main)', textDecoration: 'underline', fontSize: 12 }}>
-                      3. Export JSON/MD Dossier
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button onClick={() => setActiveTab('kundli')} style={{ color: 'var(--text-main)', textDecoration: 'underline', fontSize: 12 }}>
-                      1. Click Your Chart &amp; Trace Patterns
-                    </button>
-                    <button onClick={() => openLifeEventModal()} style={{ color: 'var(--text-main)', textDecoration: 'underline', fontSize: 12 }}>
-                      2. Test Past Life Events
-                    </button>
-                    <button onClick={() => openGlossaryModal({ category: 'kundli' })} style={{ color: 'var(--text-main)', textDecoration: 'underline', fontSize: 12 }}>
-                      3. Open Plain English Glossary
-                    </button>
-                  </>
-                )}
-              </div>
-              <button onClick={dismissWelcome} aria-label="Dismiss welcome guide" style={{ color: 'var(--text-muted)' }}>
-                <X size={14} />
+        {/* Global API Offline Notice */}
+        {apiOffline && (
+          <div
+            style={{
+              padding: '8px 22px',
+              background: 'var(--amber-soft)',
+              borderBottom: '1px solid rgba(224, 138, 79, 0.35)',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 10,
+              fontSize: 12,
+            }}
+          >
+            <span style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-main)' }}>
+              <WifiOff size={13} style={{ color: 'var(--amber)' }} />
+              Backend API offline — displaying cached ephemeris snapshot. Live AI chat paused.
+            </span>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button type="button" onClick={props.onOpenLlmDossier} className="btn btn-outline" style={{ padding: '3px 9px', fontSize: 11 }}>
+                Copy AI Dossier
+              </button>
+              <button type="button" onClick={retryReading} className="btn btn-outline" style={{ padding: '3px 9px', fontSize: 11 }}>
+                Retry
               </button>
             </div>
-          )}
+          </div>
+        )}
 
-          {/* Active Domain View */}
+        {/* Active Pillar Workspace */}
+        <main className={`studio-main ${isFlushWorkspace ? 'is-flush' : ''}`}>
           {activeTab === 'today' && (
             <TodayTab
               cityName={props.cityName}
@@ -961,6 +686,21 @@ const AppShell: React.FC<AppShellProps> = (props) => {
               activeCityName={props.activeCityName}
               backendProfileId={props.backendProfileId}
               onQuickCheckinSaved={props.onEntriesChange}
+            />
+          )}
+
+          {activeTab === 'ask' && (
+            <AskAiTab
+              profileId={props.backendProfileId}
+              profileName={props.userName}
+              natalChart={props.natalChart}
+              shadbala={props.shadbala}
+              ashtakvarga={props.ashtakvarga}
+              dashas={props.dashas}
+              transits={props.currentTransits}
+              chartStyle={props.chartStyle}
+              d1Placements={props.d1Placements}
+              onOpenDossier={props.onOpenLlmDossier}
             />
           )}
 
@@ -985,28 +725,15 @@ const AppShell: React.FC<AppShellProps> = (props) => {
               vargaPlacements={props.vargaPlacements}
               vargaLagnaSignIndex={props.vargaLagnaSignIndex}
               charaKarakas={props.charaKarakas}
-            />
-          )}
-
-          {activeTab === 'timing' && (
-            <TimingTab
-              profileId={props.backendProfileId}
-              natalChart={props.natalChart}
-              monthPeakSummary={props.monthPeakSummary}
               dashas={props.dashas}
               yoginiDashas={props.yoginiDashas}
               charaDashas={props.charaDashas}
-            />
-          )}
-
-          {activeTab === 'strengths' && (
-            <StrengthsTab
-              natalChart={props.natalChart}
-              avakahada={props.avakahada}
+              monthPeakSummary={props.monthPeakSummary}
               shadbala={props.shadbala}
               ashtakvarga={props.ashtakvarga}
               sevenPlanetSigns={props.sevenPlanetSigns}
               serverLevel1={props.serverLevel1}
+              dayView={props.dayView}
               onOpenLlmDossier={props.onOpenLlmDossier}
             />
           )}
@@ -1017,51 +744,14 @@ const AppShell: React.FC<AppShellProps> = (props) => {
               currentScore={props.currentScore}
               dayView={props.dayView}
               ashtakvarga={props.ashtakvarga}
+              dashas={props.dashas}
               backendProfileId={props.backendProfileId}
               calibrationLogs={props.calibrationLogs}
               onEntriesChange={props.onEntriesChange}
             />
           )}
-
-          <footer
-            style={{
-              marginTop: 28,
-              paddingTop: 16,
-              borderTop: '1px solid var(--border-subtle)',
-              textAlign: 'center',
-              fontSize: 11,
-              color: 'var(--text-muted)',
-            }}
-          >
-            <p>MyAstro Almanac • Swiss Ephemeris &amp; Local-First Sync • Private by Default</p>
-          </footer>
         </main>
       </div>
-
-      {/* Floating Bottom-Right Ask AI Pill (always reachable while scrolling) */}
-      {!askOpen && (
-        <button
-          onClick={() => setAskOpen(true)}
-          className="ask-ai-cta ask-ai-fab"
-          aria-label={`Ask AI about ${props.userName}`}
-        >
-          <Sparkles size={15} />
-          <span>{isGuided ? 'Ask AI · Life & Chart' : `Ask AI · ${props.userName.split(' ')[0]}`}</span>
-          <span className="ask-ai-pulse" />
-        </button>
-      )}
-
-      {/* Modern Chatbot Ask AI Drawer (Strictly scoped to active profile) */}
-      <AskCopilotDrawer
-        profileId={props.backendProfileId}
-        profileName={props.userName}
-        natalChart={props.natalChart}
-        shadbala={props.shadbala}
-        ashtakvarga={props.ashtakvarga}
-        dashas={props.dashas}
-        transits={props.currentTransits}
-        onOpenDossier={props.onOpenLlmDossier}
-      />
 
       {/* Shared Progressive Disclosure Modals */}
       <React.Suspense fallback={null}>
@@ -1130,19 +820,20 @@ const AppShell: React.FC<AppShellProps> = (props) => {
         </React.Suspense>
       )}
 
-      {/* Mobile Sticky Bottom Tab Bar */}
-      <nav className="nav-bar mobile-bottom-nav" aria-label="Mobile navigation">
-        {TABS.map(({ id, label, mobileLabel, Icon }) => {
+      {/* 4-Pillar Obsidian Glass Mobile Bottom Bar */}
+      <nav className="studio-mobile-nav" aria-label="Mobile navigation">
+        {PILLARS.map(({ id, label, Icon }) => {
           const isActive = activeTab === id;
           return (
             <button
               key={`mob-${id}`}
+              type="button"
               onClick={() => setActiveTab(id)}
-              className={`nav-item ${isActive ? 'active' : ''}`}
+              className={`studio-mobile-tab ${isActive ? 'is-active' : ''}`}
               aria-label={label}
             >
-              <Icon size={18} />
-              <span>{mobileLabel ?? label}</span>
+              <Icon size={19} />
+              <span>{label}</span>
             </button>
           );
         })}

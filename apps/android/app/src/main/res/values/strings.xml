@@ -5,4 +5,5 @@
     <string name="widget_today_strip_label">Today Sky Strip (4×2)</string>
     <string name="widget_today_strip_desc">Live sky band, best &amp; gentle windows, and 1-tap Check-in shortcut.</string>
     <string name="notif_channel_calm_sky">Calm Daily Sky Summary</string>
+    <string name="qs_tile_hora_label">Active Hora</string>
 </resources>

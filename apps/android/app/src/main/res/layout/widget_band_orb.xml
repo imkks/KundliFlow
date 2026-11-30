@@ -12,10 +12,10 @@
         android:id="@+id/widget_orb_eyebrow"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:letterSpacing="0.12"
+        android:letterSpacing="0.14"
         android:text="KUNDLIFLOW"
-        android:textColor="#A6A0BA"
-        android:textSize="10sp"
+        android:textColor="#A3A6B7"
+        android:textSize="9sp"
         android:textStyle="bold" />
 
     <TextView
@@ -29,8 +29,8 @@
         android:paddingRight="14dp"
         android:paddingBottom="6dp"
         android:text="Steady"
-        android:textColor="#E3AD46"
-        android:textSize="18sp"
+        android:textColor="#DAAF62"
+        android:textSize="17sp"
         android:textStyle="bold" />
 
     <TextView
@@ -41,7 +41,7 @@
         android:ellipsize="end"
         android:maxLines="1"
         android:text="Jupiter Hora"
-        android:textColor="#F3EEE2"
+        android:textColor="#F3EFE6"
         android:textSize="13sp" />
 
     <TextView
@@ -51,8 +51,8 @@
         android:layout_marginTop="2dp"
         android:ellipsize="end"
         android:maxLines="1"
-        android:text="Next shift —"
-        android:textColor="#A6A0BA"
+        android:text="Next —"
+        android:textColor="#A3A6B7"
         android:textSize="11sp" />
 
 </LinearLayout>

@@ -6,7 +6,7 @@
     android:background="@drawable/widget_bg_indigo"
     android:gravity="center_vertical"
     android:orientation="vertical"
-    android:padding="14dp">
+    android:padding="16dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -25,8 +25,8 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Steady · Jupiter Hora"
-                android:textColor="#E3AD46"
-                android:textSize="16sp"
+                android:textColor="#DAAF62"
+                android:textSize="15sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -36,8 +36,8 @@
                 android:layout_marginTop="4dp"
                 android:ellipsize="end"
                 android:maxLines="2"
-                android:text="Best — · Go gently —"
-                android:textColor="#F3EEE2"
+                android:text="Golden — · Caution —"
+                android:textColor="#F3EFE6"
                 android:textSize="12sp" />
         </LinearLayout>
 
@@ -47,12 +47,12 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="10dp"
             android:background="@drawable/widget_pill_surface"
-            android:paddingLeft="12dp"
+            android:paddingLeft="13dp"
             android:paddingTop="8dp"
-            android:paddingRight="12dp"
+            android:paddingRight="13dp"
             android:paddingBottom="8dp"
-            android:text="Check in"
-            android:textColor="#5FC2B3"
+            android:text="+ Log"
+            android:textColor="#DAAF62"
             android:textSize="12sp"
             android:textStyle="bold" />
     </LinearLayout>
@@ -61,11 +61,11 @@
         android:id="@+id/widget_strip_footer"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="7dp"
         android:ellipsize="end"
         android:maxLines="1"
         android:text="Next shift —"
-        android:textColor="#A6A0BA"
+        android:textColor="#A3A6B7"
         android:textSize="11sp" />
 
 </LinearLayout>

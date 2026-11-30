@@ -4,12 +4,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 
+/**
+ * Strictly locked dark OLED Observatory color scheme (`dynamicColor = false`).
+ * Prevents Material You wallpaper color bleeding into sacred brass/celadon/terracotta semantics.
+ */
 private val KundliFlowDarkColorScheme = darkColorScheme(
     primary = KundliColors.Gold,
     onPrimary = KundliColors.OrbInk,
     secondary = KundliColors.Teal,
     onSecondary = KundliColors.OrbInk,
-    tertiary = KundliColors.Amber,
+    tertiary = KundliColors.Periwinkle,
     onTertiary = KundliColors.OrbInk,
     background = KundliColors.BgInk,
     onBackground = KundliColors.TextMain,
@@ -17,9 +21,11 @@ private val KundliFlowDarkColorScheme = darkColorScheme(
     onSurface = KundliColors.TextMain,
     surfaceVariant = KundliColors.SurfaceAlt,
     onSurfaceVariant = KundliColors.TextMuted,
-    surfaceContainerLowest = KundliColors.BgInk,
-    surfaceContainerLow = KundliColors.Surface,
+    surfaceContainerLowest = KundliColors.SurfaceRecessed,
+    surfaceContainerLow = KundliColors.BgInk,
+    surfaceContainer = KundliColors.Surface,
     surfaceContainerHigh = KundliColors.SurfaceAlt,
+    surfaceContainerHighest = KundliColors.SurfaceAlt,
     outline = KundliColors.GoldHairline,
     outlineVariant = KundliColors.SubtleDivider,
     error = KundliColors.AlertCrimson,
