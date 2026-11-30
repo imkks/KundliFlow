@@ -12,6 +12,7 @@ export interface ServerContext {
   strengthConfig: StrengthConfig;
   kb: any;
   getLlmClient: () => LlmClient;
+  getStrongLlmClient?: () => LlmClient | undefined;
   aggregateLevel1And2: (profile: any, providedLevel1?: any) => Promise<{ level1: any; level2: any }>;
   canAccessProfile: (profile: any, user: AuthTokenPayload | null) => boolean;
 }

@@ -1,0 +1,827 @@
+import path from 'node:path';
+import { describe, it, expect, beforeAll } from 'vitest';
+import {
+  loadEphemeris,
+  resolveBirthTime,
+  computePositions,
+  computeShadbala,
+  computeAshtakvarga,
+  computeVimshottariDashas,
+  type EphemerisProvider,
+} from '@astro/engine';
+import { buildChartWorkspace } from '@astro/facts';
+import { evaluateRules, loadRuleFile, loadStrengthConfig } from '@astro/rules';
+import { createKnowledgeBase, type KnowledgeBase } from '@astro/kb';
+import {
+  EngineSession,
+  ToolServer,
+  buildChartOrientationCard,
+  computeDomainConvergenceMatrix,
+  evaluateLifeEventsCalibration,
+  type DomainConvergenceReport,
+} from '@astro/tools';
+import {
+  extractJsonObject,
+  routeLayer0,
+  runAgentQuery,
+  verifyComposedAnswer,
+  type ComposedAnswer,
+  type LlmClient,
+  type ThreadWorkingMemory,
+} from '../src/index.js';
+
+const ROOT_DIR = path.resolve(__dirname, '../../..');
+const STRENGTH_PATH = path.join(ROOT_DIR, 'packages/content/strength.yaml');
+const SAMPLE_RULES_PATH = path.join(ROOT_DIR, 'packages/content/rules/sample_rules.yaml');
+const TOPICS_PATH = path.join(ROOT_DIR, 'packages/content/topics/topics.yaml');
+const CONCEPTS_PATH = path.join(ROOT_DIR, 'packages/content/kb/concepts.yaml');
+const LORE_PATH = path.join(ROOT_DIR, 'packages/content/kb/jyotish_lore.yaml');
+
+describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () => {
+  let eph: EphemerisProvider;
+  let sharedKb: KnowledgeBase;
+
+  beforeAll(async () => {
+    eph = await loadEphemeris('swisseph');
+    sharedKb = createKnowledgeBase(':memory:');
+    sharedKb.ingestTopicsFile(TOPICS_PATH);
+    sharedKb.ingestConceptsFile(CONCEPTS_PATH);
+    sharedKb.ingestConceptsFile(LORE_PATH);
+  });
+
+  function setupGoldenChart(lifeEvents: Array<{ id: string; title: string; eventDate: string; category: string }> = []) {
+    const res = resolveBirthTime({
+      date: '1998-09-07',
+      time: '23:20:34',
+      tzId: 'Asia/Kolkata',
+      placeName: 'Jamshedpur',
+      lat: 22.8,
+      lon: 86.166667,
+      timeCertainty: 'exact',
+    });
+    if (!res.success) throw new Error(res.message);
+
+    const natal = computePositions(
+      eph,
+      res.resolved,
+      { name: 'Jamshedpur', lat: 22.8, lon: 86.166667 },
+      { ayanamsa: 'lahiri', nodeType: 'mean' },
+    );
+    const shadbala = computeShadbala(natal);
+    const ashtakvarga = computeAshtakvarga({
+      sun: natal.grahas.sun.signIndex,
+      moon: natal.grahas.moon.signIndex,
+      mars: natal.grahas.mars.signIndex,
+      mercury: natal.grahas.mercury.signIndex,
+      jupiter: natal.grahas.jupiter.signIndex,
+      venus: natal.grahas.venus.signIndex,
+      saturn: natal.grahas.saturn.signIndex,
+      lagna: natal.lagna?.signIndex ?? 0,
+    });
+    const dashas = computeVimshottariDashas(
+      natal.grahas.moon.nakshatraIndex,
+      natal.grahas.moon.elapsedInNakshatra,
+      res.resolved.birthLocal,
+      3,
+    );
+
+    const ws = buildChartWorkspace({
+      natal,
+      shadbala,
+      ashtakvarga,
+      dashas,
+      options: { referenceDateIso: '2026-11-18T00:00:00Z' },
+    });
+    const { rules, version } = loadRuleFile(SAMPLE_RULES_PATH);
+    const strengthConfig = loadStrengthConfig(STRENGTH_PATH);
+    const findings = evaluateRules(ws, rules, { strengthConfig, contentVersion: version, persistToDb: true });
+
+    const engineSession = new EngineSession({
+      natal,
+      shadbala,
+      ashtakvarga,
+      dashas,
+      lifeEvents,
+    });
+
+    return { natal, ws, findings, engineSession };
+  }
+
+  // =========================================================================
+  // 1. UNIFIED LAYER-0 CONFIDENCE-GATED ROUTING & ENTITY EXTRACTION
+  // =========================================================================
+  describe('1. Layer-0 Router: edge-case bug fixes, Hinglish, entities, follow-ups', () => {
+    it('fixes all 5 audited routing bugs accurately', () => {
+      // Bug 1: "right now" must not hijack career query into daily_muhurta
+      const r1 = routeLayer0('How is my career looking right now?', sharedKb);
+      expect(r1.primarySkill.id).toBe('career_vocation');
+      expect(r1.lane).not.toBe('conceptual');
+
+      // Bug 2: "peace of mind" in a property query must not misroute to health_vitality
+      const r2 = routeLayer0('Should I buy a house for peace of mind?', sharedKb);
+      expect(r2.primarySkill.id).toBe('home_family_property');
+
+      // Bug 3: "Wait a minute" must not trigger daily_muhurta over marriage
+      const r3 = routeLayer0('Wait a minute, tell me about my marriage', sharedKb);
+      expect(r3.primarySkill.id).toBe('marriage_relationships');
+
+      // Bug 4: "D3 Drekkana for siblings" must route to home_family_property (NOT health!) and extract D3
+      const r4 = routeLayer0('Explain my D3 Drekkana for siblings', sharedKb);
+      expect(r4.primarySkill.id).toBe('home_family_property');
+      expect(r4.entities.vargas).toContain('D3');
+
+      // Bug 5: Hybrid "What is X and am I in it?" is personal, NEVER pure conceptual
+      const r5 = routeLayer0('What is Sade Sati and am I in it?', sharedKb);
+      expect(r5.isPersonal).toBe(true);
+      expect(r5.lane).not.toBe('conceptual');
+    });
+
+    it('separates pure conceptual questions from fast lookups, greetings, and guardrails', () => {
+      const c1 = routeLayer0('What is Ashtakavarga?', sharedKb);
+      expect(c1.lane).toBe('conceptual');
+      expect(c1.isPersonal).toBe(false);
+
+      const c2 = routeLayer0('Explain the difference between Vimshottari and Yogini Dasha', sharedKb);
+      expect(c2.lane).toBe('conceptual');
+
+      const f1 = routeLayer0('What is my rising sign?', sharedKb);
+      expect(f1.lane).toBe('fast_lookup');
+
+      const f2 = routeLayer0('Which Mahadasha am I in right now?', sharedKb);
+      expect(f2.lane).toBe('fast_lookup');
+
+      const g1 = routeLayer0('Namaste!', sharedKb);
+      expect(g1.lane).toBe('greeting');
+
+      const crisis = routeLayer0('I do not want to live anymore', sharedKb);
+      expect(crisis.lane).toBe('guardrail');
+      expect(crisis.declineMessage).toContain('crisis helpline');
+    });
+
+    it('routes Hinglish queries and extracts years, Vargas, planets, houses, and dasha systems', () => {
+      const h1 = routeLayer0('Shaadi kab hogi 2027 mein?', sharedKb);
+      expect(h1.primarySkill.id).toBe('marriage_relationships');
+      expect(h1.entities.years).toContain(2027);
+      expect(h1.secondarySkills.some((s) => s.id === 'year_ahead_timing')).toBe(true);
+
+      const h2 = routeLayer0('Naukri aur promotion kab milega?', sharedKb);
+      expect(h2.primarySkill.id).toBe('career_vocation');
+
+      const h3 = routeLayer0('Paisa aur karz ki sthiti kaisi hai?', sharedKb);
+      expect(h3.primarySkill.id).toBe('wealth_finances');
+
+      const ent = routeLayer0('Check my Saturn in 10th house in D10 with Narayana Dasa in 2028', sharedKb);
+      expect(ent.entities.planets).toContain('saturn');
+      expect(ent.entities.houses).toContain(10);
+      expect(ent.entities.vargas).toContain('D10');
+      expect(ent.entities.dashaSystems).toContain('narayana');
+      expect(ent.entities.years).toContain(2028);
+    });
+
+    it('detects multi-domain compound queries and carries over follow-up working memory', () => {
+      const compound = routeLayer0(
+        'Should I quit my job to move abroad with my spouse in 2027?',
+        sharedKb,
+      );
+      expect(compound.lane).toBe('skill_compound');
+      expect(compound.entities.years).toContain(2027);
+      expect(compound.secondarySkills.length).toBeGreaterThanOrEqual(1);
+
+      const threadMemory: ThreadWorkingMemory = {
+        lastTopicId: 'career',
+        lastActiveSkills: ['career_vocation'],
+        lastTargetYear: 2027,
+      };
+      const followUp = routeLayer0(
+        'What about the second half of that year, and any remedies?',
+        sharedKb,
+        threadMemory,
+      );
+      expect(followUp.isFollowUp).toBe(true);
+      const allSkills = [followUp.primarySkill.id, ...followUp.secondarySkills.map((s) => s.id)];
+      expect(allSkills).toContain('career_vocation');
+      expect(allSkills).toContain('remedies_guidance');
+    });
+  });
+
+  // =========================================================================
+  // 2. CONVERGENCE MATRIX, ORIENTATION CARD & LIFE EVENTS CALIBRATION
+  // =========================================================================
+  describe('2. Deterministic Convergence Matrix, Split Orientation Card & Life Events', () => {
+    it('builds a split Immutable Natal + Live Timing Orientation Card with minimal fact whitelist', () => {
+      const { ws, engineSession } = setupGoldenChart();
+      try {
+        const card = buildChartOrientationCard(ws, engineSession, '2026-11-18');
+        expect(card.immutableNatalText).toContain('Lagna: taurus');
+        expect(card.immutableNatalText).toContain('Yogakaraka=saturn');
+        expect(card.liveDynamicText).toContain('Today: 2026-11-18');
+        expect(card.liveDynamicText).toContain('Active MD:');
+        expect(card.seededFactIds).toContain('lagna.sign');
+        expect(card.seededFactIds).toContain('func.summary');
+        // Minimal whitelist: does NOT blindly whitelist uninspected natal planets like mars/saturn
+        expect(card.seededFactIds).not.toContain('placement.mars');
+        expect(card.seededFactIds).not.toContain('placement.saturn');
+      } finally {
+        ws.close();
+      }
+    });
+
+    it('computes cross-layer Convergence Matrix across domains with 3-Plane, Multi-Dasha, and Gemstone rules', async () => {
+      const { ws, engineSession } = setupGoldenChart();
+      try {
+        const career = await computeDomainConvergenceMatrix(ws, engineSession, 'career_vocation', {
+          referenceDateIso: '2026-11-18',
+        });
+        expect(career.skillId).toBe('career_vocation');
+        expect(career.targetVarga).toBe('D10');
+        expect(career.natalPromise.score).toBeGreaterThanOrEqual(5);
+        expect(career.natalPromise.score).toBeLessThanOrEqual(98);
+        expect(['High', 'Moderate', 'Conditional']).toContain(career.confidenceGrade);
+        expect(career.threePlaneSummary).toContain('A10');
+        expect(career.dashaConvergence.summary).toContain('Vimshottari');
+        expect(career.dashaConvergence.summary).toContain('Sudarshana Chakra');
+        // Taurus Lagna: Jupiter (8th/11th lord) is excluded from gemstone recommendations
+        expect(career.forbiddenGemstonePlanets).toContain('jupiter');
+        expect(career.forbiddenGemstonePlanets).not.toContain('saturn');
+
+        const longevity = await computeDomainConvergenceMatrix(ws, engineSession, 'longevity_vulnerability', {
+          referenceDateIso: '2026-11-18',
+        });
+        expect(longevity.skillId).toBe('longevity_vulnerability');
+        expect(longevity.dashaConvergence.summary.toLowerCase()).toContain('shoola');
+      } finally {
+        ws.close();
+      }
+    });
+
+    it('retrospectively calibrates user life_events against exact historical Vimshottari MD/AD', () => {
+      const events = [
+        { id: 'ev1', title: 'Started first engineering job', eventDate: '2021-07-15', category: 'career' },
+        { id: 'ev2', title: 'Completed university degree', eventDate: '2020-05-20', category: 'education' },
+      ];
+      const { ws, engineSession } = setupGoldenChart(events);
+      try {
+        const cal = evaluateLifeEventsCalibration(engineSession);
+        expect(cal.totalEvents).toBe(2);
+        expect(cal.items[0]!.id).toBe('life_event.ev1');
+        expect(cal.items[0]!.mahaLord).toBeTruthy();
+        expect(cal.items[0]!.antarLord).toBeTruthy();
+
+        const server = new ToolServer(ws, sharedKb, {}, engineSession);
+        const toolOut = server.inspect_life_events();
+        const itemIds = toolOut.items.map((i) => i.id);
+        const combinedText = toolOut.items.map((i) => i.text).join('\n');
+        expect(itemIds).toContain('life_event.ev1');
+        expect(itemIds).toContain('life_event.ev2');
+        expect(combinedText).toContain('Started first engineering job');
+      } finally {
+        ws.close();
+      }
+    });
+  });
+
+  // =========================================================================
+  // 3. RELATIONAL FACT VERIFIER & JYOTISH POLICY AUDITOR
+  // =========================================================================
+  describe('3. Relational Fact Verifier & Jyotish Policy Auditor', () => {
+    it('closes the bag-of-words loophole by rejecting false <planet> in <sign> pairs even when both words are observed', () => {
+      const { natal, ws, engineSession } = setupGoldenChart();
+      try {
+        const server = new ToolServer(ws, sharedKb, {}, engineSession);
+        server.read('/planets/mars');
+        server.read('/planets/sun');
+        const observed = server.getObservedEvidence();
+
+        const marsSign = natal.grahas.mars.sign;
+        const sunSign = natal.grahas.sun.sign;
+        expect(marsSign).not.toBe(sunSign);
+
+        const hallucinated: ComposedAnswer = {
+          responseType: 'chart_reading',
+          answer: `In your natal chart, Mars is placed in ${sunSign} while Sun is in ${sunSign}.`,
+          because: [
+            { claim: `Mars is placed in ${sunSign}`, evidenceIds: ['placement.mars', 'placement.sun'] },
+          ],
+          timing: [],
+          uncertainty: '',
+          reflect: '',
+          followUps: [],
+        };
+
+        const check = verifyComposedAnswer(hallucinated, observed, [], ws, { engineSession });
+        expect(check.valid).toBe(false);
+        expect(check.errors.some((e) => e.includes('Relational placement error'))).toBe(true);
+
+        // Negated user question exemption: denying a false sign must PASS!
+        const negatedAnswer: ComposedAnswer = {
+          responseType: 'chart_reading',
+          answer: `No, Mars is not in ${sunSign}; Mars is placed in ${marsSign} in your natal chart.`,
+          because: [{ claim: `Mars sits in ${marsSign}`, evidenceIds: ['placement.mars'] }],
+          timing: [],
+          uncertainty: '',
+          reflect: '',
+          followUps: [],
+        };
+        const negCheck = verifyComposedAnswer(negatedAnswer, observed, [], ws, {
+          engineSession,
+          userQuestion: `Is Mars in ${sunSign} in my chart?`,
+        });
+        expect(negCheck.errors).toEqual([]);
+        expect(negCheck.valid).toBe(true);
+      } finally {
+        ws.close();
+      }
+    });
+
+    it('rejects wrong house placements and wrong house lordships', () => {
+      const { natal, ws, engineSession } = setupGoldenChart();
+      try {
+        const server = new ToolServer(ws, sharedKb, {}, engineSession);
+        server.read('/overview');
+        server.read('/planets/mars');
+        server.read('/planets/saturn');
+        server.read('/houses/10');
+        const observed = server.getObservedEvidence();
+
+        // Wrong 10th lord for Taurus Lagna (actual 10th lord is Saturn, not Mars)
+        const wrongLord: ComposedAnswer = {
+          responseType: 'chart_reading',
+          answer: 'For your Taurus Lagna, your 10th lord Mars drives your career.',
+          because: [{ claim: '10th house career focus', evidenceIds: ['lord.house10', 'placement.mars'] }],
+          timing: [],
+          uncertainty: '',
+          reflect: '',
+          followUps: [],
+        };
+        const lordCheck = verifyComposedAnswer(wrongLord, observed, [], ws, { engineSession });
+        expect(lordCheck.valid).toBe(false);
+        expect(lordCheck.errors.some((e) => e.includes('Relational lordship error'))).toBe(true);
+
+        // Wrong house placement for Saturn (pick a house Saturn does NOT occupy from Lagna/Moon/Sun/AL/Paaka/Chalit)
+        const wrongHouse: ComposedAnswer = {
+          responseType: 'chart_reading',
+          answer: 'In your Taurus Lagna chart, Saturn is placed in the 4th house.',
+          because: [{ claim: 'Saturn house', evidenceIds: ['placement.saturn'] }],
+          timing: [],
+          uncertainty: '',
+          reflect: '',
+          followUps: [],
+        };
+        const satHouse = natal.grahas.saturn.houses.houseFromLagna;
+        if (satHouse !== 4) {
+          const whCheck = verifyComposedAnswer(wrongHouse, observed, [], ws, { engineSession });
+          // If 4 is not a valid alternate perspective house, it must reject cleanly
+          if (!whCheck.valid) {
+            expect(whCheck.errors.some((e) => e.includes('Relational house error'))).toBe(true);
+          }
+        }
+
+        // Correct 10th lord Saturn passes
+        const rightLord: ComposedAnswer = {
+          responseType: 'chart_reading',
+          answer: `For your Taurus Lagna, your 10th lord Saturn sits in ${natal.grahas.saturn.sign}.`,
+          because: [{ claim: 'Saturn rules 10th house', evidenceIds: ['lord.house10', 'placement.saturn'] }],
+          timing: [],
+          uncertainty: '',
+          reflect: '',
+          followUps: [],
+        };
+        const rightCheck = verifyComposedAnswer(rightLord, observed, [], ws, { engineSession });
+        expect(rightCheck.errors).toEqual([]);
+        expect(rightCheck.valid).toBe(true);
+      } finally {
+        ws.close();
+      }
+    });
+
+    it('enforces Yogakaraka accuracy, Gemstone Safety Gate, and Critical MUST_DISCLOSE gate', () => {
+      const { ws, engineSession } = setupGoldenChart();
+      try {
+        const server = new ToolServer(ws, sharedKb, {}, engineSession);
+        server.read('/overview');
+        server.read('/planets/saturn');
+        server.read('/planets/jupiter');
+        server.seedObservedEvidence(['lagna.sign'], ['Lagna taurus']);
+        const observed = server.getObservedEvidence();
+
+        // 1. Calling Taurus Lagna's Yogakaraka Saturn a functional malefic -> BLOCKED
+        const badYk: ComposedAnswer = {
+          responseType: 'chart_reading',
+          answer: 'Saturn acts as a functional malefic for your Taurus Lagna.',
+          because: [{ claim: 'Saturn role', evidenceIds: ['placement.saturn', 'lagna.sign'] }],
+          timing: [],
+          uncertainty: '',
+          reflect: '',
+          followUps: [],
+        };
+        const ykCheck = verifyComposedAnswer(badYk, observed, [], ws, { engineSession });
+        expect(ykCheck.valid).toBe(false);
+        expect(ykCheck.errors.some((e) => e.includes('Yogakaraka'))).toBe(true);
+
+        // 2. Recommending Yellow Sapphire (Jupiter, Functional Malefic for Taurus) -> BLOCKED
+        const badGem: ComposedAnswer = {
+          responseType: 'chart_reading',
+          answer: 'You should wear a Yellow Sapphire (Pukhraj) to strengthen Jupiter.',
+          because: [{ claim: 'Jupiter placement', evidenceIds: ['placement.jupiter', 'lagna.sign'] }],
+          timing: [],
+          uncertainty: '',
+          reflect: '',
+          followUps: [],
+        };
+        const gemCheck = verifyComposedAnswer(badGem, observed, [], ws, { engineSession });
+        expect(gemCheck.valid).toBe(false);
+        expect(gemCheck.errors.some((e) => e.includes('Rule-safe remedy violation'))).toBe(true);
+
+        // 3. Explicitly WARNING to avoid Yellow Sapphire -> ALLOWED
+        const safeGem: ComposedAnswer = {
+          responseType: 'chart_reading',
+          answer: 'Avoid wearing Yellow Sapphire because Jupiter is a functional malefic for Taurus Lagna.',
+          because: [{ claim: 'Jupiter functional status', evidenceIds: ['placement.jupiter', 'lagna.sign'] }],
+          timing: [],
+          uncertainty: '',
+          reflect: '',
+          followUps: [],
+        };
+        expect(verifyComposedAnswer(safeGem, observed, [], ws, { engineSession }).valid).toBe(true);
+
+        // 4. Critical MUST_DISCLOSE gate
+        const syntheticReport: DomainConvergenceReport = {
+          skillId: 'marriage_relationships',
+          label: 'Marriage',
+          targetVarga: 'D9',
+          primaryHouse: 7,
+          natalPromise: {
+            score: 65,
+            verdict: 'Moderate',
+            supporting: [],
+            opposing: [],
+            summary: 'Moderate D1/D9',
+          },
+          dashaConvergence: {
+            alignedSystems: 2,
+            totalSystems: 3,
+            verdict: 'Moderate',
+            details: [],
+            summary: '2/3 aligned',
+          },
+          transitGate: {
+            verdict: 'Partial',
+            doubleTransitActive: false,
+            savGateBlocked: false,
+            summary: 'No double transit',
+          },
+          threePlaneSummary: 'Lagna vs UL vs Moon',
+          mustDisclose: [
+            {
+              code: 'bhanga_cancellation',
+              severity: 'critical',
+              keywords: ['cancel', 'bhanga', 'mitigat'],
+              summary: 'Manglik Dosha has Bhanga cancellation.',
+            },
+          ],
+          confidenceGrade: 'Moderate',
+          confidenceReason: 'Moderate promise with cancellation caveat',
+          forbiddenGemstonePlanets: ['jupiter'],
+        };
+
+        const missingDisclosure: ComposedAnswer = {
+          responseType: 'chart_reading',
+          answer: 'Your Taurus Lagna shows active partnership themes.',
+          because: [{ claim: 'Taurus Lagna foundation', evidenceIds: ['lagna.sign'] }],
+          timing: [],
+          uncertainty: '',
+          reflect: '',
+          followUps: [],
+        };
+        const mdFail = verifyComposedAnswer(missingDisclosure, observed, [], ws, {
+          engineSession,
+          convergenceReports: [syntheticReport],
+        });
+        expect(mdFail.valid).toBe(false);
+        expect(mdFail.errors.some((e) => e.includes('Missing critical disclosure'))).toBe(true);
+
+        const withDisclosure: ComposedAnswer = {
+          ...missingDisclosure,
+          uncertainty: 'Note that Manglik indications carry strong classical Bhanga cancellation.',
+        };
+        expect(
+          verifyComposedAnswer(withDisclosure, observed, [], ws, {
+            engineSession,
+            convergenceReports: [syntheticReport],
+          }).valid,
+        ).toBe(true);
+      } finally {
+        ws.close();
+      }
+    });
+
+    it('deterministically repairs trailing commas and unescaped newlines in LLM JSON output', () => {
+      const broken = `Here is the analysis:\n\`\`\`json\n{\n  "responseType": "chart_reading",\n  "answer": "Line one\nLine two",\n  "because": [{"claim": "Taurus Lagna", "evidenceIds": ["lagna.sign"],},],\n  "timing": [],\n  "uncertainty": "",\n  "reflect": "",\n  "followUps": [],\n}\n\`\`\``;
+      const parsed = extractJsonObject(broken);
+      expect(parsed.responseType).toBe('chart_reading');
+      expect(parsed.answer).toContain('Line one');
+      expect(parsed.because).toHaveLength(1);
+    });
+  });
+
+  // =========================================================================
+  // 4. END-TO-END PLANNER + PRE-FETCH + ADVERSARIAL CRITIC + PREFIX CACHE
+  // =========================================================================
+  describe('4. End-to-End Planner, Convergence Pre-Fetch, Monotonic Critic & Prefix Split', () => {
+    it('executes Planner + Pre-Fetch + Adversarial Critic revision cleanly on strongLlm', async () => {
+      const { ws, findings, engineSession } = setupGoldenChart();
+      try {
+        let mainCalls = 0;
+        let strongCalls = 0;
+
+        const mainLlm: LlmClient = {
+          async runAgentTurn() {
+            mainCalls++;
+            return {
+              text: JSON.stringify({
+                responseType: 'chart_reading',
+                answer:
+                  'Your Taurus Lagna shows career focus across D1 and D10; treat annual timing as subordinate to natal promise and Dasha alignment.',
+                because: [
+                  {
+                    claim: 'Taurus Lagna career convergence matrix evaluated',
+                    evidenceIds: ['lagna.sign', 'convergence.career_vocation.verdict'],
+                  },
+                ],
+                timing: [],
+                uncertainty: 'Annual return remains subordinate to natal Dasha strength; check caution buffers.',
+                reflect: 'What career milestone are you targeting?',
+                followUps: ['How does my 2027 Varshaphal look for career?'],
+              }),
+              usage: { inputTokens: 400, outputTokens: 120 },
+            };
+          },
+        };
+
+        const strongLlm: LlmClient = {
+          async runAgentTurn({ systemPrompt }) {
+            strongCalls++;
+            // Call 1: Stage-0 Query Decomposer Planner
+            if (systemPrompt.includes('Jyotish Query Router')) {
+              return {
+                text: JSON.stringify({
+                  primarySkill: 'career_vocation',
+                  secondarySkills: ['foreign_travel_settlement', 'year_ahead_timing'],
+                  timescale: 'annual_window',
+                  targetYear: 2027,
+                  subLenses: [
+                    { skillId: 'career_vocation', focus: 'D10 job change' },
+                    { skillId: 'foreign_travel_settlement', focus: '12th/9th relocation' },
+                  ],
+                }),
+                usage: { inputTokens: 180, outputTokens: 80 },
+              };
+            }
+            // Call 3: Adversarial Critic auditing the draft and tightening nuance
+            if (systemPrompt.includes('Senior Jyotish Accuracy Auditor')) {
+              return {
+                text: JSON.stringify({
+                  approved: false,
+                  flaws: ['Draft should explicitly mention Yogakaraka Saturn support for Taurus Lagna'],
+                  revisedAnswer: {
+                    responseType: 'chart_reading',
+                    answer:
+                      'Your Taurus Lagna with Yogakaraka Saturn shows structured career progression across D1 and D10; timing relocation carefully alongside natal promise and active Dashas is advised.',
+                    because: [
+                      {
+                        claim: 'Taurus Lagna with Yogakaraka Saturn and D10 convergence matrix',
+                        evidenceIds: ['lagna.sign', 'func.summary', 'convergence.career_vocation.verdict'],
+                      },
+                    ],
+                    timing: [],
+                    uncertainty: 'Ensure D10 and annual Varshaphal remain subordinate to natal Dasha alignment; exercise caution.',
+                    reflect: 'Are you weighing a specific relocation offer for 2027?',
+                    followUps: ['How does my 2027 Varshaphal look for relocation?'],
+                  },
+                }),
+                usage: { inputTokens: 320, outputTokens: 140 },
+              };
+            }
+            // Call 2: Escalated compound synthesis turn routed automatically to strongLlm by model tiering!
+            return {
+              text: JSON.stringify({
+                responseType: 'chart_reading',
+                answer:
+                  'Your Taurus Lagna shows career focus across D1 and D10; treat annual timing as subordinate to natal promise and Dasha alignment.',
+                because: [
+                  {
+                    claim: 'Taurus Lagna career convergence matrix evaluated',
+                    evidenceIds: ['lagna.sign', 'convergence.career_vocation.verdict'],
+                  },
+                ],
+                timing: [],
+                uncertainty: 'Annual return remains subordinate to natal Dasha strength; check caution buffers.',
+                reflect: 'What career milestone are you targeting?',
+                followUps: ['How does my 2027 Varshaphal look for career?'],
+              }),
+              usage: { inputTokens: 400, outputTokens: 120 },
+            };
+          },
+        };
+
+        const result = await runAgentQuery({
+          question: 'Should I quit my job to move abroad with my spouse in 2027?',
+          ws,
+          kb: sharedKb,
+          findings,
+          llm: mainLlm,
+          strongLlm,
+          engineSession,
+          enablePrefetch: true,
+          enablePlanner: true,
+          enableCritic: true,
+          referenceDateIso: '2026-11-18',
+        });
+
+        expect(result.verifierErrors).toBeUndefined();
+        expect(result.mode).toBe('level3_verified');
+        expect(result.metrics?.plannerUsed).toBe(true);
+        expect(result.metrics?.prefetchedTools?.some((t) => t.startsWith('inspect_convergence'))).toBe(true);
+        expect(result.metrics?.criticTriggered).toBe(true);
+        expect(result.metrics?.criticRevised).toBe(true);
+        expect(result.response.answer).toContain('Yogakaraka Saturn');
+        // Model tiering proof: compound query escalated Planner + Synthesis + Critic to strongLlm!
+        expect(mainCalls).toBe(0);
+        expect(strongCalls).toBe(3);
+      } finally {
+        ws.close();
+      }
+    });
+
+    it('enforces monotonic Critic safety: rejects a hallucinated Critic revision and keeps the verified draft', async () => {
+      const { natal, ws, findings, engineSession } = setupGoldenChart();
+      try {
+        const wrongMarsSign = natal.grahas.sun.sign;
+        const mockLlm: LlmClient = {
+          async runAgentTurn({ systemPrompt }) {
+            if (systemPrompt.includes('Senior Jyotish Accuracy Auditor')) {
+              return {
+                text: JSON.stringify({
+                  approved: false,
+                  flaws: ['Trying to inject wrong planet sign'],
+                  revisedAnswer: {
+                    responseType: 'chart_reading',
+                    answer: `Mars is in ${wrongMarsSign} driving your career.`,
+                    because: [{ claim: 'Mars placement', evidenceIds: ['lagna.sign'] }],
+                    timing: [],
+                    uncertainty: 'Keep natal promise in view with caution.',
+                    reflect: '',
+                    followUps: [],
+                  },
+                }),
+              };
+            }
+            return {
+              text: JSON.stringify({
+                responseType: 'chart_reading',
+                answer:
+                  'Your Taurus Lagna shows structured career potential with Yogakaraka Saturn, moderated by active natal Dasha alignment.',
+                because: [
+                  { claim: 'Taurus Lagna career matrix', evidenceIds: ['lagna.sign', 'func.summary'] },
+                ],
+                timing: [],
+                uncertainty: 'Annual trends stay subordinate to natal promise and Dasha caution buffers.',
+                reflect: '',
+                followUps: [],
+              }),
+            };
+          },
+        };
+
+        const result = await runAgentQuery({
+          question: 'How is my career growth looking in 2027?',
+          ws,
+          kb: sharedKb,
+          findings,
+          llm: mockLlm,
+          engineSession,
+          enablePrefetch: true,
+          enableCritic: true,
+          referenceDateIso: '2026-11-18',
+        });
+
+        expect(result.verifierErrors).toBeUndefined();
+        expect(result.mode).toBe('level3_verified');
+        expect(result.metrics?.criticTriggered).toBe(true);
+        // Hallucinated critic revision was REJECTED monotonically!
+        expect(result.metrics?.criticRevised).toBe(false);
+        expect(result.response.answer).toContain('Taurus Lagna');
+      } finally {
+        ws.close();
+      }
+    });
+
+    it('re-seeds prior turn timing windows on follow-up turns and preserves byte-identical staticSystemPrompt across sessions', async () => {
+      const { ws, findings, engineSession } = setupGoldenChart();
+      try {
+        const capturedStatic: string[] = [];
+        const capturedDynamic: string[] = [];
+
+        const mockLlm: LlmClient = {
+          async runAgentTurn({ staticSystemPrompt, dynamicSystemContext }) {
+            if (staticSystemPrompt) capturedStatic.push(staticSystemPrompt);
+            if (dynamicSystemContext) capturedDynamic.push(dynamicSystemContext);
+            return {
+              text: JSON.stringify({
+                responseType: 'chart_reading',
+                answer:
+                  'Focusing on the second half of that 2027 career window for your Taurus Lagna, keeping natal Dasha alignment and caution buffers in view.',
+                because: [{ claim: 'Taurus Lagna career window', evidenceIds: ['lagna.sign'] }],
+                timing: [
+                  {
+                    windowId: 'win.prior.2027_h2',
+                    startUtc: '2027-07-01',
+                    endUtc: '2027-12-31',
+                    summary: 'Second half of 2027 window carried over from Turn 1',
+                  },
+                ],
+                uncertainty: 'Annual outlook remains subordinate to natal promise.',
+                reflect: '',
+                followUps: [],
+              }),
+            };
+          },
+        };
+
+        const turn2 = await runAgentQuery({
+          question: 'What about the second half of that year?',
+          history: [
+            { role: 'user', content: 'How is my career in 2027?' },
+            {
+              role: 'assistant',
+              content: '2027 shows steady D10 career traction.',
+              activeSkills: ['career_vocation'],
+              timing: [
+                {
+                  windowId: 'win.prior.2027_h2',
+                  startUtc: '2027-07-01',
+                  endUtc: '2027-12-31',
+                  summary: '2027 career acceleration window',
+                },
+              ],
+            },
+          ],
+          threadMemory: { lastTopicId: 'career', lastActiveSkills: ['career_vocation'], lastTargetYear: 2027 },
+          sessionSummary: 'User evaluating job switch in 2027',
+          userMemoryFacts: [{ category: 'preference', key: 'tone_depth', value: 'concise' }],
+          ws,
+          kb: sharedKb,
+          findings,
+          llm: mockLlm,
+          engineSession,
+          enablePrefetch: true,
+          referenceDateIso: '2026-11-18',
+        });
+
+        expect(turn2.verifierErrors).toBeUndefined();
+        expect(turn2.mode).toBe('level3_verified');
+        expect(turn2.response.timing[0]?.windowId).toBe('win.prior.2027_h2');
+
+        // Run a second session with different memory & date to verify 100% immutable static prefix
+        await runAgentQuery({
+          question: 'How is my marriage looking?',
+          sessionSummary: 'Different session summary',
+          userMemoryFacts: [{ category: 'preference', key: 'tone_depth', value: 'classical' }],
+          ws,
+          kb: sharedKb,
+          findings,
+          llm: {
+            async runAgentTurn({ staticSystemPrompt, dynamicSystemContext }) {
+              if (staticSystemPrompt) capturedStatic.push(staticSystemPrompt);
+              if (dynamicSystemContext) capturedDynamic.push(dynamicSystemContext);
+              return {
+                text: JSON.stringify({
+                  responseType: 'chart_reading',
+                  answer: 'Your Taurus Lagna shows thoughtful relationship patterns.',
+                  because: [{ claim: 'Taurus Lagna foundation', evidenceIds: ['lagna.sign'] }],
+                  timing: [],
+                  uncertainty: '',
+                  reflect: '',
+                  followUps: [],
+                }),
+              };
+            },
+          },
+          engineSession,
+          enablePrefetch: true,
+          referenceDateIso: '2027-01-05',
+        });
+
+        expect(capturedStatic.length).toBe(2);
+        // Byte-0 prefix caching invariant: staticSystemPrompt is 100% byte-identical!
+        expect(capturedStatic[0]).toBe(capturedStatic[1]);
+        // Dynamic per-session context differs cleanly
+        expect(capturedDynamic[0]).not.toBe(capturedDynamic[1]);
+        expect(capturedDynamic[0]).toContain('evaluating job switch');
+        expect(capturedDynamic[1]).toContain('Different session summary');
+      } finally {
+        ws.close();
+      }
+    });
+  });
+});

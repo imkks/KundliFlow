@@ -13,7 +13,7 @@ import { buildChartWorkspace } from '@astro/facts';
 import { evaluateRules, loadRuleFile, loadStrengthConfig } from '@astro/rules';
 import { createKnowledgeBase } from '@astro/kb';
 import { EngineSession } from '@astro/tools';
-import { MockLlmClient, runAgentQuery } from '../src/index.js';
+import { DEEP_AGENT_TOOLS, MockLlmClient, runAgentQuery, type LlmClient } from '../src/index.js';
 
 const ROOT_DIR = path.resolve(__dirname, '../../..');
 const STRENGTH_PATH = path.join(ROOT_DIR, 'packages/content/strength.yaml');
@@ -253,6 +253,110 @@ describe('DA-M4: DeepAgent parallel tool_use, RAG & automatic observed evidence 
       expect(result.observedEvidenceIds).toContain('arudha.al');
       expect(result.observedEvidenceIds).toContain('karaka.ak');
       expect(result.response.because[0]?.evidenceIds).toEqual(['arudha.al', 'karaka.ak']);
+    } finally {
+      kb.close();
+      ws.close();
+    }
+  });
+
+  it('prevents infinite tool loops via deduplication + forced synthesis and tracks metrics', async () => {
+    const { ws, kb, findings, engineSession } = setupSampleChart();
+    try {
+      const seenToolsPerTurn: number[] = [];
+      const turnToolCounts: number[] = [];
+      let idx = 0;
+      const loopMock: LlmClient = {
+        async runAgentTurn(ctx) {
+          seenToolsPerTurn.push(ctx.tools.length);
+          turnToolCounts.push(idx);
+          const cur = idx++;
+          if (cur === 0) {
+            // Valid initial lookup + duplicate in same turn
+            return {
+              toolCalls: [
+                { id: 'c1', name: 'inspect_varga', args: { varga: 'D10' } },
+                { id: 'c2', name: 'inspect_varga', args: { varga: 'D10' } },
+              ],
+              usage: { inputTokens: 400, outputTokens: 50, cacheReadTokens: 200 },
+            };
+          }
+          if (cur === 1 || cur === 2) {
+            // Keeps trying exact same repeat -> triggers Loop Guard streak & forces tools: []
+            return {
+              toolCalls: [{ id: `rep_${cur}`, name: 'inspect_varga', args: { varga: 'D10' } }],
+              usage: { inputTokens: 450, outputTokens: 40, cacheReadTokens: 200 },
+            };
+          }
+          // Turn 3 has tools === [] (forced synthesis) -> return grounded JSON
+          return {
+            text: JSON.stringify({
+              responseType: 'chart_reading',
+              answer:
+                'Your D10 Dashamsha (career & public reputation chart) shows steady leadership and growth opportunities across your professional placements.',
+              because: [
+                {
+                  claim: 'D10 Dashamsha placements outline your professional strengths.',
+                  evidenceIds: ['varga.d10.sun'],
+                },
+              ],
+              timing: [],
+              uncertainty: 'Pair steady effort with timing windows.',
+              reflect: 'Which career milestone matters most to you this year?',
+              followUps: ['What does my Amatyakaraka suggest for leadership?'],
+            }),
+            usage: { inputTokens: 500, outputTokens: 120, cacheReadTokens: 300 },
+          };
+        },
+      };
+
+      const result = await runAgentQuery({
+        question: 'How is my career looking?',
+        ws,
+        kb,
+        findings,
+        llm: loopMock,
+        engineSession,
+        deep: false,
+      });
+
+      expect(result.mode).toBe('level3_verified');
+      // Turn 0 scoped tools should be meaningfully smaller than all 29 tools
+      expect(seenToolsPerTurn[0]).toBeLessThan(DEEP_AGENT_TOOLS.length);
+      // Last turn must have had tools: [] forced by Loop Guard
+      expect(seenToolsPerTurn[seenToolsPerTurn.length - 1]).toBe(0);
+      expect(result.metrics?.forcedSynthesisUsed).toBe(true);
+      expect(result.metrics?.dedupedCalls).toBeGreaterThanOrEqual(3);
+      expect(result.metrics?.inputTokens).toBeGreaterThan(1000);
+      expect(result.metrics?.cacheReadTokens).toBeGreaterThanOrEqual(700);
+    } finally {
+      kb.close();
+      ws.close();
+    }
+  });
+
+  it('uses topic-aware houses in Level 2 fallback when LLM is unavailable', async () => {
+    const { ws, kb, findings, engineSession } = setupSampleChart();
+    try {
+      const offlineLlm: LlmClient = {
+        async runAgentTurn() {
+          throw new Error('Service offline');
+        },
+      };
+
+      const result = await runAgentQuery({
+        question: 'How is my career progression looking?',
+        ws,
+        kb,
+        findings,
+        llm: offlineLlm,
+        engineSession,
+      });
+
+      expect(result.mode).toBe('level2_fallback');
+      expect(result.metrics?.turns).toBe(1);
+      // Should reference House 10 (career) findings/evidence rather than blindly House 1
+      const allIds = result.response.because.flatMap((b) => b.evidenceIds);
+      expect(allIds.some((id) => id.includes('10') || id.includes('house10'))).toBe(true);
     } finally {
       kb.close();
       ws.close();

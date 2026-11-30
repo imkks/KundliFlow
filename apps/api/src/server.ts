@@ -63,6 +63,10 @@ const CONCEPTS_PATH = path.join(ROOT_DIR, 'packages/content/kb/concepts.yaml');
 const LORE_PATH = path.join(ROOT_DIR, 'packages/content/kb/jyotish_lore.yaml');
 const NAKSHATRAS_PATH = path.join(ROOT_DIR, 'packages/content/kb/nakshatras.yaml');
 const PRINCIPLES_PATH = path.join(ROOT_DIR, 'packages/content/kb/yogas_and_principles.yaml');
+const MEDICAL_PATH = path.join(ROOT_DIR, 'packages/content/kb/medical_astrology.yaml');
+const MUHURTA_KB_PATH = path.join(ROOT_DIR, 'packages/content/kb/muhurta_principles.yaml');
+const KN_RAO_KB_PATH = path.join(ROOT_DIR, 'packages/content/kb/kn_rao_principles.yaml');
+const TAJAKA_ADV_KB_PATH = path.join(ROOT_DIR, 'packages/content/kb/tajaka_advanced_principles.yaml');
 
 function canAccessProfile(profile: { userId?: string | null } | null, authUser: { sub: string } | null): boolean {
   if (!profile) return false;
@@ -81,6 +85,10 @@ export function createApiServer() {
   kb.ingestConceptsFile(LORE_PATH);
   kb.ingestConceptsFile(NAKSHATRAS_PATH);
   kb.ingestConceptsFile(PRINCIPLES_PATH);
+  kb.ingestConceptsFile(MEDICAL_PATH);
+  kb.ingestConceptsFile(MUHURTA_KB_PATH);
+  kb.ingestConceptsFile(KN_RAO_KB_PATH);
+  kb.ingestConceptsFile(TAJAKA_ADV_KB_PATH);
 
   const defaultProvider = (process.env.EPHEMERIS_PROVIDER || 'swisseph') as any;
   const serverEphMap = new Map<string, any>();
@@ -126,6 +134,29 @@ export function createApiServer() {
       apiKey,
       model: process.env.LLM_MODEL ?? 'gpt-4o-mini',
     });
+  };
+
+  const getStrongLlmClient = (): LlmClient | undefined => {
+    const anthropicToken = process.env.ANTHROPIC_AUTH_TOKEN || process.env.ANTHROPIC_API_KEY;
+    const anthropicUrl = process.env.ANTHROPIC_BASE_URL;
+    const strongAnthropicModel = process.env.ANTHROPIC_STRONG_MODEL;
+    if (anthropicToken && anthropicUrl && strongAnthropicModel) {
+      return createAnthropicCompatibleLlmClient({
+        baseUrl: anthropicUrl,
+        authToken: anthropicToken,
+        model: strongAnthropicModel,
+      });
+    }
+    const apiKey = process.env.LLM_API_KEY;
+    const strongOaiModel = process.env.LLM_STRONG_MODEL;
+    if (apiKey && strongOaiModel) {
+      return createOpenAiCompatibleLlmClient({
+        baseUrl: process.env.LLM_BASE_URL ?? 'https://api.openai.com/v1',
+        apiKey,
+        model: strongOaiModel,
+      });
+    }
+    return undefined;
   };
 
   const aggregateLevel1And2 = async (profile: any, providedLevel1?: any) => {
@@ -332,6 +363,7 @@ export function createApiServer() {
     strengthConfig,
     kb,
     getLlmClient,
+    getStrongLlmClient,
     aggregateLevel1And2,
     canAccessProfile,
   };

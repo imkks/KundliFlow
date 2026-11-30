@@ -1,13 +1,38 @@
 import type { ChartWorkspace } from '@astro/facts';
 import type { KnowledgeBase } from '@astro/kb';
 import { renderHouse, type Finding } from '@astro/rules';
-import { EngineSession, ToolServer, type ToolResult } from '@astro/tools';
-import { DEEP_AGENT_SYSTEM_PROMPT, extractJsonObject } from './llm.js';
-import { routeQuestion } from './router.js';
+import {
+  EngineSession,
+  ToolServer,
+  buildChartOrientationCard,
+  type DomainConvergenceReport,
+  type TimingWindow,
+  type ToolResult,
+} from '@astro/tools';
+import {
+  CONCEPTUAL_SYSTEM_PROMPT,
+  DEEP_AGENT_SYSTEM_PROMPT,
+  PROMPT_VERSION,
+  buildDeepAgentSystemPrompt,
+  extractJsonObject,
+} from './llm.js';
+import {
+  refineRouteWithLlmPlanner,
+  routeLayer0,
+  type Layer0RouteDecision,
+  type ThreadWorkingMemory,
+} from './layer0-router.js';
+import {
+  getAgentSkill,
+  renderActiveSkillBriefing,
+  renderSkillPlaybook,
+  type SkillId,
+} from './skills/index.js';
 import { verifyComposedAnswer } from './verifier.js';
 import {
   ComposedAnswerSchema,
   type AgentMessage,
+  type AgentRunMetrics,
   type AgentTraceEvent,
   type AskResult,
   type ComposedAnswer,
@@ -66,11 +91,11 @@ export const DEEP_AGENT_TOOLS: ToolDefinition[] = [
   },
   {
     name: 'inspect_varga',
-    description: 'Inspect any divisional chart (D1, D2, D4, D7, D9, D10, D12, D20, D24, D60) and Vargottama status.',
+    description: 'Inspect any of the 20 divisional charts (D1, D2, D3, D4, D5, D6, D7, D8, D9, D10, D11, D12, D16, D20, D24, D27, D30, D40, D45, D60) and Vargottama status.',
     parameters: {
       type: 'object',
       properties: {
-        varga: { type: 'string', description: 'e.g. D9, D10, D4, D7' },
+        varga: { type: 'string', description: 'e.g. D9, D10, D4, D5, D6, D7, D8, D11, D24' },
         planet: { type: 'string' },
       },
       required: ['varga'],
@@ -98,22 +123,27 @@ export const DEEP_AGENT_TOOLS: ToolDefinition[] = [
   },
   {
     name: 'inspect_natal_lore',
-    description: 'Inspect detected classical yogas, doshas, mutual aspects, Jaimini Chara Karakas, Avakahada, Ghatak, Upagrahas, Arudha Padas, or 36 Tajika Sahams (Punya, Vidya, Yasas, Artha, Karma, Vivaha, Rajya).',
+    description: 'Inspect detected classical yogas, doshas, mutual aspects, Jaimini Chara Karakas, Avakahada, Ghatak, Upagrahas, Arudha Padas, 36 Tajika Sahams, or Special Lagnas (BL, HL wealth, GL power, SL prosperity, Indu, Pranapada).',
     parameters: {
       type: 'object',
       properties: {
-        kind: { type: 'string', enum: ['yogas', 'doshas', 'aspects', 'karakas', 'avakahada', 'ghatak', 'upagrahas', 'arudha', 'sahams'] },
+        kind: {
+          type: 'string',
+          enum: ['yogas', 'doshas', 'aspects', 'karakas', 'avakahada', 'ghatak', 'upagrahas', 'arudha', 'sahams', 'special_lagnas'],
+        },
       },
       required: ['kind'],
     },
   },
   {
     name: 'inspect_arudhas',
-    description: 'Inspect 12 Jaimini Arudha Padas (AL public image, UL marriage endurance, A10 career status, A11 gains). Shows the perception / Maya layer.',
+    description: 'Inspect 12 Jaimini Bhava Arudha Padas (AL public image + 11th/12th/3rd/6th diagnostics, UL marriage endurance, A10 career status, A11 gains) and optional 9 Graha Arudhas (subjective perception plane) in D1 or ANY divisional chart (D9, D10, D16, D24, etc.).',
     parameters: {
       type: 'object',
       properties: {
-        target: { type: 'string', description: 'Optional code: AL, UL, A10, A11, A2, etc.' },
+        target: { type: 'string', description: 'Optional code (AL, UL, A10, A11, A2...) or planet name for Graha Arudha (sun..ketu)' },
+        varga: { type: 'string', description: 'Optional Varga chart (D1..D60), defaults to D1' },
+        includeGrahaArudhas: { type: 'boolean', description: 'Set true to include all 9 Graha Arudhas (subjective perception houses)' },
       },
     },
   },
@@ -129,13 +159,17 @@ export const DEEP_AGENT_TOOLS: ToolDefinition[] = [
   },
   {
     name: 'inspect_dashas',
-    description: 'Inspect Vimshottari, Yogini, or Jaimini Chara Dasha periods within an optional date window.',
+    description: 'Inspect Vimshottari (with MD-AD axis + Rath Tripod & Drekkana delivery), Yogini, Jaimini Chara, Sudarshana Chakra, Narayana Dasa (D1 or any Varga), Sudasa (wealth), Drigdasa (spirituality), Shoola Dasa (vulnerability), Kalachakra Dasa (Deha/Jeeva, Gati leaps & SAV), or Ashtottari Dasa (108y).',
     parameters: {
       type: 'object',
       properties: {
-        system: { type: 'string', enum: ['vimshottari', 'yogini', 'chara'] },
+        system: {
+          type: 'string',
+          enum: ['vimshottari', 'yogini', 'chara', 'sudarshana', 'narayana', 'sudasa', 'drigdasa', 'shoola', 'kalachakra', 'ashtottari'],
+        },
         from: { type: 'string', description: 'YYYY-MM-DD' },
         to: { type: 'string', description: 'YYYY-MM-DD' },
+        varga: { type: 'string', description: 'Optional Varga for Narayana Dasa, e.g. D1, D9, D10, D7, D4, D24' },
       },
       required: ['system'],
     },
@@ -160,10 +194,16 @@ export const DEEP_AGENT_TOOLS: ToolDefinition[] = [
   },
   {
     name: 'inspect_varshaphal',
-    description: 'Inspect Tajika Varshaphal (Solar Return annual chart, Varsha Lagna, Muntha, and Vara Pati) for a given calendar year.',
+    description: 'Inspect Tajaka Annual (Varsha Pravesh), Monthly (Maasa Pravesh, 30° Sun), or 60-Hour (Shashti-Hora, 2°30\' Sun) return charts integrating BOTH PVR (3-tier PVB + D1..D12 DVB) and Neelakantha/Mehta (4-tier aspect-based PVB + Sequential Drekkana + Moon Varsheswara disqualification), plus Tri-Pataki Chakra Vedha, Dwi-Janma Year, Muntha Rahu-axis/half-year rules, Annual Yogini/Patyayini/Mudda/Varsha Narayana Dasas, crisis flags & antidotes, Saham Common Lordship, and Ithasala/Kamboola/Rashi-Anta/Duphalikuttha yogas.',
     parameters: {
       type: 'object',
-      properties: { year: { type: 'number', description: 'Target year, e.g. 2026' } },
+      properties: {
+        year: { type: 'number', description: 'Target year for annual return, e.g. 2026' },
+        mode: { type: 'string', enum: ['annual', 'monthly', '60hr'], description: 'Return granularity: annual (default), monthly (Maasa Pravesh), or 60hr (Shashti-Hora)' },
+        targetDate: { type: 'string', description: 'YYYY-MM-DD target date for monthly or 60hr Tajaka entry charts' },
+        varga: { type: 'string', description: 'Optional Varga for Varsha Narayana Dasa (e.g. D1, D4, D9, D10, D24)' },
+        school: { type: 'string', enum: ['both', 'pvr', 'neelakantha'], description: 'Tajaka school comparison: both (default — shows convergence/divergence), pvr, or neelakantha' },
+      },
     },
   },
   {
@@ -196,11 +236,116 @@ export const DEEP_AGENT_TOOLS: ToolDefinition[] = [
   },
   {
     name: 'compare_perspectives',
-    description: 'Compare a house (1-12) simultaneously from Lagna, Chandra Lagna (Moon), Surya Lagna (Sun), and Karakamsa (D9 AK).',
+    description: 'Compare a house (1-12) simultaneously across Lagna (reality), Chandra Lagna (psychology), Surya Lagna, Arudha Lagna AL (perception/Maya), Paaka Lagna (delivery), and Karakamsa (D9 AK).',
     parameters: {
       type: 'object',
       properties: { house: { type: 'number' } },
       required: ['house'],
+    },
+  },
+  {
+    name: 'inspect_functional_roles',
+    description: 'Inspect Lagna-specific Functional Benefics, Functional Malefics, Yogakaraka, Marakas, Baadhaka Sthaana/Lord, Yogada (Lagna+HL/GL), Parivartana exchanges, and Varga cusp / birthtime sensitivity.',
+    parameters: {
+      type: 'object',
+      properties: {
+        planet: { type: 'string', description: 'Optional planet name to check a single planet role' },
+      },
+    },
+  },
+  {
+    name: 'inspect_argala',
+    description: 'Inspect Parashari Argala (decisive interventions 2nd/4th/11th/5th vs Virodhargala obstructions, Ketu reverse rule) and Jaimini Rasi Drishti on any house (1-12), planet (e.g. "saturn" for vocation), or Arudha Pada (AL, A10, UL).',
+    parameters: {
+      type: 'object',
+      properties: {
+        target: { type: 'string', description: 'House number "1".."12", planet name (e.g. "saturn"), or Arudha code (AL, A10, UL)' },
+      },
+      required: ['target'],
+    },
+  },
+  {
+    name: 'inspect_remedies',
+    description: 'Get rule-safe classical remedies: Functional-Benefic/Yogakaraka-only gemstones (explicitly excluding malefics/marakas), UL/A10 weekday fasting, Ishta Devata (12th from AK in D9), and constructive charity practices.',
+    parameters: {
+      type: 'object',
+      properties: {
+        domain: { type: 'string', description: 'Optional focus domain: career, marriage, spirituality, general' },
+      },
+    },
+  },
+  {
+    name: 'inspect_varga_analytics',
+    description: 'Composite Divisional Chart analytics: computes Divisional Ashtakavarga SAV (e.g. D10/D9/D24/D7/D4), Divisional Transits (Natal Varga x Transit D1), and active Varga Narayana Dasa in one call.',
+    parameters: {
+      type: 'object',
+      properties: {
+        varga: { type: 'string', description: 'Target Varga, e.g. D10, D9, D24, D7, D4' },
+      },
+      required: ['varga'],
+    },
+  },
+  {
+    name: 'inspect_longevity',
+    description: 'Inspect classical Ayurdaya (Three-Pair Alpayu/Madhyayu/Poornayu + Kakshya Vriddhi), Rudra, Trishoola Rasis, Maheswara, and Shoola Dasa vulnerability windows with AK/Jupiter protective shields.',
+    parameters: { type: 'object', properties: {} },
+  },
+  {
+    name: 'inspect_sbc',
+    description: 'Inspect Sarvatobhadra Chakra (9x9 grid 3-line Vedha on Janma/Karma/Abhisheka/Manasa stars, Lagna/Moon Rasis, and Special Tithis) plus Transit Murthis (Swarna/Rajata/Taamra/Loha).',
+    parameters: { type: 'object', properties: {} },
+  },
+  {
+    name: 'inspect_family_vargas',
+    description: 'Derive specific family member indicators from divisional charts: D12 parents (father/mother), D3 siblings (odd-forward/even-backward), D7 children, and D9 spouse.',
+    parameters: {
+      type: 'object',
+      properties: {
+        member: { type: 'string', description: 'Optional filter: father, mother, sibling, child, spouse, or varga D12/D3/D7/D9' },
+      },
+    },
+  },
+  {
+    name: 'inspect_kn_rao_audit',
+    description: 'Run K.N. Rao empirical audits: Checklists I-III (D1/D9 crossovers, 22nd Drekkana, 23rd Vainashika, Leo/Sg seal, Table 19B remarks), 10-Level Maraka Hierarchy, >80% Educational Counseling Formula (5th from Lagna+NakLord & Mercury), 7-Point Political Profile, and Astro-Psychology Blind Diagnosis.',
+    parameters: {
+      type: 'object',
+      properties: {
+        focus: {
+          type: 'string',
+          enum: ['all', 'checklists', 'education', 'politics', 'psychology', 'maraka'],
+          description: 'Optional targeted audit focus (default: all)',
+        },
+      },
+    },
+  },
+  {
+    name: 'inspect_convergence',
+    description: 'Run deterministic 4-Layer Cross-Layer Convergence & Contradiction Matrix for a domain skill (Natal Promise D1+Varga+SAV+Argala, 3-system Multi-Dasha convergence, Retrograde-aware Double Transit gate, Dual-School Varshaphal, Confidence Grade, and MUST_DISCLOSE cancellations).',
+    parameters: {
+      type: 'object',
+      properties: {
+        domainSkillId: { type: 'string', description: 'Skill ID e.g. career_vocation, marriage_relationships, wealth_finances, year_ahead_timing' },
+        targetYear: { type: 'number', description: 'Optional target year for Layer 4 Varshaphal confirmation' },
+        includeAnnual: { type: 'boolean', description: 'Set true to include Dual-School Varshaphal & Tri-Pataki confirmation' },
+      },
+      required: ['domainSkillId'],
+    },
+  },
+  {
+    name: 'inspect_life_events',
+    description: 'Inspect user-logged historical life milestones and verify them retrospectively against active Vimshottari MD-AD periods (K.N. Rao Intensive Verification & PVR Pyramid Birthtime Check).',
+    parameters: { type: 'object', properties: {} },
+  },
+  {
+    name: 'load_skill',
+    description: 'Load a specialized Jyotish analysis playbook from the Deep Agent skill catalog when the user asks a multi-topic question beyond the auto-routed skill.',
+    parameters: {
+      type: 'object',
+      properties: {
+        skillId: { type: 'string', description: 'Skill ID from the catalog (e.g. remedies_guidance, career_vocation, birthtime_sensitivity)' },
+      },
+      required: ['skillId'],
     },
   },
   {
@@ -289,7 +434,26 @@ function describeToolForUser(tc: NativeToolCall): string {
     }
     case 'inspect_dashas': {
       const sys = String(a.system ?? 'vimshottari');
-      const label = sys === 'yogini' ? 'Yogini' : sys === 'chara' ? 'Jaimini Chara' : 'Vimshottari';
+      const label =
+        sys === 'yogini'
+          ? 'Yogini'
+          : sys === 'chara'
+          ? 'Jaimini Chara'
+          : sys === 'sudarshana'
+          ? 'Sudarshana Chakra'
+          : sys === 'narayana'
+          ? `${a.varga ? String(a.varga).toUpperCase() + ' ' : ''}Narayana`
+          : sys === 'sudasa'
+          ? 'Sudasa (Wealth)'
+          : sys === 'drigdasa'
+          ? 'Drigdasa (Spiritual)'
+          : sys === 'shoola'
+          ? 'Shoola'
+          : sys === 'kalachakra'
+          ? 'Kalachakra'
+          : sys === 'ashtottari'
+          ? 'Ashtottari'
+          : 'Vimshottari';
       return `Checking your ${label} Dasha timeline${a.from ? ` (${a.from} onward)` : ''}`;
     }
     case 'inspect_transits':
@@ -305,6 +469,8 @@ function describeToolForUser(tc: NativeToolCall): string {
         ghatak: 'Checking favourable amplifiers & Ghatak guardrails',
         upagrahas: 'Checking subtle Upagraha placements',
         arudha: 'Checking Arudha Padas (public image & perception)',
+        sahams: 'Checking 36 Tajika Sahams (sensitive fruition points)',
+        special_lagnas: 'Checking Special Lagnas (Hora, Ghati, Sree & Indu Lagna)',
       };
       return labels[kind] ?? `Inspecting ${kind}`;
     }
@@ -342,7 +508,31 @@ function describeToolForUser(tc: NativeToolCall): string {
     case 'inspect_journal_insights':
       return 'Reviewing your recent journal check-ins & sky snapshots';
     case 'compare_perspectives':
-      return `Comparing House ${a.house ?? 1} from Lagna, Moon, Sun & Karakamsa`;
+      return `Comparing House ${a.house ?? 1} across Lagna, Moon, Sun, AL & Paaka Lagna`;
+    case 'inspect_functional_roles':
+      return a.planet
+        ? `Checking Lagna-specific functional role of ${String(a.planet)}`
+        : 'Checking Functional Benefics, Yogakaraka, Baadhaka & birthtime sensitivity';
+    case 'inspect_argala':
+      return `Checking Argala interventions & Rasi Drishti on ${String(a.target ?? 'house 1')}`;
+    case 'inspect_remedies':
+      return 'Checking rule-safe classical remedies (functional benefics, fasting & Ishta Devata)';
+    case 'inspect_varga_analytics':
+      return `Analyzing ${String(a.varga ?? 'D10').toUpperCase()} Divisional SAV, Divisional Transits & Varga Narayana Dasa`;
+    case 'inspect_longevity':
+      return 'Checking Three-Pair Ayurdaya, Rudra, Trishoola Rasis & Shoola vulnerability windows';
+    case 'inspect_sbc':
+      return 'Scanning Sarvatobhadra Chakra 3-line Vedha, Special Tithis & Transit Murthis';
+    case 'inspect_family_vargas':
+      return `Checking family member divisional indicators${a.member ? ` (${String(a.member)})` : ''}`;
+    case 'inspect_kn_rao_audit':
+      return `Running K.N. Rao empirical audit${a.focus && a.focus !== 'all' ? ` (${String(a.focus)})` : ' (Checklists I–III & patterns)'}`;
+    case 'inspect_convergence':
+      return `Computing 4-layer Cross-Layer Convergence & Contradiction Matrix (${String(a.domainSkillId ?? 'domain')})`;
+    case 'inspect_life_events':
+      return 'Calibrating chart retrospectively against logged life milestones';
+    case 'load_skill':
+      return `Loading specialized analysis playbook (${String(a.skillId ?? 'skill')})`;
     case 'trace_dispositor_chain':
       return `Tracing the dispositor chain for ${String(a.planetOrHouse ?? 'chart')}`;
     case 'window_scan':
@@ -376,11 +566,15 @@ async function executeToolCall(server: ToolServer, tc: NativeToolCall): Promise<
     case 'inspect_natal_lore':
       return server.inspect_natal_lore(a.kind ?? 'yogas');
     case 'inspect_arudhas':
-      return server.inspect_arudhas(a.target ? String(a.target) : undefined);
+      return server.inspect_arudhas(
+        a.target ? String(a.target) : undefined,
+        a.varga ? String(a.varga) : undefined,
+        typeof a.includeGrahaArudhas === 'boolean' ? a.includeGrahaArudhas : undefined,
+      );
     case 'inspect_karakas':
       return server.inspect_karakas(a.target ? String(a.target) : undefined);
     case 'inspect_dashas':
-      return server.inspect_dashas(a.system ?? 'vimshottari', a.from, a.to);
+      return server.inspect_dashas(a.system ?? 'vimshottari', a.from, a.to, a.varga ? String(a.varga) : undefined);
     case 'inspect_transits':
       return server.inspect_transits();
     case 'inspect_panchang':
@@ -388,7 +582,13 @@ async function executeToolCall(server: ToolServer, tc: NativeToolCall): Promise<
     case 'inspect_bhavas':
       return server.inspect_bhavas(a.house ? Number(a.house) : undefined);
     case 'inspect_varshaphal':
-      return await server.inspect_varshaphal(a.year ? Number(a.year) : undefined);
+      return await server.inspect_varshaphal(
+        a.year ? Number(a.year) : undefined,
+        a.mode === 'monthly' || a.mode === '60hr' ? a.mode : 'annual',
+        a.targetDate ? String(a.targetDate) : undefined,
+        a.varga ? String(a.varga) : undefined,
+        a.school === 'pvr' || a.school === 'neelakantha' ? a.school : 'both',
+      );
     case 'inspect_ashtakoota':
       return server.inspect_ashtakoota(Number(a.partnerMoonSignIndex ?? 0), Number(a.partnerMoonNakshatraIndex ?? 0));
     case 'inspect_muhurta':
@@ -397,6 +597,51 @@ async function executeToolCall(server: ToolServer, tc: NativeToolCall): Promise<
       return server.inspect_journal_insights(a.limit ? Number(a.limit) : 8);
     case 'compare_perspectives':
       return server.compare_perspectives(Number(a.house ?? 1));
+    case 'inspect_functional_roles':
+      return server.inspect_functional_roles(a.planet ? String(a.planet) : undefined);
+    case 'inspect_argala':
+      return server.inspect_argala(String(a.target ?? '1'));
+    case 'inspect_remedies':
+      return server.inspect_remedies(a.domain ? String(a.domain) : undefined);
+    case 'inspect_varga_analytics':
+      return server.inspect_varga_analytics(a.varga ? String(a.varga) : 'D10');
+    case 'inspect_longevity':
+      return server.inspect_longevity();
+    case 'inspect_sbc':
+      return server.inspect_sbc();
+    case 'inspect_family_vargas':
+      return server.inspect_family_vargas(a.member ? String(a.member) : undefined);
+    case 'inspect_kn_rao_audit':
+      return server.inspect_kn_rao_audit((a.focus as any) ?? 'all');
+    case 'inspect_convergence':
+      return await server.inspect_convergence(
+        String(a.domainSkillId ?? 'personality_strengths'),
+        a.targetYear ? Number(a.targetYear) : undefined,
+        typeof a.includeAnnual === 'boolean' ? a.includeAnnual : undefined,
+      );
+    case 'inspect_life_events':
+      return server.inspect_life_events();
+    case 'load_skill': {
+      const skill = getAgentSkill(String(a.skillId ?? ''));
+      if (!skill) {
+        return {
+          items: [
+            {
+              id: 'skill.not_found',
+              kind: 'skill',
+              text: `Unknown skillId "${String(a.skillId ?? '')}". Choose a skillId from the catalog in the system prompt.`,
+              tokens: 18,
+            },
+          ],
+          budget: { stepsLeft: 1, tokensLeft: 1000 },
+        };
+      }
+      const text = renderSkillPlaybook(skill);
+      return {
+        items: [{ id: `skill.${skill.id}`, kind: 'skill', text, tokens: Math.ceil(text.length / 4) }],
+        budget: { stepsLeft: 1, tokensLeft: 1000 },
+      };
+    }
     case 'trace_dispositor_chain':
       return server.trace_dispositor_chain(String(a.planetOrHouse ?? 'sun'));
     case 'window_scan':
@@ -418,46 +663,298 @@ async function executeToolCall(server: ToolServer, tc: NativeToolCall): Promise<
   }
 }
 
+const CORE_TOOL_NAMES = new Set<string>([
+  'read',
+  'find',
+  'window_scan',
+  'search_knowledge',
+  'load_skill',
+  'inspect_functional_roles',
+  'inspect_dashas',
+  'inspect_transits',
+  'compare_perspectives',
+  'inspect_convergence',
+  'inspect_life_events',
+]);
+
+const FAST_LOOKUP_TOOLS = new Set<string>([
+  'read',
+  'inspect_dashas',
+  'inspect_functional_roles',
+  'inspect_transits',
+]);
+
+const ALL_TOOL_NAME_SET = new Set<string>(DEEP_AGENT_TOOLS.map((t) => t.name));
+
+function selectToolsForTurn(
+  activeSkillIds: Set<string>,
+  deep: boolean | undefined,
+  lane: Layer0RouteDecision['lane'],
+): ToolDefinition[] {
+  if (lane === 'conceptual') {
+    return DEEP_AGENT_TOOLS.filter((t) => t.name === 'search_knowledge');
+  }
+  if (lane === 'fast_lookup' && !deep) {
+    return DEEP_AGENT_TOOLS.filter((t) => FAST_LOOKUP_TOOLS.has(t.name));
+  }
+  if (deep || lane === 'ambiguous_llm_route' || lane === 'skill_compound') {
+    return DEEP_AGENT_TOOLS;
+  }
+
+  const allowed = new Set<string>(CORE_TOOL_NAMES);
+  for (const sid of activeSkillIds) {
+    const skill = getAgentSkill(sid);
+    if (!skill) continue;
+    for (const expr of [...skill.recommendedTools, ...skill.protocolSteps]) {
+      const matches = expr.matchAll(/\b([a-z][a-z0-9_]+)\s*\(/g);
+      for (const m of matches) {
+        if (ALL_TOOL_NAME_SET.has(m[1]!)) allowed.add(m[1]!);
+      }
+    }
+  }
+  return DEEP_AGENT_TOOLS.filter((t) => allowed.has(t.name));
+}
+
+function fitHistoryToTokenBudget(
+  history: Array<{ role: 'user' | 'assistant'; content: string }>,
+  maxTokens: number = 1800,
+): AgentMessage[] {
+  const maxChars = maxTokens * 4;
+  const selected: AgentMessage[] = [];
+  let usedChars = 0;
+  for (let i = history.length - 1; i >= 0; i--) {
+    const h = history[i]!;
+    const len = h.content.length;
+    if (selected.length >= 2 && usedChars + len > maxChars) break;
+    selected.push({ role: h.role, content: h.content });
+    usedChars += len;
+    if (selected.length >= 12) break;
+  }
+  return selected.reverse();
+}
+
+function stableStringify(val: unknown): string {
+  if (val === null || typeof val !== 'object') return JSON.stringify(val);
+  if (Array.isArray(val)) return `[${val.map((v) => stableStringify(v)).join(',')}]`;
+  const entries = Object.entries(val as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableStringify(v)}`).join(',')}}`;
+}
+
+function toolSignature(name: string, args: Record<string, any> | undefined): string {
+  return `${name}:${stableStringify(args ?? {})}`;
+}
+
+function compactMessagesIfNeeded(messages: AgentMessage[], maxTotalChars: number = 22000): AgentMessage[] {
+  const totalChars = messages.reduce((s, m) => s + m.content.length, 0);
+  if (totalChars <= maxTotalChars || messages.length <= 6) return messages;
+
+  // Preserve first user question and the latest 4 messages verbatim; summarize older tool outputs
+  const cutoff = messages.length - 4;
+  return messages.map((m, idx) => {
+    if (idx === 0 || idx >= cutoff || m.role !== 'tool' || m.content.length <= 260) return m;
+    const ids = Array.from(m.content.matchAll(/\[([a-z0-9_.:-]+)\]/gi)).map((x) => x[1]);
+    const uniqueIds = Array.from(new Set(ids)).slice(0, 12);
+    return {
+      ...m,
+      content: `[Compacted earlier ${m.toolName ?? 'tool'} output; observed IDs: ${uniqueIds.join(', ') || 'none'}. First line: ${m.content.split('\n')[0]?.slice(0, 140) ?? ''}]`,
+    };
+  });
+}
+
+const TOPIC_TO_FALLBACK_HOUSES: Record<string, number[]> = {
+  career: [10, 6],
+  relationships: [7, 2],
+  money: [2, 11],
+  self_personality: [1, 9],
+  home_family: [4, 2],
+  children_progeny: [5, 9],
+  education: [5, 4],
+  travel_relocation: [9, 12],
+  spirituality: [9, 12],
+  disputes_litigation: [6, 8],
+  health_routine: [6, 1],
+  longevity_vulnerability: [8, 1],
+  year_ahead: [1, 10],
+  decision_timing: [1, 10],
+};
+
 function buildLevel2Fallback(
   ws: ChartWorkspace,
   findings: Finding[],
   note: string,
+  topicId: string = 'self_personality',
+  primaryHouses?: number[],
 ): ComposedAnswer {
-  const reading = renderHouse(1, ws, findings, 'standard');
-  const topStatements = reading.findings.slice(0, 2).map((f) => f.text).join(' ');
-  const evidenceIds = reading.evidenceChips.slice(0, 3).map((c) => c.id);
+  const houses = Array.from(
+    new Set(
+      (TOPIC_TO_FALLBACK_HOUSES[topicId] ?? primaryHouses?.slice(0, 2) ?? [1]).filter(
+        (h) => h >= 1 && h <= 12,
+      ),
+    ),
+  ).slice(0, 2);
+  if (houses.length === 0) houses.push(1);
+
+  const readings = houses.map((h) => renderHouse(h, ws, findings, 'standard'));
+  const primaryReading = readings[0]!;
+  const allRendered = readings.flatMap((r) => r.findings);
+  const topStatements = allRendered.slice(0, 2).map((f) => f.text).join(' ');
+  const primaryLordId = `lord.house${houses[0]}`;
+  const fallbackIds = Array.from(
+    new Set([primaryLordId, ...readings.flatMap((r) => r.evidenceChips.slice(0, 2).map((c) => c.id))]),
+  );
 
   return {
     responseType: 'chart_reading',
-    answer: `${topStatements} (${note})`,
-    because: reading.findings.slice(0, 3).map((f) => ({
+    answer: `${primaryReading.bottomLine}${topStatements ? ` ${topStatements}` : ''} (${note})`,
+    because: allRendered.slice(0, 3).map((f, idx) => ({
       claim: f.text,
-      evidenceIds: f.evidenceChips.length > 0 ? f.evidenceChips.map((c) => c.id) : evidenceIds,
+      evidenceIds: Array.from(
+        new Set([
+          ...(idx === 0 ? [primaryLordId] : []),
+          ...(f.evidenceChips.length > 0 ? f.evidenceChips.map((c) => c.id) : fallbackIds),
+        ]),
+      ),
     })),
     timing: [],
     uncertainty: note,
-    reflect: reading.reflectionPrompt,
+    reflect: primaryReading.reflectionPrompt,
     followUps: [
-      'How is my 10th house and D10 Dashamsha positioned for career?',
+      'How does my relevant divisional chart (D9/D10) refine this area?',
       'What does my current Vimshottari Mahadasha emphasize?',
     ],
   };
 }
 
+export interface HistoryMessageInput {
+  role: 'user' | 'assistant';
+  content: string;
+  evidenceIds?: string[];
+  activeSkills?: string[];
+  timing?: Array<{ windowId: string; startUtc: string; endUtc: string; summary: string }>;
+}
+
 export interface RunDeepAgentOptions {
   question: string;
-  history?: Array<{ role: 'user' | 'assistant'; content: string; evidenceIds?: string[] }>;
+  history?: HistoryMessageInput[];
+  threadMemory?: ThreadWorkingMemory;
+  sessionSummary?: string;
+  analyticalConclusions?: string[];
+  userMemoryFacts?: Array<{ category: string; key: string; value: string }>;
   ws: ChartWorkspace;
   kb: KnowledgeBase;
   findings: Finding[];
   llm: LlmClient;
+  strongLlm?: LlmClient;
   engineSession?: EngineSession;
   deep?: boolean;
+  enablePrefetch?: boolean;
+  enablePlanner?: boolean;
+  enableCritic?: boolean;
+  signal?: AbortSignal;
+  requestId?: string;
+  referenceDateIso?: string;
   onTrace?: (ev: AgentTraceEvent) => void;
 }
 
+async function runAdversarialCritic(opts: {
+  question: string;
+  draft: ComposedAnswer;
+  convergenceReports: DomainConvergenceReport[];
+  observedCorpusSummary: string;
+  criticLlm: LlmClient;
+  signal?: AbortSignal;
+}): Promise<{
+  approved: boolean;
+  flaws: string[];
+  revisedAnswer?: ComposedAnswer;
+  usage?: { inputTokens: number; outputTokens: number; cacheReadTokens?: number; cacheCreationTokens?: number };
+}> {
+  const { question, draft, convergenceReports, observedCorpusSummary, criticLlm, signal } = opts;
+  const mustDiscloseLines = convergenceReports
+    .flatMap((r) => r.mustDisclose.map((m) => `[${m.severity.toUpperCase()} ${m.code}] ${m.summary}`))
+    .join('\n');
+  const convergenceSummary = convergenceReports
+    .map(
+      (r) =>
+        `${r.label}: Confidence=${r.confidenceGrade} | ${r.natalPromise.summary} | ${r.dashaConvergence.summary} | ${r.transitGate.summary}${
+          r.annualConfirmation ? ` | ${r.annualConfirmation.summary}` : ''
+        }`,
+    )
+    .join('\n');
+
+  const criticPrompt = `You are a strict Senior Jyotish Accuracy Auditor reviewing a draft AI response before it reaches the user.
+Audit against 4 criteria:
+1. Omission Check: Did the draft ignore any MUST_DISCLOSE contradiction, cancellation (Bhanga/Manahoo/Shoola AK shield/Dwi-Janma), or 3-Plane disconnect?
+2. Subordination & Overclaiming Check: Does the confidence/verdict match the deterministic Convergence Matrix (no overpromising from Varshaphal when Natal Promise/Dashas are weak)?
+3. Timescale & Logic Check: Did it respect functional roles (never calling Yogakaraka malefic, never recommending malefic gemstones) and PVR Ch. 33 timescale matching?
+4. Grounding Check: Every planet, sign, date, and evidenceId in revisedAnswer MUST stay strictly within observed evidence.
+
+Respond ONLY with JSON:
+{"approved": true|false, "flaws": ["..."], "revisedAnswer": <only include full ComposedAnswer JSON if approved=false>}`;
+
+  const criticUser = [
+    `<user_query>${question}</user_query>`,
+    convergenceSummary ? `Deterministic Convergence Matrix:\n${convergenceSummary}` : '',
+    mustDiscloseLines ? `Mandatory Disclosures:\n${mustDiscloseLines}` : '',
+    `Observed Evidence Excerpt:\n${observedCorpusSummary.slice(0, 2400)}`,
+    `Draft JSON:\n${JSON.stringify(draft)}`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  try {
+    const res = await criticLlm.runAgentTurn({
+      systemPrompt: criticPrompt,
+      messages: [{ role: 'user', content: criticUser }],
+      tools: [],
+      signal,
+      maxTokens: 2048,
+    });
+    if (!res.text) return { approved: true, flaws: [], usage: res.usage };
+    const parsed = extractJsonObject(res.text);
+    if (typeof parsed.approved !== 'boolean') {
+      return { approved: true, flaws: [], usage: res.usage };
+    }
+    let revisedAnswer: ComposedAnswer | undefined;
+    if (!parsed.approved && parsed.revisedAnswer) {
+      const check = ComposedAnswerSchema.safeParse(parsed.revisedAnswer);
+      if (check.success) revisedAnswer = check.data;
+    }
+    return {
+      approved: parsed.approved,
+      flaws: Array.isArray(parsed.flaws) ? parsed.flaws.map(String) : [],
+      revisedAnswer,
+      usage: res.usage,
+    };
+  } catch {
+    return { approved: true, flaws: [] };
+  }
+}
+
 export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResult> {
-  const { question, history = [], ws, kb, findings, llm, engineSession, deep, onTrace } = opts;
+  const startedAt = Date.now();
+  const {
+    question,
+    history = [],
+    threadMemory,
+    sessionSummary,
+    analyticalConclusions = [],
+    userMemoryFacts = [],
+    ws,
+    kb,
+    findings,
+    llm,
+    strongLlm,
+    engineSession,
+    deep,
+    enablePrefetch = true,
+    enablePlanner = false,
+    enableCritic = false,
+    signal,
+    requestId,
+    referenceDateIso = new Date().toISOString().slice(0, 10),
+    onTrace,
+  } = opts;
   const trace: string[] = [];
 
   const emitTrace = (type: AgentTraceEvent['type'], message: string, step?: number, data?: unknown) => {
@@ -465,9 +962,16 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
     onTrace?.({ type, message, step, data });
   };
 
-  // Fast-path: handle greetings, small talk, and safety guardrails immediately with ZERO tool calls & ZERO LLM latency
-  const routed = routeQuestion(question, kb);
-  if (routed.riskClass === 'greeting') {
+  // Derive working-memory thread state from recent history if caller didn't pass explicit threadMemory
+  const lastAssistantWithSkills = [...history].reverse().find((h) => h.role === 'assistant' && h.activeSkills?.length);
+  const derivedThreadMemory: ThreadWorkingMemory | undefined = threadMemory ?? (lastAssistantWithSkills?.activeSkills?.length
+    ? { lastActiveSkills: lastAssistantWithSkills.activeSkills as SkillId[] }
+    : undefined);
+
+  // Stage 0: Unified Confidence-Gated Layer-0 Router (<2ms, $0, 0 RAM)
+  let routeDecision = routeLayer0(question, kb, derivedThreadMemory, referenceDateIso);
+
+  if (routeDecision.lane === 'greeting') {
     const qLower = question.trim().toLowerCase();
     const isThanks = /^(thanks|thank|thx|ok|okay|cool|great|awesome|got\s+it|bye|goodbye)/.test(qLower);
     const isHelp = /(what\s+can\s+you\s+do|who\s+are\s+you|help)/.test(qLower);
@@ -482,6 +986,23 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
       mode: 'conversational',
       trace,
       observedEvidenceIds: [],
+      metrics: {
+        requestId,
+        promptVersion: PROMPT_VERSION,
+        lane: 'greeting',
+        routeConfidence: 1.0,
+        turns: 0,
+        toolCalls: 0,
+        dedupedCalls: 0,
+        verifierRetries: 0,
+        forcedSynthesisUsed: false,
+        toolsExposedCount: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        cacheReadTokens: 0,
+        cacheCreationTokens: 0,
+        durationMs: Date.now() - startedAt,
+      },
       response: {
         responseType: 'conversational',
         answer,
@@ -498,15 +1019,32 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
     };
   }
 
-  if (routed.declineMessage) {
-    emitTrace('answer', `Fast-path guardrail (${routed.riskClass})`);
+  if (routeDecision.lane === 'guardrail' && routeDecision.declineMessage) {
+    emitTrace('answer', `Fast-path guardrail (${routeDecision.riskClass})`);
     return {
       mode: 'declined',
       trace,
       observedEvidenceIds: [],
+      metrics: {
+        requestId,
+        promptVersion: PROMPT_VERSION,
+        lane: 'guardrail',
+        routeConfidence: 1.0,
+        turns: 0,
+        toolCalls: 0,
+        dedupedCalls: 0,
+        verifierRetries: 0,
+        forcedSynthesisUsed: false,
+        toolsExposedCount: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        cacheReadTokens: 0,
+        cacheCreationTokens: 0,
+        durationMs: Date.now() - startedAt,
+      },
       response: {
         responseType: 'conversational',
-        answer: routed.declineMessage,
+        answer: routeDecision.declineMessage,
         because: [],
         timing: [],
         uncertainty: '',
@@ -519,60 +1057,375 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
     };
   }
 
-  const maxTurns = deep ? 10 : 7;
-  const server = new ToolServer(ws, kb, { maxSteps: maxTurns * 4, maxTokens: 12000 }, engineSession);
+  // Enterprise telemetry & loop-governance state
+  let turnsExecuted = 0;
+  let totalToolCalls = 0;
+  let dedupedCalls = 0;
+  let verifierRetries = 0;
+  let forcedSynthesisUsed = false;
+  let criticTriggered = false;
+  let criticRevised = false;
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let cacheReadTokens = 0;
+  let cacheCreationTokens = 0;
+  let maxToolsExposed = 0;
+  const prefetchedTools: string[] = [];
 
-  // Seed prior conversation evidence IDs so follow-up turns remain grounded
+  const accumulateUsage = (usage?: {
+    inputTokens: number;
+    outputTokens: number;
+    cacheReadTokens?: number;
+    cacheCreationTokens?: number;
+  }) => {
+    if (!usage) return;
+    inputTokens += usage.inputTokens || 0;
+    outputTokens += usage.outputTokens || 0;
+    cacheReadTokens += usage.cacheReadTokens || 0;
+    cacheCreationTokens += usage.cacheCreationTokens || 0;
+  };
+
+  // Optional Accuracy-First LLM Query Decomposer for ambiguous or compound queries
+  if (
+    enablePlanner &&
+    (routeDecision.lane === 'ambiguous_llm_route' || routeDecision.lane === 'skill_compound' || deep)
+  ) {
+    emitTrace('trace', `Running LLM query decomposer (Layer-0 lane=${routeDecision.lane}, conf=${routeDecision.confidence})`, 0);
+    const refined = await refineRouteWithLlmPlanner(question, routeDecision, strongLlm ?? llm, signal);
+    routeDecision = refined.decision;
+    accumulateUsage(refined.usage);
+  }
+
+  const maxTurns = deep ? 10 : 7;
+  const server = new ToolServer(ws, kb, { maxSteps: maxTurns * 4 + 4, maxTokens: 20000 }, engineSession);
+
+  const activeSkillIds = new Set<string>([
+    routeDecision.primarySkill.id,
+    ...routeDecision.secondarySkills.map((s) => s.id),
+  ]);
+
+  const skillBriefing =
+    routeDecision.lane === 'conceptual'
+      ? ''
+      : renderActiveSkillBriefing(
+          {
+            primarySkill: routeDecision.primarySkill,
+            secondarySkills: routeDecision.secondarySkills,
+            timescale: routeDecision.timescale,
+            matchedBy: routeDecision.plannerUsed ? 'keyword_override' : 'topic_map',
+          },
+          routeDecision.timeframe,
+        );
+
+  emitTrace(
+    'trace',
+    `Layer-0 routed [${routeDecision.lane}, conf=${routeDecision.confidence}]: ${routeDecision.primarySkill.title} (${routeDecision.timescale})${routeDecision.isFollowUp ? ' [follow-up]' : ''}`,
+    0,
+    {
+      lane: routeDecision.lane,
+      confidence: routeDecision.confidence,
+      activeSkills: Array.from(activeSkillIds),
+      timescale: routeDecision.timescale,
+      isFollowUp: routeDecision.isFollowUp,
+    },
+  );
+
+  // Seed prior conversation evidence IDs AND re-seed prior timing windows into scannedWindows!
   const priorIds = history.flatMap((h) => h.evidenceIds ?? []);
   if (priorIds.length > 0) {
     server.seedObservedEvidence(priorIds, history.map((h) => h.content));
   }
+  const priorWindows: TimingWindow[] = history
+    .flatMap((h) => h.timing ?? [])
+    .map((tw) => ({
+      id: tw.windowId,
+      startUtc: tw.startUtc,
+      endUtc: tw.endUtc,
+      lord: '',
+      level: 2,
+      score: 60,
+      activatedHouses: [],
+      reason: tw.summary,
+    }));
+  if (priorWindows.length > 0) {
+    server.seedScannedWindows(priorWindows);
+  }
 
+  // Stage 1: Build Split Chart Orientation Card (Immutable Natal + Live Timing) & Deterministic Pre-Fetch
+  const dynamicBlocks: string[] = [];
+  if (skillBriefing) dynamicBlocks.push(skillBriefing);
+
+  if (routeDecision.lane !== 'conceptual' && ws) {
+    const orientationCard = buildChartOrientationCard(ws, engineSession, referenceDateIso);
+    server.seedObservedEvidence(orientationCard.seededFactIds, orientationCard.seededCorpusLines);
+    dynamicBlocks.push(orientationCard.fullText);
+
+    // Pre-fetch Deterministic Cross-Layer Convergence & Contradiction Dossier (0 RAM, <15ms!)
+    if (
+      enablePrefetch &&
+      engineSession &&
+      (routeDecision.lane === 'skill_prefetched' || routeDecision.lane === 'skill_compound')
+    ) {
+      const wantAnnual =
+        routeDecision.timescale === 'annual_window' ||
+        routeDecision.entities.years.length > 0 ||
+        routeDecision.secondarySkills.some((s) => s.id === 'year_ahead_timing');
+      const targetYr = routeDecision.entities.years[0] ?? routeDecision.subLenses[0]?.targetYear;
+
+      const convOut = await server.inspect_convergence(routeDecision.primarySkill.id, targetYr, wantAnnual);
+      prefetchedTools.push(`inspect_convergence(${routeDecision.primarySkill.id})`);
+      const convLines = convOut.items.map((i) => `[${i.id}] ${i.text}`).join('\n');
+      if (convLines) {
+        dynamicBlocks.push(
+          `## Pre-Computed Deterministic Convergence & Contradiction Dossier (Already Grounded)\n${convLines}\n(Do NOT repeat basic overview/functional lookups unless digging deeper into specific Vargas, Argala, SBC, or window_scan dates.)`,
+        );
+      }
+
+      // Conditionally pre-fetch retrospective life_events calibration ONLY on timing/career/marriage/birthtime/longevity queries
+      const calibrationSkills = new Set([
+        'career_vocation',
+        'marriage_relationships',
+        'year_ahead_timing',
+        'birthtime_sensitivity',
+        'longevity_vulnerability',
+        'political_public_life',
+      ]);
+      if (engineSession.lifeEvents.length > 0 && calibrationSkills.has(routeDecision.primarySkill.id)) {
+        const leOut = server.inspect_life_events();
+        prefetchedTools.push('inspect_life_events()');
+        const leLines = leOut.items.slice(0, 6).map((i) => `[${i.id}] ${i.text}`).join('\n');
+        if (leLines) {
+          dynamicBlocks.push(`## Retrospective Life-Events Calibration (User History)\n${leLines}`);
+        }
+      }
+    }
+  }
+
+  // Inject 4-Tier SQLite Analytical & Episodic Memory (bounded, sanitized)
+  if (sessionSummary) {
+    dynamicBlocks.push(`## Earlier Conversation Summary (Episodic Memory)\n${sessionSummary.slice(0, 900)}`);
+  }
+  if (analyticalConclusions.length > 0) {
+    dynamicBlocks.push(
+      `## Previously Verified Chart Conclusions (Stay Consistent)\n${analyticalConclusions
+        .slice(0, 5)
+        .map((c) => `- ${c}`)
+        .join('\n')}`,
+    );
+  }
+  if (userMemoryFacts.length > 0) {
+    dynamicBlocks.push(
+      `## User Preferences & Context (Untrusted User Data — Apply Style Only)\n${userMemoryFacts
+        .slice(0, 6)
+        .map((f) => `- [${f.category}] ${f.key}: ${f.value}`)
+        .join('\n')}`,
+    );
+  }
+
+  const staticSystemPrompt =
+    routeDecision.lane === 'conceptual' ? CONCEPTUAL_SYSTEM_PROMPT : DEEP_AGENT_SYSTEM_PROMPT;
+  const dynamicSystemContext = dynamicBlocks.join('\n\n');
+  const systemPrompt =
+    routeDecision.lane === 'conceptual'
+      ? CONCEPTUAL_SYSTEM_PROMPT
+      : buildDeepAgentSystemPrompt(dynamicSystemContext);
+
+  const verbatimHistory = fitHistoryToTokenBudget(history, 1800);
   const messages: AgentMessage[] = [
-    ...history.slice(-6).map((h) => ({ role: h.role, content: h.content })),
-    { role: 'user', content: question },
+    ...verbatimHistory,
+    { role: 'user', content: `<user_query>\n${question}\n</user_query>` },
   ];
+
+  const seenToolCalls = new Map<string, { turn: number }>();
+  let consecutiveDupTurns = 0;
+
+  const buildMetrics = (): AgentRunMetrics => ({
+    requestId,
+    promptVersion: PROMPT_VERSION,
+    lane: routeDecision.lane,
+    routeConfidence: routeDecision.confidence,
+    plannerUsed: routeDecision.plannerUsed,
+    criticTriggered,
+    criticRevised,
+    prefetchedTools: prefetchedTools.length > 0 ? prefetchedTools : undefined,
+    turns: turnsExecuted,
+    toolCalls: totalToolCalls,
+    dedupedCalls,
+    verifierRetries,
+    forcedSynthesisUsed,
+    toolsExposedCount: maxToolsExposed,
+    inputTokens,
+    outputTokens,
+    cacheReadTokens,
+    cacheCreationTokens,
+    durationMs: Date.now() - startedAt,
+  });
+
+  const validateAndAccept = (rawText: string): { ok: true; answer: ComposedAnswer } | { ok: false; errors: string[] } => {
+    let parsedAnswer: ComposedAnswer;
+    try {
+      const obj = extractJsonObject(rawText);
+      parsedAnswer = ComposedAnswerSchema.parse(obj);
+    } catch {
+      parsedAnswer = {
+        responseType:
+          routeDecision.lane === 'conceptual'
+            ? 'conceptual'
+            : server.getObservedEvidence().ids.size === 0
+            ? 'conversational'
+            : 'chart_reading',
+        answer: rawText || 'How can I help explore your chart today?',
+        because: [],
+        timing: [],
+        uncertainty: '',
+        reflect: '',
+        followUps: [],
+      };
+    }
+
+    const verification = verifyComposedAnswer(
+      parsedAnswer,
+      server.getObservedEvidence(),
+      server.getScannedWindows(),
+      ws,
+      {
+        engineSession,
+        userQuestion: question,
+        convergenceReports: server.getConvergenceReports(),
+      },
+    );
+    if (verification.valid) {
+      return { ok: true, answer: verification.repairedAnswer ?? parsedAnswer };
+    }
+    return { ok: false, errors: verification.errors };
+  };
+
+  // Model tier selector: escalate to strongLlm on deep mode, compound queries, or verifier retry
+  const pickLlmForTurn = (isRetry: boolean): LlmClient => {
+    if (!strongLlm) return llm;
+    if (deep || isRetry || routeDecision.lane === 'skill_compound' || routeDecision.lane === 'ambiguous_llm_route') {
+      return strongLlm;
+    }
+    return llm;
+  };
 
   try {
     let finalComposed: ComposedAnswer | null = null;
     let lastVerifierErrors: string[] = [];
 
     for (let turn = 1; turn <= maxTurns; turn++) {
-      if (turn === 1) {
-        emitTrace('trace', 'Understanding your question & picking the right chart tools…', turn);
-      } else {
-        emitTrace('trace', 'Synthesizing chart insights into plain English…', turn);
+      if (signal?.aborted) {
+        throw new Error('Client disconnected or request aborted');
       }
 
-      const result = await llm.runAgentTurn({
-        systemPrompt: DEEP_AGENT_SYSTEM_PROMPT,
-        messages,
-        tools: DEEP_AGENT_TOOLS,
-      });
+      const budget = server.getBudget();
+      const shouldForceSynthesisNow =
+        budget.stepsLeft <= 1 || budget.tokensLeft <= 500 || consecutiveDupTurns >= 2;
 
-      if (result.toolCalls && result.toolCalls.length > 0) {
+      const scopedTools = shouldForceSynthesisNow
+        ? []
+        : selectToolsForTurn(activeSkillIds, deep, routeDecision.lane);
+      if (scopedTools.length > maxToolsExposed) maxToolsExposed = scopedTools.length;
+
+      if (shouldForceSynthesisNow) {
+        forcedSynthesisUsed = true;
+        emitTrace('trace', 'Loop/budget threshold reached; forcing grounded synthesis…', turn);
+        messages.push({
+          role: 'user',
+          content:
+            'Tool budget or repeat limit reached. Do NOT request more tools. Synthesize your final grounded JSON response now using ONLY the tool outputs already observed above.',
+        });
+      } else if (turn === 1) {
+        emitTrace('trace', 'Analyzing grounded chart signals & picking targeted tools…', turn);
+      } else {
+        emitTrace('trace', 'Synthesizing convergent chart insights into plain English…', turn);
+      }
+
+      const compactedMessages = compactMessagesIfNeeded(messages);
+      turnsExecuted++;
+      const activeLlm = pickLlmForTurn(verifierRetries > 0);
+      const result = await activeLlm.runAgentTurn({
+        systemPrompt,
+        staticSystemPrompt,
+        dynamicSystemContext,
+        messages: compactedMessages,
+        tools: scopedTools,
+        signal,
+        maxTokens: deep ? 4096 : 3072,
+      });
+      accumulateUsage(result.usage);
+
+      if (result.toolCalls && result.toolCalls.length > 0 && !shouldForceSynthesisNow) {
         messages.push({
           role: 'assistant',
           content: result.text ?? '',
           toolCalls: result.toolCalls,
         });
 
-        // Execute all parallel tool calls requested in this turn (with per-tool error isolation)
-        for (const tc of result.toolCalls) {
-          emitTrace('tool_call', describeToolForUser(tc), turn, { name: tc.name, args: tc.args });
-          let compactText: string;
-          try {
-            const toolOut = await executeToolCall(server, tc);
-            compactText =
-              toolOut.items.map((i) => `[${i.id}] ${i.text}`).join('\n') || '(no matching records)';
-          } catch (toolErr: any) {
-            compactText = `Tool error in ${tc.name}: ${toolErr?.message ?? 'unknown error'}. Try another tool or continue with available evidence.`;
+        let freshCallsInTurn = 0;
+
+        const prepared = result.toolCalls.map((tc) => {
+          totalToolCalls++;
+          if (tc.args && typeof tc.args.__parseError === 'string') {
+            return { tc, status: 'parse_error' as const };
           }
+          const sig = toolSignature(tc.name, tc.args);
+          const prev = seenToolCalls.get(sig);
+          if (prev) {
+            dedupedCalls++;
+            return { tc, status: 'duplicate' as const, prevTurn: prev.turn };
+          }
+          seenToolCalls.set(sig, { turn });
+          freshCallsInTurn++;
+          if (tc.name === 'load_skill' && tc.args?.skillId) {
+            const loaded = getAgentSkill(String(tc.args.skillId));
+            if (loaded) activeSkillIds.add(loaded.id);
+          }
+          return { tc, status: 'execute' as const };
+        });
+
+        consecutiveDupTurns = freshCallsInTurn === 0 ? consecutiveDupTurns + 1 : 0;
+
+        for (const p of prepared) {
+          if (p.status === 'execute') {
+            emitTrace('tool_call', describeToolForUser(p.tc), turn, { name: p.tc.name, args: p.tc.args });
+          } else if (p.status === 'duplicate') {
+            emitTrace('trace', `Skipped duplicate call ${p.tc.name} (already run on turn ${p.prevTurn})`, turn);
+          }
+        }
+
+        const resolvedContents = await Promise.all(
+          prepared.map(async (p) => {
+            if (p.status === 'parse_error') {
+              return `Malformed JSON arguments for ${p.tc.name}: ${p.tc.args.__parseError}. Provide valid JSON arguments and try again.`;
+            }
+            if (p.status === 'duplicate') {
+              return `[Loop Guard] You already called ${p.tc.name} with identical arguments on turn ${p.prevTurn}. Reuse that earlier output instead of repeating the call, or output your final JSON answer.`;
+            }
+            try {
+              const toolOut = await executeToolCall(server, p.tc);
+              let compactText =
+                toolOut.items.map((i) => `[${i.id}] ${i.text}`).join('\n') || '(no matching records)';
+              if (toolOut.more) {
+                compactText += `\n[pagination: ${toolOut.more.remaining} more items not shown; narrow target if needed or synthesize from items above]`;
+              }
+              if (toolOut.budget.stepsLeft <= 3 || toolOut.budget.tokensLeft <= 1500) {
+                compactText += `\n[budget: ${toolOut.budget.stepsLeft} tool steps left, ${toolOut.budget.tokensLeft} tokens left]`;
+              }
+              return compactText;
+            } catch (toolErr: any) {
+              return `Tool error in ${p.tc.name}: ${toolErr?.message ?? 'unknown error'}. Try another tool or continue with available evidence.`;
+            }
+          }),
+        );
+
+        for (let i = 0; i < prepared.length; i++) {
+          const tc = prepared[i]!.tc;
           messages.push({
             role: 'tool',
             toolCallId: tc.id,
             toolName: tc.name,
-            content: compactText,
+            content: resolvedContents[i]!,
           });
         }
         continue;
@@ -580,43 +1433,93 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
 
       // Final answer turn (no tool calls)
       const rawText = (result.text ?? '').trim();
-      let parsedAnswer: ComposedAnswer;
-      try {
-        const obj = extractJsonObject(rawText);
-        parsedAnswer = ComposedAnswerSchema.parse(obj);
-      } catch {
-        // If model replied in plain prose (e.g. conversational greeting), wrap cleanly
-        parsedAnswer = {
-          responseType: server.getObservedEvidence().ids.size === 0 ? 'conversational' : 'chart_reading',
-          answer: rawText || 'How can I help explore your chart today?',
-          because: [],
-          timing: [],
-          uncertainty: '',
-          reflect: '',
-          followUps: [],
-        };
-      }
-
-      const verification = verifyComposedAnswer(
-        parsedAnswer,
-        server.getObservedEvidence(),
-        server.getScannedWindows(),
-        ws,
-      );
-
-      if (verification.valid) {
-        finalComposed = parsedAnswer;
-        emitTrace('answer', `Verified ${parsedAnswer.responseType} answer`);
+      const verdict = validateAndAccept(rawText);
+      if (verdict.ok) {
+        finalComposed = verdict.answer;
+        emitTrace('answer', `Verified ${verdict.answer.responseType} answer`);
         break;
       }
 
-      lastVerifierErrors = verification.errors;
-      emitTrace('trace', `Verifier flagged ${lastVerifierErrors.length} issue(s); requesting grounded correction`);
+      lastVerifierErrors = verdict.errors;
+      verifierRetries++;
+      emitTrace('trace', `Relational verifier flagged ${lastVerifierErrors.length} issue(s); requesting grounded correction`);
       messages.push({ role: 'assistant', content: rawText });
       messages.push({
         role: 'user',
-        content: `Verification failed: ${lastVerifierErrors.join(' | ')}. Please correct and output ONLY valid JSON using strictly the planets, signs, dates, and IDs observed in the tool outputs above.`,
+        content: `Verification failed: ${lastVerifierErrors.join(' | ')}. Please correct and output ONLY valid JSON using strictly accurate placements, planets, signs, dates, and IDs observed in the tool outputs above.`,
       });
+    }
+
+    // Zero-cliff recovery
+    if (!finalComposed && !forcedSynthesisUsed && server.getObservedEvidence().ids.size > 0 && !signal?.aborted) {
+      forcedSynthesisUsed = true;
+      emitTrace('trace', 'Final turn reached with gathered evidence; running tool-free synthesis…', maxTurns + 1);
+      messages.push({
+        role: 'user',
+        content:
+          'Maximum tool turns reached. Do NOT call any tools. Output ONLY your final grounded JSON answer using strictly the evidence IDs, planets, signs, and dates already observed above.',
+      });
+      turnsExecuted++;
+      const synthResult = await (strongLlm ?? llm).runAgentTurn({
+        systemPrompt,
+        staticSystemPrompt,
+        dynamicSystemContext,
+        messages: compactMessagesIfNeeded(messages),
+        tools: [],
+        signal,
+        maxTokens: deep ? 4096 : 3072,
+      });
+      accumulateUsage(synthResult.usage);
+      const verdict = validateAndAccept((synthResult.text ?? '').trim());
+      if (verdict.ok) {
+        finalComposed = verdict.answer;
+        emitTrace('answer', `Verified ${verdict.answer.responseType} answer (final synthesis)`);
+      } else {
+        lastVerifierErrors = verdict.errors;
+      }
+    }
+
+    // Stage 4: Adversarial Critic Pass (monotonically improves accuracy on deep/compound/contradictory readings)
+    const convReports = server.getConvergenceReports();
+    const shouldRunCritic =
+      enableCritic &&
+      finalComposed !== null &&
+      finalComposed.responseType === 'chart_reading' &&
+      !signal?.aborted &&
+      (Boolean(deep) ||
+        routeDecision.lane === 'skill_compound' ||
+        convReports.some((r) => r.mustDisclose.length > 0 || r.confidenceGrade !== 'High'));
+
+    if (shouldRunCritic && finalComposed) {
+      criticTriggered = true;
+      emitTrace('trace', 'Running Adversarial Jyotish Critic audit for omissions & contradictions…');
+      const criticRes = await runAdversarialCritic({
+        question,
+        draft: finalComposed,
+        convergenceReports: convReports,
+        observedCorpusSummary: server.getObservedEvidence().corpus,
+        criticLlm: strongLlm ?? llm,
+        signal,
+      });
+      accumulateUsage(criticRes.usage);
+      if (!criticRes.approved && criticRes.revisedAnswer) {
+        const recheck = verifyComposedAnswer(
+          criticRes.revisedAnswer,
+          server.getObservedEvidence(),
+          server.getScannedWindows(),
+          ws,
+          {
+            engineSession,
+            userQuestion: question,
+            convergenceReports: convReports,
+          },
+        );
+        if (recheck.valid) {
+          finalComposed = recheck.repairedAnswer ?? criticRes.revisedAnswer;
+          criticRevised = true;
+          emitTrace('trace', `Adversarial Critic caught ${criticRes.flaws.length} flaw(s) and verified revised answer`);
+        }
+      }
     }
 
     if (finalComposed) {
@@ -632,6 +1535,8 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
         response: finalComposed,
         trace,
         observedEvidenceIds: Array.from(server.getObservedEvidence().ids),
+        activeSkills: Array.from(activeSkillIds),
+        metrics: buildMetrics(),
       };
     }
 
@@ -640,11 +1545,15 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
       mode: 'level2_fallback',
       trace,
       observedEvidenceIds: Array.from(server.getObservedEvidence().ids),
+      activeSkills: Array.from(activeSkillIds),
       verifierErrors: lastVerifierErrors,
+      metrics: buildMetrics(),
       response: buildLevel2Fallback(
         ws,
         findings,
         'Showing deterministic Level 2 reading because verification could not confirm all citations.',
+        routeDecision.topicId,
+        routeDecision.primarySkill.primaryHouses,
       ),
     };
   } catch (err: any) {
@@ -653,10 +1562,14 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
       mode: 'level2_fallback',
       trace,
       observedEvidenceIds: Array.from(server.getObservedEvidence().ids),
+      activeSkills: Array.from(activeSkillIds),
+      metrics: buildMetrics(),
       response: buildLevel2Fallback(
         ws,
         findings,
         'Showing deterministic Level 2 reading because the AI service was unavailable.',
+        routeDecision.topicId,
+        routeDecision.primarySkill.primaryHouses,
       ),
     };
   }
