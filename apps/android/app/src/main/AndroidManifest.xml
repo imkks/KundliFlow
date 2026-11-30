@@ -59,6 +59,17 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_today_strip_info" />
         </receiver>
+
+        <service
+            android:name=".widget.HoraTileService"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/qs_tile_hora_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
     </application>
 
 </manifest>

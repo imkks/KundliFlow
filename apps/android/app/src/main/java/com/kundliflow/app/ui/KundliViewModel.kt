@@ -99,6 +99,7 @@ data class KundliAppUiState(
     val daysLoggedThisWeek: Set<Int> = emptySet(),
     val orderedDiscoveryNodes: List<DiscoveryNodeSpec> = emptyList(),
     val litNodeIds: Set<String> = emptySet(),
+    val activeGoals: List<String> = listOf("career"),
     val chatMessages: List<AskUiMessage> = emptyList(),
     val liveStepTicker: String? = null,
     val liveTraceSteps: List<String> = emptyList(),
@@ -447,6 +448,7 @@ class KundliViewModel(application: Application) : AndroidViewModel(application) 
                 daysLoggedThisWeek = daysThisWeek,
                 orderedDiscoveryNodes = orderedNodes,
                 litNodeIds = litIds,
+                activeGoals = activeGoals,
                 chatMessages = chats,
             )
         }

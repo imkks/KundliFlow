@@ -79,6 +79,7 @@ fun ToolsStudioPage(
     onFetchVarshaphalYear: suspend (Int) -> VarshaphalViewData?,
     onExportDossier: () -> Unit,
     onBack: () -> Unit,
+    embedded: Boolean = false,
 ) {
     val tabs = listOf("Bhava Chalit", "KP System", "Varshaphal", "Avakahada", "Bhava Dossier", "Quant")
     val pagerState = rememberPagerState(pageCount = { tabs.size })
@@ -96,81 +97,91 @@ fun ToolsStudioPage(
     }
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(KundliColors.BgInk)
-            .statusBarsPadding()
-            .navigationBarsPadding(),
+        modifier = if (embedded) {
+            Modifier
+                .fillMaxSize()
+                .background(KundliColors.BgInk)
+        } else {
+            Modifier
+                .fillMaxSize()
+                .background(KundliColors.BgInk)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        },
     ) {
-        // Top App Bar (Stitch tools_studio.png)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp)
-                .padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        if (!embedded) {
+            // Top App Bar
             Row(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp)
+                    .padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = KundliColors.Gold)
-                }
-                Text(
-                    text = "TOOLS & SYSTEMS",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = KundliColors.TextMain,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Surface(
-                color = KundliColors.Surface,
-                border = BorderStroke(1.dp, KundliColors.GoldHairline),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.clickable(onClick = onExportDossier),
-            ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Icon(Icons.Rounded.FileUpload, contentDescription = "Export Dossier", tint = KundliColors.Gold, modifier = Modifier.size(16.dp))
-                    Text(".md", style = MaterialTheme.typography.labelSmall, color = KundliColors.Gold)
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = KundliColors.Gold)
+                    }
+                    Text(
+                        text = "Tools & Classical Systems",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = KundliColors.TextMain,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Surface(
+                    color = KundliColors.Surface,
+                    border = BorderStroke(1.dp, KundliColors.GoldHairline),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.clickable(onClick = onExportDossier),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(Icons.Rounded.FileUpload, contentDescription = "Export Dossier", tint = KundliColors.Gold, modifier = Modifier.size(16.dp))
+                        Text(".md", style = MaterialTheme.typography.labelSmall, color = KundliColors.Gold)
+                    }
                 }
             }
         }
 
-        // Editorial Workbench Hero Header + Ephemeris Metadata Chips (Stitch tools_studio.png)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text("● SPECIALIST WORKBENCH · RUNG 3", style = MaterialTheme.typography.labelSmall, color = KundliColors.Teal)
-            Text("CLASSICAL SYSTEMS & PRECISION TABLES", style = MaterialTheme.typography.headlineSmall, color = KundliColors.TextMain)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(
-                    listOf(
-                        "Lahiri Ayanamsa" to KundliColors.Gold,
-                        "Sripati Bhava" to KundliColors.TextMuted,
-                        "True Node" to KundliColors.Teal,
-                    ),
-                ) { (tag, accent) ->
-                    Surface(
-                        color = KundliColors.SurfaceRecessed,
-                        border = BorderStroke(1.dp, KundliColors.SubtleDivider),
-                        shape = RoundedCornerShape(999.dp),
-                    ) {
-                        Text(
-                            text = "● $tag",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = accent,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        )
+        if (!embedded) {
+            // Editorial Workbench Hero Header + Ephemeris Metadata Chips
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text("● SPECIALIST WORKBENCH · RUNG 3", style = MaterialTheme.typography.labelSmall, color = KundliColors.Teal)
+                Text("Classical Systems & Precision Tables", style = MaterialTheme.typography.headlineSmall, color = KundliColors.TextMain)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(
+                        listOf(
+                            "Lahiri Ayanamsa" to KundliColors.Gold,
+                            "Sripati Bhava" to KundliColors.TextMuted,
+                            "True Node" to KundliColors.Teal,
+                        ),
+                    ) { (tag, accent) ->
+                        Surface(
+                            color = KundliColors.SurfaceRecessed,
+                            border = BorderStroke(1.dp, KundliColors.SubtleDivider),
+                            shape = RoundedCornerShape(999.dp),
+                        ) {
+                            Text(
+                                text = "● $tag",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = accent,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
                     }
                 }
             }

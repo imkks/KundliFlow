@@ -11,6 +11,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
@@ -31,6 +32,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.kundliflow.app.ui.KundliViewModel
 import com.kundliflow.app.ui.ask.AskCopilotPage
 import com.kundliflow.app.ui.chart.ChartScreen
+import com.kundliflow.app.ui.chart.ChartStyle
 import com.kundliflow.app.ui.common.PlacePickerSheet
 import com.kundliflow.app.ui.discovery.DiscoveryNodeSpec
 import com.kundliflow.app.ui.discovery.DiscoveryPathEngine
@@ -58,7 +60,7 @@ import com.kundliflow.app.ui.subject.SubjectRungNavigator
 import com.kundliflow.app.ui.subject.SubjectSheet
 import com.kundliflow.app.ui.theme.KundliColors
 import com.kundliflow.app.ui.theme.KundliFlowTheme
-import com.kundliflow.app.ui.time.TimeScreen
+import com.kundliflow.app.ui.time.DashaSystem
 import com.kundliflow.app.ui.today.TodayDynamicSlot
 import com.kundliflow.app.ui.today.TodayScreen
 import com.kundliflow.app.widget.KundliWidgetUpdater
@@ -130,9 +132,10 @@ private fun KundliFlowRootScreen(
     var activeDestination by remember { mutableStateOf(MainDestination.Today) }
     var showBackToTodayPill by remember { mutableStateOf(false) }
     var pendingChartTopic by remember { mutableStateOf<String?>(null) }
+    var pendingKundliSubSection by remember { mutableStateOf<String?>(null) }
+    var pendingAskPrompt by remember { mutableStateOf<String?>(null) }
     var openJournalComposer by remember { mutableStateOf(false) }
     var openTodayWaveSheet by remember { mutableStateOf(false) }
-    var pendingTimeTab by remember { mutableStateOf<Int?>(null) }
     var pendingJournalTab by remember { mutableStateOf<Int?>(null) }
     var showSearchSheet by remember { mutableStateOf(false) }
     var showTravelCityPicker by remember { mutableStateOf(false) }
@@ -144,7 +147,7 @@ private fun KundliFlowRootScreen(
     var rungStack by remember { mutableStateOf<List<Rung>>(emptyList()) }
     var mathPromptDismissed by remember { mutableStateOf(false) }
 
-    // Predictive Back across all full-screen secondary pages
+    // Predictive Back across secondary pages
     BackHandler(enabled = currentPage != AppPage.Shell) {
         currentPage = AppPage.Shell
     }
@@ -166,7 +169,7 @@ private fun KundliFlowRootScreen(
         }
     }
 
-    // P0: Distress Safety Screen overrides all astrology UI immediately (§7.3)
+    // P0: Distress Safety Screen overrides all astrology UI immediately
     if (state.distressTriggered) {
         DistressGroundingScreen(
             resources = viewModel.safetyResources,
@@ -176,7 +179,10 @@ private fun KundliFlowRootScreen(
     }
 
     if (!state.bootstrapped) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier.fillMaxSize().background(KundliColors.BgInk),
+            contentAlignment = Alignment.Center,
+        ) {
             CircularProgressIndicator(color = KundliColors.Gold)
         }
         return
@@ -206,14 +212,30 @@ private fun KundliFlowRootScreen(
     val todaySky = state.todaySky
     val chartState = state.chartState
     val timeState = state.timeState
+    val isProMode = state.detailLevel == "full"
+    val isMoonOnlyMode = activeProfile?.timeCertainty == "unknown"
+    val activeDasha = timeState?.activeDashas?.get(DashaSystem.VIMSHOTTARI)
+        ?: timeState?.activeDashas?.values?.firstOrNull()
+    val activeDashaSummary = remember(activeDasha) {
+        activeDasha?.let { "${it.mahadashaLord}–${it.antardashaLord} Dasha" }
+    }
 
-    // Check if the latest journal entry was logged during the current local hour
     val latestCheckInMoodThisHour = remember(state.journalEntries) {
         val latest = state.journalEntries.firstOrNull() ?: return@remember null
         val zdt = runCatching { Instant.ofEpochMilli(latest.createdAtMillis).atZone(ZoneId.systemDefault()) }.getOrNull()
         val nowDate = LocalDate.now()
         val nowHour = LocalTime.now().hour
         if (zdt != null && zdt.toLocalDate() == nowDate && zdt.hour == nowHour) latest.mood else null
+    }
+
+    fun jumpToAskTab(contextLabel: String, prefillPrompt: String? = null) {
+        askOriginContext = contextLabel
+        if (!prefillPrompt.isNullOrBlank()) {
+            pendingAskPrompt = prefillPrompt
+        }
+        currentPage = AppPage.Shell
+        activeDestination = MainDestination.AskAi
+        showBackToTodayPill = false
     }
 
     fun triggerShareBlueprint() {
@@ -251,6 +273,11 @@ private fun KundliFlowRootScreen(
                 messages = state.chatMessages,
                 liveStepTicker = state.liveStepTicker,
                 liveTraceSteps = state.liveTraceSteps,
+                chartState = chartState,
+                chartStyle = state.chartStyle,
+                activeDashaLabel = activeDashaSummary,
+                pendingPrompt = pendingAskPrompt,
+                onPendingPromptConsumed = { pendingAskPrompt = null },
                 onSendQuestion = { q, deep -> viewModel.sendAskQuestion(q, deep) },
                 onClearHistory = { viewModel.clearChatHistory() },
                 onTapEvidence = { subj ->
@@ -260,7 +287,8 @@ private fun KundliFlowRootScreen(
                 },
                 onJumpToTiming = {
                     currentPage = AppPage.Shell
-                    activeDestination = MainDestination.Time
+                    pendingKundliSubSection = "timeline"
+                    activeDestination = MainDestination.Kundli
                 },
                 onOpenReflect = {
                     currentPage = AppPage.Shell
@@ -275,10 +303,7 @@ private fun KundliFlowRootScreen(
         AppPage.StrengthsAndYogas -> if (chartState != null) {
             StrengthsAndYogasPage(
                 chart = chartState,
-                onAskAboutStrengths = {
-                    askOriginContext = "Strengths & Yogas"
-                    currentPage = AppPage.AskCopilot
-                },
+                onAskAboutStrengths = { jumpToAskTab("Strengths & Yogas", "Explain the strongest planets and active yogas in my chart.") },
                 onBack = { currentPage = AppPage.Shell },
             )
         } else {
@@ -301,7 +326,7 @@ private fun KundliFlowRootScreen(
             DiscoveryMapPage(
                 orderedNodes = state.orderedDiscoveryNodes,
                 litNodeIds = state.litNodeIds,
-                isMoonOnlyMode = activeProfile?.timeCertainty == "unknown",
+                isMoonOnlyMode = isMoonOnlyMode,
                 onSelectNode = { node -> activeStoryNode = node },
                 onBack = { currentPage = AppPage.Shell },
             )
@@ -313,8 +338,7 @@ private fun KundliFlowRootScreen(
                 lookupDashaForYear = { yr -> viewModel.lookupDashaForYear(yr) },
                 onAddMilestone = { title, date, cat -> viewModel.addMilestone(title, date, cat) },
                 onExplainYearWithAi = { yr ->
-                    askOriginContext = "Time-Machine · Year $yr"
-                    currentPage = AppPage.AskCopilot
+                    jumpToAskTab("Time-Machine · $yr", "What active Dasha and transit themes shaped the year $yr in my chart?")
                 },
                 onBack = { currentPage = AppPage.Shell },
             )
@@ -380,22 +404,31 @@ private fun KundliFlowRootScreen(
 
         AppPage.Shell -> {
             val activeOrbitItem = state.savedProfiles.firstOrNull { it.id == activeProfile?.id }
-            val liveSkySubtitle = remember(todaySky) {
+            val ascTag = remember(chartState, isMoonOnlyMode) {
+                when {
+                    isMoonOnlyMode -> "Moon Chart"
+                    chartState != null -> "${chartState.ascendantSign} ↑"
+                    else -> ""
+                }
+            }
+            val liveSkySubtitle = remember(todaySky, activeDashaSummary) {
                 if (todaySky == null) null
                 else buildString {
                     append("${todaySky.currentHora.ruler.displayName} Hora")
-                    val chapter = todaySky.currentChapterSubtitle
+                    val chapter = activeDashaSummary ?: todaySky.currentChapterSubtitle
                     if (!chapter.isNullOrBlank()) {
                         append(" · ")
                         append(chapter)
                     }
                 }
             }
+
             KundliFlowShell(
                 windowSizeClass = windowSizeClass,
                 activeProfileName = activeProfile?.name ?: "Chart",
                 activeProfileSubtitle = activeOrbitItem?.subtitle ?: "",
                 activeProfileId = activeProfile?.id ?: "",
+                activeAscendantTag = ascTag,
                 savedProfiles = state.savedProfiles,
                 detailLevel = state.detailLevel,
                 chartStyle = state.chartStyle.name,
@@ -410,8 +443,8 @@ private fun KundliFlowRootScreen(
                 showBackToTodayPill = showBackToTodayPill,
                 staleStatusLine = state.staleStatusLine,
                 onRefreshStale = { viewModel.refreshTodaySky() },
-                onSelectDestination = {
-                    activeDestination = it
+                onSelectDestination = { dest ->
+                    activeDestination = dest
                     showBackToTodayPill = false
                 },
                 onBackToToday = {
@@ -422,11 +455,7 @@ private fun KundliFlowRootScreen(
                 onAddProfile = { showManualAddOnboarding = true },
                 onChangeDetailLevel = { viewModel.setDetailLevel(it) },
                 onChangeChartStyle = { styleName ->
-                    val parsed = if (styleName.equals("SOUTH", ignoreCase = true)) {
-                        com.kundliflow.app.ui.chart.ChartStyle.SOUTH
-                    } else {
-                        com.kundliflow.app.ui.chart.ChartStyle.NORTH
-                    }
+                    val parsed = if (styleName.equals("SOUTH", ignoreCase = true)) ChartStyle.SOUTH else ChartStyle.NORTH
                     viewModel.setChartStyle(parsed)
                 },
                 onOpenTodayWave = {
@@ -443,10 +472,7 @@ private fun KundliFlowRootScreen(
                 onShareBlueprint = { triggerShareBlueprint() },
                 onOpenSupport = { viewModel.openSupportHelplines() },
                 onOpenSearch = { showSearchSheet = true },
-                onOpenAsk = {
-                    askOriginContext = "Viewing ${activeDestination.label}"
-                    currentPage = AppPage.AskCopilot
-                },
+                onOpenAsk = { jumpToAskTab("Viewing ${activeDestination.label}") },
             ) {
                 when (activeDestination) {
                     MainDestination.Today -> if (todaySky != null) {
@@ -479,7 +505,7 @@ private fun KundliFlowRootScreen(
                                 when (slot) {
                                     is TodayDynamicSlot.FirstWeekNudge -> when (slot.targetTab) {
                                         "chart" -> {
-                                            activeDestination = MainDestination.Chart
+                                            activeDestination = MainDestination.Kundli
                                             showBackToTodayPill = true
                                         }
                                         "journal" -> {
@@ -498,7 +524,8 @@ private fun KundliFlowRootScreen(
                                         showBackToTodayPill = true
                                     }
                                     is TodayDynamicSlot.LiveSkyEvent -> {
-                                        activeDestination = MainDestination.Time
+                                        pendingKundliSubSection = "transits"
+                                        activeDestination = MainDestination.Kundli
                                         showBackToTodayPill = true
                                     }
                                     is TodayDynamicSlot.CuriosityNode -> {
@@ -522,15 +549,18 @@ private fun KundliFlowRootScreen(
                             onTapExploreTopic = { topic ->
                                 when {
                                     topic.equals("Year", ignoreCase = true) -> {
-                                        activeDestination = MainDestination.Time
+                                        pendingKundliSubSection = "timeline"
+                                        activeDestination = MainDestination.Kundli
                                         showBackToTodayPill = true
                                     }
                                     topic.equals("Strengths", ignoreCase = true) -> {
-                                        currentPage = AppPage.StrengthsAndYogas
+                                        pendingKundliSubSection = "yogas"
+                                        activeDestination = MainDestination.Kundli
+                                        showBackToTodayPill = true
                                     }
                                     else -> {
                                         pendingChartTopic = topic
-                                        activeDestination = MainDestination.Chart
+                                        activeDestination = MainDestination.Kundli
                                         showBackToTodayPill = true
                                     }
                                 }
@@ -538,12 +568,97 @@ private fun KundliFlowRootScreen(
                             onTapCitySwitcher = { showTravelCityPicker = true },
                             skyMovers = timeState?.skyMovers.orEmpty(),
                             onJumpToTransits = {
-                                pendingTimeTab = 1
-                                activeDestination = MainDestination.Time
+                                pendingKundliSubSection = "transits"
+                                activeDestination = MainDestination.Kundli
                                 showBackToTodayPill = true
                             },
                             externalOpenWave = openTodayWaveSheet,
                             onExternalWaveHandled = { openTodayWaveSheet = false },
+                            totalJournalEntries = state.journalEntries.size,
+                            daysLoggedThisWeek = state.daysLoggedThisWeek,
+                            activeDashaSummary = activeDashaSummary,
+                            activeDashaProgress = activeDasha?.mahadashaProgress ?: 0.5f,
+                            onOpenTimeline = {
+                                pendingKundliSubSection = "timeline"
+                                activeDestination = MainDestination.Kundli
+                                showBackToTodayPill = true
+                            },
+                            onAskToday = { prompt -> jumpToAskTab("Today Sky", prompt) },
+                        )
+                    }
+
+                    MainDestination.AskAi -> {
+                        AskCopilotPage(
+                            profileName = activeProfile?.name ?: "Chart",
+                            originContextLabel = askOriginContext,
+                            messages = state.chatMessages,
+                            liveStepTicker = state.liveStepTicker,
+                            liveTraceSteps = state.liveTraceSteps,
+                            embeddedInTab = true,
+                            chartState = chartState,
+                            chartStyle = state.chartStyle,
+                            activeDashaLabel = activeDashaSummary,
+                            pendingPrompt = pendingAskPrompt,
+                            onPendingPromptConsumed = { pendingAskPrompt = null },
+                            onSendQuestion = { q, deep -> viewModel.sendAskQuestion(q, deep) },
+                            onClearHistory = { viewModel.clearChatHistory() },
+                            onTapEvidence = { subj ->
+                                activeSubjectReadingOverride = null
+                                activeSubject = subj
+                                rungStack = listOf(Rung.Explain)
+                            },
+                            onJumpToTiming = {
+                                pendingKundliSubSection = "timeline"
+                                activeDestination = MainDestination.Kundli
+                            },
+                            onOpenReflect = {
+                                activeDestination = MainDestination.Journal
+                                openJournalComposer = true
+                            },
+                            onExportDossier = { triggerExportDossier() },
+                            onBack = { activeDestination = MainDestination.Today },
+                        )
+                    }
+
+                    MainDestination.Kundli -> if (chartState != null) {
+                        ChartScreen(
+                            chart = chartState,
+                            initialStyle = state.chartStyle,
+                            initialTopic = pendingChartTopic,
+                            onInitialTopicConsumed = { pendingChartTopic = null },
+                            resolveChartVariant = { varga, ref -> viewModel.resolveChartVariant(varga, ref) },
+                            onOpenSubject = { subj, rung ->
+                                activeSubjectReadingOverride = null
+                                activeSubject = subj
+                                rungStack = listOf(rung)
+                            },
+                            onOpenStrengthsPage = { currentPage = AppPage.StrengthsAndYogas },
+                            onOpenToolsPage = { currentPage = AppPage.ToolsStudio },
+                            onAskAboutHouse = { houseNum ->
+                                jumpToAskTab("Kundli · House $houseNum", "Explain House $houseNum in my birth chart and how it behaves right now.")
+                            },
+                            onReflectInJournal = {
+                                activeDestination = MainDestination.Journal
+                                openJournalComposer = true
+                            },
+                            onJumpToTimeTab = { pendingKundliSubSection = "timeline" },
+                            isProMode = isProMode,
+                            onToggleProMode = { enable -> viewModel.setDetailLevel(if (enable) "full" else "balanced") },
+                            onChangeChartStyle = { viewModel.setChartStyle(it) },
+                            isMoonOnlyMode = isMoonOnlyMode,
+                            activeGoals = state.activeGoals,
+                            timeState = timeState,
+                            todaySky = todaySky,
+                            milestones = state.milestones,
+                            toolsData = remember(activeProfile?.id) { viewModel.getToolsStudioData() },
+                            isCalendarLoading = state.isCalendarLoading,
+                            onChangeCalendarMonth = { y, m -> viewModel.loadCalendarMonth(y, m) },
+                            onFetchVarshaphalYear = { yr -> viewModel.fetchVarshaphalForYear(yr) },
+                            onOpenTimeMachine = { currentPage = AppPage.TimeMachine },
+                            onExportDossier = { triggerExportDossier() },
+                            onAskPrompt = { prompt -> jumpToAskTab("Kundli Studio", prompt) },
+                            initialSubSection = pendingKundliSubSection,
+                            onInitialSubSectionConsumed = { pendingKundliSubSection = null },
                         )
                     }
 
@@ -568,51 +683,15 @@ private fun KundliFlowRootScreen(
                         onInitialTabConsumed = { pendingJournalTab = null },
                         externalOpenComposer = openJournalComposer,
                         onExternalComposerHandled = { openJournalComposer = false },
+                        todaySky = todaySky,
+                        onOpenTimeMachine = { currentPage = AppPage.TimeMachine },
+                        onAskMilestone = { ms ->
+                            jumpToAskTab(
+                                "Milestone · ${ms.eventDate}",
+                                "Analyze my milestone '${ms.title}' on ${ms.eventDate}: which Dasha and transits aligned with it?",
+                            )
+                        },
                     )
-
-                    MainDestination.Chart -> if (chartState != null) {
-                        ChartScreen(
-                            chart = chartState,
-                            initialStyle = state.chartStyle,
-                            initialTopic = pendingChartTopic,
-                            onInitialTopicConsumed = { pendingChartTopic = null },
-                            resolveChartVariant = { varga, ref -> viewModel.resolveChartVariant(varga, ref) },
-                            onOpenSubject = { subj, rung ->
-                                activeSubjectReadingOverride = null
-                                activeSubject = subj
-                                rungStack = listOf(rung)
-                            },
-                            onOpenStrengthsPage = { currentPage = AppPage.StrengthsAndYogas },
-                            onOpenToolsPage = { currentPage = AppPage.ToolsStudio },
-                            onAskAboutHouse = { houseNum ->
-                                askOriginContext = "Chart · House $houseNum"
-                                currentPage = AppPage.AskCopilot
-                            },
-                            onReflectInJournal = {
-                                activeDestination = MainDestination.Journal
-                                openJournalComposer = true
-                            },
-                            onJumpToTimeTab = {
-                                activeDestination = MainDestination.Time
-                                showBackToTodayPill = false
-                            },
-                        )
-                    }
-
-                    MainDestination.Time -> if (timeState != null) {
-                        TimeScreen(
-                            state = timeState,
-                            milestones = state.milestones,
-                            onOpenPeriodSubject = { subj, rung ->
-                                activeSubjectReadingOverride = null
-                                activeSubject = subj
-                                rungStack = listOf(rung)
-                            },
-                            onOpenTimeMachinePage = { currentPage = AppPage.TimeMachine },
-                            initialTabIndex = pendingTimeTab,
-                            onInitialTabConsumed = { pendingTimeTab = null },
-                        )
-                    }
                 }
             }
         }
@@ -653,8 +732,7 @@ private fun KundliFlowRootScreen(
                 activeSubject = null
                 activeSubjectReadingOverride = null
                 rungStack = emptyList()
-                askOriginContext = "Inspecting $subj"
-                currentPage = AppPage.AskCopilot
+                jumpToAskTab("Inspecting $subj", "Explain $subj in my chart and how it influences my current phase.")
             },
             onReflectSubject = {
                 activeSubject = null

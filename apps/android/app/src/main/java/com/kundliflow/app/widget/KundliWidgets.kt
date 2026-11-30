@@ -24,9 +24,9 @@ object KundliWidgetUpdater {
     const val ACTION_OPEN_CHECKIN = "checkin"
 
     fun bandColorInt(band: SkyBand): Int = when (band) {
-        SkyBand.Flowing -> Color.parseColor("#5FC2B3")
-        SkyBand.Steady -> Color.parseColor("#E3AD46")
-        SkyBand.GoGently -> Color.parseColor("#D97736") // Never red for astrological states
+        SkyBand.Flowing -> Color.parseColor("#4FBF9F")
+        SkyBand.Steady -> Color.parseColor("#DAAF62")
+        SkyBand.GoGently -> Color.parseColor("#E08A4F") // Terracotta — never red for astrological states
     }
 
     suspend fun loadLatestSnapshot(context: Context): GlanceWidgetSnapshot {

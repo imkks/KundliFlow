@@ -249,7 +249,7 @@ fun StrengthsAndYogasPage(
 }
 
 @Composable
-private fun YogasAndAuditsTab(chart: ChartUiState) {
+fun YogasAndAuditsTab(chart: ChartUiState) {
     val categories = remember(chart.activeYogas) {
         listOf("All") + chart.activeYogas.map { it.category }.filter { it.isNotBlank() }.distinct() + listOf("Dosha Audit")
     }
@@ -498,7 +498,7 @@ private fun YogasAndAuditsTab(chart: ChartUiState) {
 }
 
 @Composable
-private fun PlanetaryPowerTab(chart: ChartUiState) {
+fun PlanetaryPowerTab(chart: ChartUiState) {
     val sortedBars = remember(chart.shadbalaBars) { chart.shadbalaBars.sortedByDescending { it.ratio } }
     val avgRatio = remember(sortedBars) {
         if (sortedBars.isEmpty()) 0f else sortedBars.map { it.ratio }.average().toFloat()
@@ -694,7 +694,7 @@ private fun PlanetaryPowerTab(chart: ChartUiState) {
 }
 
 @Composable
-private fun SoulAndMaitriTab(chart: ChartUiState) {
+fun SoulAndMaitriTab(chart: ChartUiState) {
     val allPlanets = remember(chart) { chart.allPlanets() }
     val vargottamaPlanets = remember(allPlanets) { allPlanets.filter { it.vargottama } }
     val sevenPlanets = listOf(PlanetId.SUN, PlanetId.MOON, PlanetId.MARS, PlanetId.MERCURY, PlanetId.JUPITER, PlanetId.VENUS, PlanetId.SATURN)
