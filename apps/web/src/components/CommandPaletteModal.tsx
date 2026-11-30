@@ -42,6 +42,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   const [query, setQuery] = useState('');
   const {
     setActiveTab,
+    openKundliModule,
     setSelectedHouse,
     setSelectedPlanet,
     focusLifeTopic,
@@ -64,12 +65,12 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     };
     const goHouse = (h: number) => () => {
       setSelectedHouse(h);
-      setActiveTab('kundli');
+      openKundliModule('charts');
       onClose();
     };
     const goPlanet = (p: string) => () => {
       setSelectedPlanet(p);
-      setActiveTab('kundli');
+      openKundliModule('charts');
       onClose();
     };
 
@@ -78,19 +79,20 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       { id: 'topic-love', label: 'Love & Marriage', sublabel: 'Jump to House 7 • Marriage & Relationships', group: 'Life Topics', keywords: 'marriage love partner spouse 7th d9', action: () => { focusLifeTopic('love'); onClose(); } },
       { id: 'topic-wealth', label: 'Wealth & Assets', sublabel: 'Jump to House 2 • Money, Income & Savings', group: 'Life Topics', keywords: 'money wealth finance income 2nd 11th d2', action: () => { focusLifeTopic('wealth'); onClose(); } },
       { id: 'topic-peace', label: 'Home & Inner Peace', sublabel: 'Jump to House 4 • Home, Peace & Roots', group: 'Life Topics', keywords: 'home peace mother property health 4th', action: () => { focusLifeTopic('health'); onClose(); } },
-      { id: 'topic-year', label: 'Year Ahead Cycle', sublabel: 'Varshaphal Muntha & Annual Cycle', group: 'Life Topics', keywords: 'year ahead varshaphal muntha annual', action: () => { focusLifeTopic('year'); onClose(); } },
-      { id: 'tool-life-event', label: 'Decode a Life Event with AI', sublabel: 'Test past or future milestone dates against Dashas', group: 'Modals & Tools', keywords: 'life event milestone past future ai why happened', action: () => { onClose(); openLifeEventModal(); } },
+      { id: 'topic-year', label: 'Vitality & Year Ahead', sublabel: 'Lagna, Varshaphal Muntha & Annual Cycle', group: 'Life Topics', keywords: 'year ahead varshaphal muntha annual vitality', action: () => { focusLifeTopic('year'); onClose(); } },
+      { id: 'nav-today', label: 'Today — Daily Cosmic Briefing', sublabel: 'Time quality curve, Golden/Caution windows & daily check-in', group: 'Navigation', keywords: 'today hora rahu kalam panchang tarabala', action: goTab('today') },
+      { id: 'nav-ask', label: 'Ask AI — Jyotish Copilot Studio', sublabel: 'Split-pane grounded AI chat with synchronized chart evidence', group: 'Navigation', keywords: 'ai ask chat copilot question llm', action: goTab('ask') },
+      { id: 'nav-kundli', label: 'Kundli Studio — Charts & Calculations', sublabel: 'Essentials chart explorer & 6-module Jyotish Pro workbench', group: 'Navigation', keywords: 'chart kundli lagna varga d1 d9 d10', action: () => { openKundliModule('charts'); onClose(); } },
+      { id: 'nav-journal', label: 'Journal — Almanac & Empirical Patterns', sublabel: 'Daily reflections, life milestones & calibration stats', group: 'Navigation', keywords: 'journal timeline notes mood log calibration', action: goTab('journal') },
+      { id: 'pro-dashas', label: 'Dashas (Vimshottari · Yogini · Chara)', sublabel: 'Open Kundli Pro → Dashas & life chapter timeline', group: 'Modals & Tools', keywords: 'dasha vimshottari yogini chara mahadasha antardasha timing', action: () => { openKundliModule('dashas', true); onClose(); } },
+      { id: 'pro-strengths', label: 'Planetary Strengths (Shadbala & Ashtakvarga)', sublabel: 'Open Kundli Pro → Shadbala, Bhavabala, SAV/BAV & Maitri', group: 'Modals & Tools', keywords: 'shadbala bhavabala ashtakvarga sav bav prastara maitri strength', action: () => { openKundliModule('strengths', true); onClose(); } },
+      { id: 'pro-yogas', label: 'Yogas, Doshas & Bhanga Audit', sublabel: 'Open Kundli Pro → Active Yogas, Dosha cancellations & Pattern Decoder', group: 'Modals & Tools', keywords: 'yoga dosha bhanga rajayoga gajakesari pattern', action: () => { openKundliModule('yogas', true); onClose(); } },
+      { id: 'pro-transits', label: 'Transits, Calendar & Panchang', sublabel: 'Open Kundli Pro → Live Gochar, Double Transit, Kakshya, Heatmap & 24 Horas', group: 'Modals & Tools', keywords: 'gochar transit sade sati calendar heatmap kakshya vedha horas', action: () => { openKundliModule('transits', true); onClose(); } },
+      { id: 'pro-systems', label: 'KP · Jaimini · Tajika Varshaphal', sublabel: 'Open Kundli Pro → KP Sub-Lords, Karakas, Arudhas, Sahams & Avakahada', group: 'Modals & Tools', keywords: 'kp sublord jaimini karaka arudha varshaphal saham avakahada chalit', action: () => { openKundliModule('systems', true); onClose(); } },
+      { id: 'tool-life-event', label: 'Validate a Life Event Date', sublabel: 'Test past or future milestone dates against Dashas & AI', group: 'Modals & Tools', keywords: 'life event milestone past future ai why happened', action: () => { onClose(); openLifeEventModal(); } },
       { id: 'tool-pattern', label: 'Trace Current House Pattern', sublabel: 'Open causal Pattern Decoder modal', group: 'Modals & Tools', keywords: 'pattern decode trace lordship aspect', action: () => { onClose(); openPatternDecoder({ kind: 'house', house: 1 }); } },
-      { id: 'tool-quant', label: 'Quant Calculation Workbench', sublabel: 'Degrees, Shadbala, Ashtakvarga, Kakshya, 24 Horas', group: 'Modals & Tools', keywords: 'degrees shadbala ashtakvarga prastara kakshya vedha horas', action: () => { onClose(); openQuantMatrix('degrees'); } },
-      { id: 'tool-systems', label: 'Chart Systems (Dual, Chalit, KP, Varshaphal)', sublabel: 'Inspect secondary Jyotish systems', group: 'Modals & Tools', keywords: 'dual transit chalit kp sublord varshaphal arudha', action: () => { onClose(); openChartSystems('dual'); } },
       { id: 'tool-glossary', label: 'Plain English Astrology Glossary', sublabel: 'Demystify every Vedic term', group: 'Modals & Tools', keywords: 'glossary meaning learn terms', action: () => { onClose(); openGlossaryModal({ category: 'kundli' }); } },
-      { id: 'nav-today', label: 'Today Briefing & Windows', sublabel: 'Time quality score, best hours & daily check-in', group: 'Navigation', keywords: 'today hora rahu kalam panchang tarabala', action: goTab('today') },
-      { id: 'nav-kundli', label: 'Kundli & Life Topics', sublabel: 'Interactive D1/D9 Kundli, Life Focuses & Inspector', group: 'Navigation', keywords: 'chart kundli lagna varga', action: goTab('kundli') },
-      { id: 'nav-timing', label: 'Timing, Dashas & Muhurta', sublabel: 'Vimshottari, Yogini, Chara, Gochar & Calendar', group: 'Navigation', keywords: 'dasha timing gochar transit sade sati calendar muhurta', action: goTab('timing') },
-      { id: 'nav-strengths', label: 'Yogas & Power', sublabel: 'Yogas, Doshas, Shadbala, Ashtakvarga & Karakas', group: 'Navigation', keywords: 'yoga dosha shadbala ashtakvarga sav karaka', action: goTab('strengths') },
-      { id: 'nav-journal', label: 'Timeline & Personal Patterns', sublabel: 'Life milestones, check-ins & calibration', group: 'Navigation', keywords: 'journal timeline notes mood log calibration', action: goTab('journal') },
-      { id: 'nav-ask', label: 'Ask AI Jyotish Copilot', sublabel: 'Chat with your chart using verified tool calls', group: 'Navigation', keywords: 'ai ask chat copilot question llm', action: () => { onClose(); openAskDrawer(); } },
-      { id: 'nav-share', label: 'Share Cosmic Blueprint Card', sublabel: 'Generate a shareable summary of your chart', group: 'Navigation', keywords: 'share blueprint card export', action: () => { onClose(); onOpenShare(); } },
+      { id: 'nav-share', label: 'Share Cosmic Blueprint Card', sublabel: 'Generate a shareable summary of your chart', group: 'Modals & Tools', keywords: 'share blueprint card export', action: () => { onClose(); onOpenShare(); } },
     ];
 
     for (let h = 1; h <= 12; h++) {
@@ -116,7 +118,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     }
 
     return list;
-  }, [setActiveTab, setSelectedHouse, setSelectedPlanet, focusLifeTopic, openAskDrawer, openLifeEventModal, openQuantMatrix, openChartSystems, openGlossaryModal, openPatternDecoder, onClose, onOpenShare]);
+  }, [setActiveTab, openKundliModule, setSelectedHouse, setSelectedPlanet, focusLifeTopic, openLifeEventModal, openGlossaryModal, openPatternDecoder, onClose, onOpenShare]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

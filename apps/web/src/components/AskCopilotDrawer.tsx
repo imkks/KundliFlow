@@ -22,17 +22,13 @@ const CONTEXT_SUGGESTIONS: Record<MainTab, string[]> = {
     'How should I plan my day given today’s Moon, Hora, and transits?',
     'Is today supportive for important decisions or financial commitments?',
   ],
+  ask: [
+    'What are the strongest themes in my career, timing, and active Dasha right now?',
+    'Which planetary shifts over the next 12 months matter most for me?',
+  ],
   kundli: [
     'What are the strongest themes in my Lagna and 10th house?',
     'How do my D1 Rashi and D9 Navamsha placements work together?',
-  ],
-  timing: [
-    'What is my current Vimshottari Mahadasha and Antardasha activating?',
-    'How do my current Saturn and Jupiter transits affect my chart?',
-  ],
-  strengths: [
-    'Which planets are strongest in Shadbala and how do my Yogas help?',
-    'What does my Atmakaraka reveal about my core life direction?',
   ],
   journal: [
     'How do my recent journal reflections line up with my active Dasha?',
