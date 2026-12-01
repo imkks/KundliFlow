@@ -110,30 +110,22 @@ export const AuthOnboardingGate: React.FC<AuthOnboardingGateProps> = ({ onSucces
       >
         {/* Brand Header */}
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 10 }}>
-          <div
-            style={{
-              width: 52,
-              height: 52,
-              borderRadius: 14,
-              background: 'rgba(212, 175, 55, 0.14)',
-              border: '1px solid rgba(212, 175, 55, 0.4)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: 'var(--gold)',
-            }}
-          >
-            <Sparkles size={26} />
-          </div>
+          <img
+            src="/astoraya-icon.svg"
+            alt="Astoraya"
+            width={60}
+            height={60}
+            style={{ borderRadius: 16, boxShadow: '0 8px 28px rgba(218, 175, 98, 0.18)' }}
+          />
           <div>
-            <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--teal)', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-              Step 1 of 2 • Account Sign-In
+            <div style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--teal)', letterSpacing: '0.1em', textTransform: 'uppercase' }}>
+              Vedic Observatory
             </div>
-            <h1 className="serif-title" style={{ margin: '4px 0 6px', fontSize: 24, color: 'var(--gold)' }}>
-              Welcome to KundliFlow
+            <h1 className="serif-title" style={{ margin: '4px 0 6px', fontSize: 26, color: 'var(--text-main)' }}>
+              Astoraya
             </h1>
             <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.5 }}>
-              Sign in or create your free account to access your Vedic charts, daily Panchang, Dashas, and personal AI Copilot.
+              Sign in with Google to sync your birth charts, daily sky, and AI Copilot across Web &amp; Android.
             </p>
           </div>
         </div>
@@ -263,6 +255,13 @@ export const AuthOnboardingGate: React.FC<AuthOnboardingGateProps> = ({ onSucces
             </div>
           </form>
         )}
+        {/* Minimalist single-line privacy footer */}
+        <div style={{ textAlign: 'center', fontSize: 11, color: 'var(--text-muted)', opacity: 0.78, marginTop: 2 }}>
+          Private &amp; encrypted ·{' '}
+          <a href="/privacy.html" target="_blank" rel="noreferrer" style={{ color: 'var(--teal)', textDecoration: 'none' }}>Privacy</a>
+          {' · '}
+          <a href="/terms.html" target="_blank" rel="noreferrer" style={{ color: 'var(--teal)', textDecoration: 'none' }}>Terms</a>
+        </div>
       </div>
     </div>
   );

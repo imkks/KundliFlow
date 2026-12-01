@@ -54,7 +54,7 @@ export const DataSovereigntyModal: React.FC<DataSovereigntyModalProps> = ({
       }
 
       const backupData = {
-        app: 'MyAstro',
+        app: 'Astoraya',
         version: 1,
         exportedAt: new Date().toISOString(),
         currentProfile,
@@ -72,7 +72,7 @@ export const DataSovereigntyModal: React.FC<DataSovereigntyModalProps> = ({
       const link = document.createElement('a');
       const dateTag = new Date().toISOString().slice(0, 10);
       link.href = url;
-      link.download = `myastro_backup_${dateTag}.json`;
+      link.download = `astoraya_backup_${dateTag}.json`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -93,8 +93,8 @@ export const DataSovereigntyModal: React.FC<DataSovereigntyModalProps> = ({
         const content = event.target?.result as string;
         const parsed = JSON.parse(content);
 
-        if (!parsed || parsed.app !== 'MyAstro') {
-          setImportStatus('Invalid backup file: missing MyAstro signature.');
+        if (!parsed || (parsed.app !== 'Astoraya' && parsed.app !== 'MyAstro')) {
+          setImportStatus('Invalid backup file: missing Astoraya signature.');
           return;
         }
 

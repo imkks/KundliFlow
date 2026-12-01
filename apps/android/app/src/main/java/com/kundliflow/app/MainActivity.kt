@@ -252,7 +252,7 @@ private fun KundliFlowRootScreen(
                 natal.moonNakshatra,
                 activeProfile?.timeCertainty ?: "exact",
             ),
-            chapterLine = todaySky?.currentChapterSubtitle ?: "KundliFlow Almanac",
+            chapterLine = todaySky?.currentChapterSubtitle ?: "Astoraya Almanac",
         )
     }
 

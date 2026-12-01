@@ -100,7 +100,7 @@ export async function loginWithGoogleIdToken(idToken: string): Promise<{
     data = await res.json();
   } catch {
     throw new Error(
-      `Backend returned HTTP ${res.status}. If using Cloudflare tunnel, verify the KundliFlow API is running on the target port (e.g. 8787).`,
+      `Backend returned HTTP ${res.status}. If using Cloudflare tunnel, verify the Astoraya API is running on the target port (e.g. 8787).`,
     );
   }
 

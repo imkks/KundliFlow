@@ -617,8 +617,8 @@ class KundliViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
-                    liveStepTicker = "Connecting to KundliFlow engine…",
-                    liveTraceSteps = listOf("Connecting to KundliFlow engine…"),
+                    liveStepTicker = "Connecting to Astoraya engine…",
+                    liveTraceSteps = listOf("Connecting to Astoraya engine…"),
                 )
             }
             val result = repo.streamAskCopilot(meta.id, question, deep) { ev ->

@@ -6,12 +6,22 @@ interface IconProps {
   style?: React.CSSProperties;
 }
 
-export const BrandDiamondEmblem: React.FC<IconProps> = ({ size = 20, style }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="#DAAF62" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={style} aria-hidden="true">
-    <polygon points="12 2 22 12 12 22 2 12 12 2" />
-    <polygon points="12 7 17 12 12 17 7 12 12 7" opacity="0.65" />
-    <circle cx="12" cy="12" r="1.4" fill="#DAAF62" stroke="none" />
-  </svg>
+export const BrandDiamondEmblem: React.FC<IconProps> = ({ size = 28, style, className }) => (
+  <img
+    src="/astoraya-icon.svg"
+    alt="Astoraya"
+    width={size}
+    height={size}
+    className={className}
+    style={{
+      width: size,
+      height: size,
+      borderRadius: Math.round(size * 0.24),
+      display: 'block',
+      flexShrink: 0,
+      ...style,
+    }}
+  />
 );
 
 export const TodayHorizonIcon: React.FC<IconProps> = ({ size = 20, style }) => (

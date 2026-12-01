@@ -150,7 +150,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
               {mode === 'add' ? 'Add New Birth Chart' : `Edit Birth Chart · ${currentProfile.name}`}
             </h2>
             <p style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 3 }}>
-              Computed with Swiss Ephemeris precision on the MyAstro engine.
+              Computed with Swiss Ephemeris precision on the Astoraya engine.
             </p>
           </div>
           <button

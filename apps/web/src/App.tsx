@@ -240,10 +240,10 @@ const AppShell: React.FC<AppShellProps> = (props) => {
           type="button"
           className="studio-rail-brand"
           onClick={() => setActiveTab('today')}
-          title="KundliFlow Observatory"
-          aria-label="KundliFlow Home"
+          title="Astoraya Observatory"
+          aria-label="Astoraya Home"
         >
-          <BrandDiamondEmblem size={20} />
+          <BrandDiamondEmblem size={32} />
         </button>
 
         <nav className="studio-rail-nav" role="tablist" aria-label="Primary navigation">
@@ -1236,7 +1236,7 @@ export default function App() {
         }
       } catch (err: any) {
         if (!cancelled) {
-          setServerError(err?.message ?? 'Could not connect to MyAstro API server.');
+          setServerError(err?.message ?? 'Could not connect to Astoraya API server.');
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -1404,9 +1404,9 @@ export default function App() {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100vh', gap: 14, padding: 24, textAlign: 'center' }}>
         <WifiOff size={36} style={{ color: 'var(--amber)' }} />
-        <h2 className="serif-title" style={{ color: 'var(--gold)', margin: 0 }}>MyAstro Server Unreachable</h2>
+        <h2 className="serif-title" style={{ color: 'var(--gold)', margin: 0 }}>Astoraya Server Unreachable</h2>
         <p style={{ color: 'var(--text-muted)', fontSize: 13, maxWidth: 440, margin: 0 }}>
-          {serverError} Make sure the MyAstro API server is running at <code>{API_BASE_URL}</code>.
+          {serverError} Make sure the Astoraya API server is running at <code>{API_BASE_URL}</code>.
         </p>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
           <button onClick={() => setRetryTick((t) => t + 1)} className="btn btn-primary">

@@ -108,10 +108,10 @@ export const FirstVisitOnboarding: React.FC<FirstVisitOnboardingProps> = ({
         {/* Left Column: Value Proposition + Experience Lens Picker */}
         <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 18 }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-              <Sparkles size={20} style={{ color: 'var(--gold)' }} />
-              <span className="serif-title" style={{ fontSize: 20, color: 'var(--gold)', fontWeight: 700 }}>
-                MyAstro Almanac
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+              <img src="/astoraya-icon.svg" alt="Astoraya" width={34} height={34} style={{ borderRadius: 9 }} />
+              <span className="serif-title" style={{ fontSize: 21, color: 'var(--text-main)', fontWeight: 600 }}>
+                Astoraya
               </span>
             </div>
             <h1 className="serif-title" style={{ fontSize: 26, lineHeight: 1.25, color: 'var(--text-main)', margin: 0 }}>

@@ -124,24 +124,10 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({ open, onClose,
         </button>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <div
-            style={{
-              width: 38,
-              height: 38,
-              borderRadius: 10,
-              background: 'rgba(212, 175, 55, 0.14)',
-              border: '1px solid rgba(212, 175, 55, 0.35)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: 'var(--gold)',
-            }}
-          >
-            <Sparkles size={20} />
-          </div>
+          <img src="/astoraya-icon.svg" alt="Astoraya" width={38} height={38} style={{ borderRadius: 10 }} />
           <div>
-            <h2 className="serif-title" style={{ margin: 0, fontSize: 18, color: 'var(--gold)' }}>
-              Sign in to KundliFlow
+            <h2 className="serif-title" style={{ margin: 0, fontSize: 18, color: 'var(--text-main)' }}>
+              Sign in to Astoraya
             </h2>
             <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
               Sync your saved charts, profile history &amp; AI chats

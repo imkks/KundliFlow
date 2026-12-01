@@ -88,6 +88,7 @@ object DrishtiCalculator {
      * All planets aspect 7th; Mars +4/8; Jupiter +5/9; Saturn +3/10.
      */
     fun aspectHouses(fromHouse: Int, planetsInHouse: List<PlanetId>): List<Int> {
+        if (planetsInHouse.isEmpty()) return emptyList()
         val offsets = mutableSetOf(7)
         planetsInHouse.forEach { planet ->
             when (planet) {

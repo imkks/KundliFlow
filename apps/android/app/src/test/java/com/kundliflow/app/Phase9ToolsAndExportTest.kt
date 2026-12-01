@@ -49,7 +49,7 @@ class Phase9ToolsAndExportTest {
         assertTrue(data.quantPlanetRows.first().third.contains("Vargottama"))
 
         val md = ShareAndExportHelper.buildLlmDossierMarkdown("Priya", "Taurus", "Pisces", "Revati", "Venus–Saturn", data)
-        assertTrue(md.contains("# KundliFlow Jyotish Dossier — Priya"))
+        assertTrue(md.contains("# Astoraya Jyotish Dossier — Priya"))
         assertTrue(md.contains("KP Cusps"))
     }
 

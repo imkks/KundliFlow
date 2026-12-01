@@ -16,6 +16,7 @@ class Phase3ChartTest {
         assertEquals(listOf(2, 4, 6), DrishtiCalculator.aspectHouses(10, listOf(PlanetId.JUPITER)))
         assertEquals(listOf(1, 5, 8), DrishtiCalculator.aspectHouses(11, listOf(PlanetId.SATURN)))
         assertEquals(listOf(7), DrishtiCalculator.aspectHouses(1, listOf(PlanetId.VENUS)))
+        assertEquals(emptyList<Int>(), DrishtiCalculator.aspectHouses(1, emptyList()))
     }
 
     @Test

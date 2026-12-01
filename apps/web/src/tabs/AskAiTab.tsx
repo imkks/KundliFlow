@@ -383,7 +383,7 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
         {
           id: `e-${Date.now()}`,
           role: 'assistant',
-          text: `Could not reach KundliFlow AI (${err?.message ?? 'offline'}). Verify @astro/api is running on port 8787.`,
+          text: `Could not reach Astoraya AI (${err?.message ?? 'offline'}). Verify @astro/api is running on port 8787.`,
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           retryQuestion: q,
           error: true,

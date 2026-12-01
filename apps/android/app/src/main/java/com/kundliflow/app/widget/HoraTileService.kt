@@ -31,7 +31,7 @@ class HoraTileService : TileService() {
                 }
                 tile.state = Tile.STATE_ACTIVE
             } else {
-                tile.label = "KundliFlow"
+                tile.label = "Astoraya"
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     tile.subtitle = "Open Today Sky"
                 }
