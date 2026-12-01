@@ -950,34 +950,11 @@ private fun ProfileHubSheetContent(
                     HubSheetRow(
                         icon = Icons.Rounded.Settings,
                         title = "Settings, Birth Details & Vault",
-                        subtitle = if (!signedInEmail.isNullOrBlank()) "Synced · $signedInEmail" else "Local encrypted vault & backups",
+                        subtitle = if (!signedInEmail.isNullOrBlank()) "Synced · $signedInEmail" else "Local data vault & backups",
                         accent = KundliColors.TextMuted,
                         onClick = { onNavigatePage(AppPage.SettingsAndVault) },
                     )
                 }
-            }
-        }
-
-        // 5. Calm Grounding Support
-        Surface(
-            color = KundliColors.Teal.copy(alpha = 0.08f),
-            border = BorderStroke(1.dp, KundliColors.Teal.copy(alpha = 0.32f)),
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onOpenSupport),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Icon(Icons.Rounded.FavoriteBorder, contentDescription = null, tint = KundliColors.Teal, modifier = Modifier.size(18.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Need grounding support?", style = MaterialTheme.typography.titleSmall, color = KundliColors.TextMain)
-                    Text("24/7 calm helplines & reflection pause", style = MaterialTheme.typography.labelSmall, color = KundliColors.Teal)
-                }
-                Text("›", style = MaterialTheme.typography.titleMedium, color = KundliColors.Teal)
             }
         }
     }
