@@ -1,5 +1,7 @@
 package com.kundliflow.app.ui.onboarding
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -49,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.kundliflow.app.data.local.StoredAuthUser
 import com.kundliflow.app.data.mapper.BundleMappers
@@ -106,6 +109,7 @@ fun OnboardingFlow(
     var showPlacePicker by remember { mutableStateOf(false) }
     var triadTappedCount by remember { mutableIntStateOf(0) }
     var testYear by remember { mutableStateOf<Int?>(null) }
+    val context = LocalContext.current
 
     // Advance from Step 4 (Constellation Compute) to Step 5 once real bundle arrives
     LaunchedEffect(computedLevel1Json, step) {
@@ -240,7 +244,7 @@ fun OnboardingFlow(
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
                                 Icon(Icons.Rounded.Lock, contentDescription = null, tint = KundliColors.Teal, modifier = Modifier.size(13.dp))
-                                Text("Encrypted local vault · No central account required", style = MaterialTheme.typography.labelSmall, color = KundliColors.Teal)
+                                Text("Private device vault · No account required", style = MaterialTheme.typography.labelSmall, color = KundliColors.Teal)
                             }
                         }
                         if (!authMessage.isNullOrBlank()) {
@@ -274,11 +278,38 @@ fun OnboardingFlow(
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text("Local-First Privacy Architecture", style = MaterialTheme.typography.titleSmall, color = KundliColors.Teal)
                             Text(
-                                text = "Your birth coordinates and reflections remain strictly private on this device. Computed via Swiss Ephemeris Lahiri.",
+                                text = "Reflections stay on this device unless you sign in for cloud sync. Birth details are sent over HTTPS to compute your Swiss Ephemeris Lahiri chart.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = KundliColors.TextMuted,
                             )
                         }
+                    }
+                }
+
+                // Legal links required in-app by Google Play policy
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://imkks.github.io/KundliFlow/privacy.html")))
+                            }
+                        },
+                    ) {
+                        Text("Privacy Policy", style = MaterialTheme.typography.labelSmall, color = KundliColors.Teal)
+                    }
+                    Text("·", style = MaterialTheme.typography.labelSmall, color = KundliColors.TextMuted)
+                    TextButton(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://imkks.github.io/KundliFlow/terms.html")))
+                            }
+                        },
+                    ) {
+                        Text("Terms & Disclaimer", style = MaterialTheme.typography.labelSmall, color = KundliColors.Teal)
                     }
                 }
             }

@@ -17,7 +17,8 @@ export function registerProfileRoutes(router: AppRouter, ctx: ServerContext) {
 
   // --- Profiles List ---
   router.get('/api/profiles', (c) => {
-    const profiles = c.authUser ? appDb.listProfilesForUser(c.authUser.sub) : appDb.listUnownedProfiles();
+    // Never expose unowned profiles across unauthenticated callers
+    const profiles = c.authUser ? appDb.listProfilesForUser(c.authUser.sub) : [];
     c.json({ profiles });
   });
 
@@ -94,7 +95,7 @@ export function registerProfileRoutes(router: AppRouter, ctx: ServerContext) {
       return;
     }
     appDb.deleteProfile(profileId);
-    const profiles = c.authUser ? appDb.listProfilesForUser(c.authUser.sub) : appDb.listUnownedProfiles();
+    const profiles = c.authUser ? appDb.listProfilesForUser(c.authUser.sub) : [];
     c.json({ ok: true, profiles });
   });
 

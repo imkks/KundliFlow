@@ -210,6 +210,35 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
     c.json({ ok: true, deleted });
   });
 
+  // --- AI Response Safety Report (Google Play AI-Generated Content Policy) ---
+  router.post('/api/ask/report', (c) => {
+    const body = c.body ?? {};
+    const reason = String(body.reason ?? '').trim();
+    if (!reason) {
+      c.error('Report reason is required', 400);
+      return;
+    }
+    const profileId = body.profileId ? String(body.profileId) : null;
+    if (profileId) {
+      const profile = appDb.getProfile(profileId);
+      if (profile && !canAccessProfile(profile, c.authUser)) {
+        c.error('Forbidden', 403);
+        return;
+      }
+    }
+    const id = `rep_${crypto.randomUUID()}`;
+    appDb.recordAiReport({
+      id,
+      profileId,
+      userId: c.authUser?.sub ?? null,
+      messageId: body.messageId ? String(body.messageId) : null,
+      reason,
+      details: body.details ? String(body.details) : null,
+      answerExcerpt: body.answerExcerpt ? String(body.answerExcerpt) : null,
+    });
+    c.json({ ok: true, id }, 200);
+  });
+
   // --- Level 3 DeepAgent Ask Endpoint ---
   router.post('/api/ask', async (c) => {
     const wantsSse = (c.req.headers.accept ?? '').includes('text/event-stream');

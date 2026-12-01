@@ -296,6 +296,7 @@ private fun KundliFlowRootScreen(
                     openJournalComposer = true
                 },
                 onExportDossier = { triggerExportDossier() },
+                onReportAnswer = { msgId, reason, excerpt -> viewModel.reportAiResponse(msgId, reason, excerpt) },
                 onBack = { currentPage = AppPage.Shell },
             )
         }
@@ -378,6 +379,10 @@ private fun KundliFlowRootScreen(
                 },
                 onSignInWithGoogle = { viewModel.signInWithGoogle(context) },
                 onSignOut = { viewModel.signOut() },
+                onDeleteAccount = {
+                    currentPage = AppPage.Shell
+                    viewModel.deleteAccountAndCloudData()
+                },
                 onExportLlmDossier = { triggerExportDossier() },
                 onExportVaultJson = {
                     scope.launch {
@@ -616,6 +621,7 @@ private fun KundliFlowRootScreen(
                                 openJournalComposer = true
                             },
                             onExportDossier = { triggerExportDossier() },
+                            onReportAnswer = { msgId, reason, excerpt -> viewModel.reportAiResponse(msgId, reason, excerpt) },
                             onBack = { activeDestination = MainDestination.Today },
                         )
                     }

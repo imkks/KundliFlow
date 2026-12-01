@@ -14,6 +14,14 @@ class AuthTokenStore(context: Context) {
 
     fun getToken(): String? = prefs.getString("astro_auth_token_v1", null)
 
+    fun getGuestToken(): String? = prefs.getString("astro_guest_token_v1", null)
+
+    fun saveGuestToken(token: String) {
+        prefs.edit().putString("astro_guest_token_v1", token).apply()
+    }
+
+    fun getEffectiveAuthToken(): String? = getToken() ?: getGuestToken()
+
     fun getUser(): StoredAuthUser? {
         val token = getToken() ?: return null
         return StoredAuthUser(

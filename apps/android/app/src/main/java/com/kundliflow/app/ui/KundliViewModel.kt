@@ -606,6 +606,14 @@ class KundliViewModel(application: Application) : AndroidViewModel(application) 
 
     fun sendAskQuestion(question: String, deep: Boolean) {
         val meta = _uiState.value.activeProfile ?: return
+        // Strict on-device safety evaluation BEFORE Room write or network transmission (§7.3)
+        when (SafetyEvaluator.evaluate(question, null, emptyList(), System.currentTimeMillis(), safetyResources)) {
+            is SafetyCheckResult.Triggered -> {
+                _uiState.update { it.copy(distressTriggered = true) }
+                return
+            }
+            SafetyCheckResult.Clear -> Unit
+        }
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
@@ -883,6 +891,42 @@ class KundliViewModel(application: Application) : AndroidViewModel(application) 
             activeTomorrowJson = null
             activeCalendarJson = null
             _uiState.value = KundliAppUiState(bootstrapped = true, needsOnboarding = true)
+        }
+    }
+
+    fun deleteAccountAndCloudData() {
+        viewModelScope.launch {
+            val res = repo.deleteAccountAndAllData()
+            activeBundle = null
+            activeTodayJson = null
+            activeTomorrowJson = null
+            activeCalendarJson = null
+            val banner = if (res.isSuccess) {
+                "Account and all cloud/local data permanently deleted."
+            } else {
+                "Local vault wiped. If you were offline, email evertraillabs@gmail.com to complete server deletion."
+            }
+            _uiState.value = KundliAppUiState(
+                bootstrapped = true,
+                needsOnboarding = true,
+                authMessage = banner,
+            )
+        }
+    }
+
+    fun reportAiResponse(messageId: String, reason: String, answerExcerpt: String) {
+        val pid = _uiState.value.activeProfile?.id ?: return
+        viewModelScope.launch {
+            val res = repo.reportAiResponse(pid, messageId, reason, answerExcerpt)
+            _uiState.update {
+                it.copy(
+                    statusBanner = if (res.isSuccess) {
+                        "Thank you — AI response reported for review."
+                    } else {
+                        "Report saved locally. You can also email evertraillabs@gmail.com."
+                    },
+                )
+            }
         }
     }
 

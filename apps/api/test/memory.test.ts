@@ -120,4 +120,72 @@ describe('SQLite 4-Tier Analytical Memory & Governance (Zero Idle RAM Bloat)', (
     expect(appDb.getAnalyticalConclusions('prof_mem', 10)).toHaveLength(0);
     expect(appDb.getUserMemoryFacts('prof_mem')).toHaveLength(0);
   });
+
+  it('cascades deleteUserAccount across users, profiles, journals, messages, agent_runs, and ai_reports', () => {
+    const appDb = createAppDatabase(':memory:');
+    const user = appDb.upsertUser({
+      googleSub: 'sub_1234567890abcdef',
+      email: 'evertraillabs@gmail.com',
+      name: 'Krishna Kumar Singh',
+    });
+
+    appDb.upsertProfile({
+      id: `${user.id}_natal`,
+      userId: user.id,
+      name: 'Krishna',
+      birthDate: '1998-09-07',
+      birthTime: '23:20:34',
+      tzId: 'Asia/Kolkata',
+      cityName: 'Hyderabad',
+      lat: 17.385,
+      lon: 78.4867,
+      timeCertainty: 'exact',
+      ayanamsa: 'lahiri',
+      isActive: true,
+    });
+    appDb.saveJournalEntry({
+      id: 'j_1',
+      profileId: `${user.id}_natal`,
+      entryDate: '2026-12-01',
+      note: 'Calm morning',
+      energy: 4,
+      focus: 4,
+      mood: 4,
+    });
+    appDb.appendQaMessage({
+      id: 'qa_1',
+      profileId: `${user.id}_natal`,
+      role: 'user',
+      content: 'How is my career?',
+      evidenceIds: [],
+    });
+    appDb.recordAgentRun({
+      id: 'run_1',
+      profileId: `${user.id}_natal`,
+      userId: user.id,
+      question: 'How is my career?',
+      mode: 'level3_verified',
+    });
+    appDb.recordAiReport({
+      id: 'rep_1',
+      profileId: `${user.id}_natal`,
+      userId: user.id,
+      messageId: 'qa_1',
+      reason: 'Inaccurate or unhelpful',
+      details: 'Test report',
+      answerExcerpt: 'Sample answer',
+    });
+
+    const deleted = appDb.deleteUserAccount(user.id);
+    expect(deleted.deletedUser).toBe(true);
+    expect(deleted.deletedProfiles).toBe(1);
+    expect(appDb.getUserById(user.id)).toBeNull();
+    expect(appDb.listProfilesForUser(user.id)).toHaveLength(0);
+    expect(appDb.getJournalEntries(`${user.id}_natal`)).toHaveLength(0);
+    expect(appDb.getQaMessages(`${user.id}_natal`)).toHaveLength(0);
+    const runsLeft = appDb.db.prepare('SELECT COUNT(*) as c FROM agent_runs WHERE user_id = ?').get(user.id) as { c: number };
+    const reportsLeft = appDb.db.prepare('SELECT COUNT(*) as c FROM ai_reports WHERE user_id = ?').get(user.id) as { c: number };
+    expect(runsLeft.c).toBe(0);
+    expect(reportsLeft.c).toBe(0);
+  });
 });

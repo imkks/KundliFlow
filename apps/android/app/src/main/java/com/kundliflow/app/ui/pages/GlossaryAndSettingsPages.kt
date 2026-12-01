@@ -1,5 +1,7 @@
 package com.kundliflow.app.ui.pages
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -57,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kundliflow.app.data.local.StoredAuthUser
@@ -241,6 +244,7 @@ fun SettingsAndVaultPage(
     onToggleMorningNotifications: (Boolean) -> Unit,
     onSignInWithGoogle: () -> Unit,
     onSignOut: () -> Unit,
+    onDeleteAccount: () -> Unit = {},
     onExportLlmDossier: () -> Unit,
     onExportVaultJson: () -> Unit,
     onRestoreVaultJson: () -> Unit,
@@ -262,6 +266,12 @@ fun SettingsAndVaultPage(
     var showAyanamsaMenu by remember { mutableStateOf(false) }
     var showPlacePicker by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
+    var confirmDeleteAccount by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+
+    fun openExternalUrl(url: String) {
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+    }
 
     Column(
         modifier = Modifier
@@ -321,7 +331,7 @@ fun SettingsAndVaultPage(
                             shape = RoundedCornerShape(999.dp),
                         ) {
                             Text(
-                                text = "● Vault Encrypted",
+                                text = "● HTTPS & Sandboxed",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = KundliColors.Teal,
                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
@@ -369,7 +379,7 @@ fun SettingsAndVaultPage(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(
-                                            text = signedInUser?.email ?: (lastSyncLabel?.let { "Last sync: ${it.take(16).replace('T', ' ')}" } ?: "All data stays on this device"),
+                                            text = signedInUser?.email ?: (lastSyncLabel?.let { "Last sync: ${it.take(16).replace('T', ' ')}" } ?: "Journals stay on this device (local-only)"),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = KundliColors.TextMuted,
                                             maxLines = 1,
@@ -402,6 +412,24 @@ fun SettingsAndVaultPage(
                                     colors = ButtonDefaults.buttonColors(containerColor = KundliColors.Teal, contentColor = KundliColors.OrbInk),
                                 ) {
                                     Text(if (authBusy) "Connecting to Google…" else "Sign in with Google (Gmail)", style = MaterialTheme.typography.labelLarge)
+                                }
+                            } else {
+                                TextButton(
+                                    onClick = {
+                                        if (confirmDeleteAccount) {
+                                            confirmDeleteAccount = false
+                                            onDeleteAccount()
+                                        } else {
+                                            confirmDeleteAccount = true
+                                        }
+                                    },
+                                    modifier = Modifier.align(Alignment.End),
+                                ) {
+                                    Text(
+                                        text = if (confirmDeleteAccount) "Tap again to PERMANENTLY delete account & cloud data" else "Delete Account & Cloud Data",
+                                        color = KundliColors.AlertCrimson,
+                                        style = MaterialTheme.typography.labelSmall,
+                                    )
                                 }
                             }
                         }
@@ -681,7 +709,7 @@ fun SettingsAndVaultPage(
                     Text("SOVEREIGNTY & EXPORT", style = MaterialTheme.typography.labelSmall, color = KundliColors.Teal)
                     Text("LOCAL-FIRST DATA VAULT", style = MaterialTheme.typography.titleLarge, color = KundliColors.TextMain)
                     VaultActionRow(Icons.Rounded.Description, KundliColors.Gold, "Export Complete LLM Dossier (.md)", "Synthesized chart & dashas for AI", onExportLlmDossier)
-                    VaultActionRow(Icons.Rounded.Shield, KundliColors.Teal, "Backup Encrypted Vault (.json)", "Lossless profiles, milestones & journal", onExportVaultJson)
+                    VaultActionRow(Icons.Rounded.Shield, KundliColors.Teal, "Backup Data Vault (.json)", "Lossless profiles, milestones & journal", onExportVaultJson)
                     VaultActionRow(Icons.Rounded.History, KundliColors.Teal, "Restore Vault from JSON", "Seamlessly migrate from backup file", onRestoreVaultJson)
 
                     TextButton(
@@ -701,6 +729,37 @@ fun SettingsAndVaultPage(
                             style = MaterialTheme.typography.labelMedium,
                         )
                     }
+                }
+            }
+
+            // 5b. LEGAL & PRIVACY Card (Google Play in-app policy links)
+            Surface(
+                color = KundliColors.Surface,
+                border = BorderStroke(1.dp, KundliColors.SubtleDivider),
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("TRANSPARENCY & COMPLIANCE", style = MaterialTheme.typography.labelSmall, color = KundliColors.TextMuted)
+                    Text("LEGAL & PRIVACY", style = MaterialTheme.typography.titleLarge, color = KundliColors.TextMain)
+                    VaultActionRow(
+                        Icons.Rounded.Shield,
+                        KundliColors.Teal,
+                        "Privacy Policy",
+                        "How KundliFlow handles & protects your data",
+                    ) { openExternalUrl("https://imkks.github.io/KundliFlow/privacy.html") }
+                    VaultActionRow(
+                        Icons.Rounded.Description,
+                        KundliColors.Gold,
+                        "Terms of Service & Disclaimer",
+                        "Cultural reflection & non-medical notice",
+                    ) { openExternalUrl("https://imkks.github.io/KundliFlow/terms.html") }
+                    VaultActionRow(
+                        Icons.Rounded.History,
+                        KundliColors.TextMuted,
+                        "Account & Data Deletion Guide",
+                        "Delete cloud data anytime (evertraillabs@gmail.com)",
+                    ) { openExternalUrl("https://imkks.github.io/KundliFlow/delete-account.html") }
                 }
             }
 

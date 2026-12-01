@@ -65,6 +65,22 @@ class KundliRepository(
 
     suspend fun checkHealth(): Boolean = api.checkHealth().isSuccess
 
+    /**
+     * Ensures anonymous "Start Privately" devices have a device-scoped guest JWT so profiles
+     * created on the server are isolated per device and never exposed to other callers.
+     */
+    suspend fun ensureGuestSessionIfNeeded() = withContext(Dispatchers.IO) {
+        if (authStore.getEffectiveAuthToken() != null) return@withContext
+        api.createGuestSession().onSuccess { raw ->
+            runCatching {
+                val token = json.parseToJsonElement(raw).jsonObject["token"]?.jsonPrimitive?.content
+                if (!token.isNullOrBlank()) {
+                    authStore.saveGuestToken(token)
+                }
+            }
+        }
+    }
+
     suspend fun signInWithDevEmail(email: String, name: String): Result<StoredAuthUser> = withContext(Dispatchers.IO) {
         api.loginWithDevEmail(email.trim(), name.trim().ifBlank { "Native" }).mapCatching { raw ->
             parseAndPersistAuthUser(raw)
@@ -142,6 +158,7 @@ class KundliRepository(
         timeCertainty: String,
         ayanamsa: String,
     ): Result<ChartBundleEntity> = withContext(Dispatchers.IO) {
+        ensureGuestSessionIfNeeded()
         val resp = api.upsertProfile(
             id = existingId,
             name = name.ifBlank { "Native" },
@@ -188,6 +205,7 @@ class KundliRepository(
         place: ResolvedPlace,
         allDiscoverySpecs: List<DiscoveryNodeSpec>,
     ): Result<ChartBundleEntity> = withContext(Dispatchers.IO) {
+        ensureGuestSessionIfNeeded()
         val resp = api.upsertProfile(
             name = result.name.ifBlank { "Native" },
             birthDate = result.birthDate,
@@ -335,17 +353,17 @@ class KundliRepository(
     suspend fun saveJournalEntryAndSync(entry: JournalEntryEntity) = withContext(Dispatchers.IO) {
         db.journalDao().upsertEntry(entry)
 
-        // Update Monday-reset Weekly Rhythm
-        val today = LocalDate.now()
-        val weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).toString()
-        val existingRhythm = db.discoveryDao().observeRhythm(entry.profileId, weekStart)
-        // Best-effort sync to server
-        syncProfileJournalBestEffort(entry.profileId, listOf(entry), emptyList())
+        // Only sync personal reflections to cloud when the user explicitly signed in for Cloud Sync
+        if (authStore.getUser() != null) {
+            syncProfileJournalBestEffort(entry.profileId, listOf(entry), emptyList())
+        }
     }
 
     suspend fun saveMilestoneAndSync(event: LifeEventEntity) = withContext(Dispatchers.IO) {
         db.journalDao().upsertMilestone(event)
-        syncProfileJournalBestEffort(event.profileId, emptyList(), listOf(event))
+        if (authStore.getUser() != null) {
+            syncProfileJournalBestEffort(event.profileId, emptyList(), listOf(event))
+        }
     }
 
     private suspend fun syncProfileJournalBestEffort(
@@ -371,6 +389,7 @@ class KundliRepository(
     }
 
     suspend fun syncAllPendingJournalChanges(): Boolean = withContext(Dispatchers.IO) {
+        if (authStore.getUser() == null) return@withContext true
         val pendingEntries = db.journalDao().getAllUnsyncedEntries()
         val pendingMilestones = db.journalDao().getAllUnsyncedMilestones()
         if (pendingEntries.isEmpty() && pendingMilestones.isEmpty()) return@withContext true
@@ -467,6 +486,26 @@ class KundliRepository(
     suspend fun resetAllLocalData() = withContext(Dispatchers.IO) {
         db.clearAllTables()
         authStore.clear()
+    }
+
+    suspend fun deleteAccountAndAllData(): Result<Unit> = withContext(Dispatchers.IO) {
+        val remoteResult = if (authStore.getEffectiveAuthToken() != null) {
+            api.deleteAccount().map { Unit }
+        } else {
+            Result.success(Unit)
+        }
+        db.clearAllTables()
+        authStore.clear()
+        remoteResult
+    }
+
+    suspend fun reportAiResponse(
+        profileId: String,
+        messageId: String,
+        reason: String,
+        answerExcerpt: String,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        api.reportAiResponse(profileId, messageId, reason, answerExcerpt).map { Unit }
     }
 
     fun decodeStringList(rawJson: String): List<String> = runCatching {
