@@ -747,19 +747,19 @@ fun SettingsAndVaultPage(
                         KundliColors.Teal,
                         "Privacy Policy",
                         "How KundliFlow handles & protects your data",
-                    ) { openExternalUrl("https://imkks.github.io/KundliFlow/privacy.html") }
+                    ) { openExternalUrl("https://astoraya.com/privacy.html") }
                     VaultActionRow(
                         Icons.Rounded.Description,
                         KundliColors.Gold,
                         "Terms of Service & Disclaimer",
                         "Cultural reflection & non-medical notice",
-                    ) { openExternalUrl("https://imkks.github.io/KundliFlow/terms.html") }
+                    ) { openExternalUrl("https://astoraya.com/terms.html") }
                     VaultActionRow(
                         Icons.Rounded.History,
                         KundliColors.TextMuted,
                         "Account & Data Deletion Guide",
                         "Delete cloud data anytime (evertraillabs@gmail.com)",
-                    ) { openExternalUrl("https://imkks.github.io/KundliFlow/delete-account.html") }
+                    ) { openExternalUrl("https://astoraya.com/delete-account.html") }
                 }
             }
 

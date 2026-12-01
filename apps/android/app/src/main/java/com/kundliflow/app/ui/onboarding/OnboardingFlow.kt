@@ -295,7 +295,7 @@ fun OnboardingFlow(
                     TextButton(
                         onClick = {
                             runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://imkks.github.io/KundliFlow/privacy.html")))
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://astoraya.com/privacy.html")))
                             }
                         },
                     ) {
@@ -305,7 +305,7 @@ fun OnboardingFlow(
                     TextButton(
                         onClick = {
                             runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://imkks.github.io/KundliFlow/terms.html")))
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://astoraya.com/terms.html")))
                             }
                         },
                     ) {
