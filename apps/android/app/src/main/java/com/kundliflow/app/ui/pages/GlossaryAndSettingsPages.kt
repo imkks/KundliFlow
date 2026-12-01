@@ -763,42 +763,6 @@ fun SettingsAndVaultPage(
                 }
             }
 
-            // 6. Pinned Teal-Bordered Grounding Support Card (Stitch settings_vault.png)
-            Surface(
-                color = KundliColors.Teal.copy(alpha = 0.08f),
-                border = BorderStroke(1.dp, KundliColors.Teal.copy(alpha = 0.4f)),
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onOpenSupport),
-            ) {
-                Row(
-                    modifier = Modifier.padding(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Surface(
-                        color = KundliColors.Teal.copy(alpha = 0.16f),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.size(38.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.FavoriteBorder, contentDescription = null, tint = KundliColors.Teal, modifier = Modifier.size(20.dp))
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("NEED GROUNDING SUPPORT?", style = MaterialTheme.typography.titleSmall, color = KundliColors.TextMain)
-                            Surface(color = KundliColors.Teal, shape = RoundedCornerShape(6.dp)) {
-                                Text("24/7", style = MaterialTheme.typography.labelSmall, color = KundliColors.OrbInk, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
-                            }
-                        }
-                        Text("Compassionate emotional support & helplines", style = MaterialTheme.typography.labelSmall, color = KundliColors.Teal)
-                    }
-                    Text(">", style = MaterialTheme.typography.bodyMedium, color = KundliColors.Teal)
-                }
-            }
-
             Spacer(Modifier.height(16.dp))
         }
     }
