@@ -19,7 +19,7 @@ class KundliFlowApplication : Application() {
     }
 
     val apiClient: KundliApiClient by lazy {
-        KundliApiClient(authTokenProvider = { authStore.getToken() })
+        KundliApiClient(authTokenProvider = { authStore.getEffectiveAuthToken() })
     }
 
     val placesService: GooglePlacesService by lazy {

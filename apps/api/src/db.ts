@@ -214,6 +214,18 @@ CREATE TABLE IF NOT EXISTS conceptual_cache (
   response_json TEXT NOT NULL,
   expires_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS ai_reports (
+  id TEXT PRIMARY KEY,
+  profile_id TEXT,
+  user_id TEXT,
+  message_id TEXT,
+  reason TEXT NOT NULL,
+  details TEXT,
+  answer_excerpt TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ai_reports_time ON ai_reports(created_at DESC);
 `;
 
 export function createAppDatabase(dbFilePath: string) {
@@ -358,10 +370,65 @@ export function createAppDatabase(dbFilePath: string) {
         db.prepare('DELETE FROM qa_analytical_memory WHERE profile_id = ?').run(profileId);
         db.prepare('DELETE FROM user_memory_facts WHERE profile_id = ?').run(profileId);
         db.prepare('DELETE FROM life_events WHERE profile_id = ?').run(profileId);
+        db.prepare('DELETE FROM agent_runs WHERE profile_id = ?').run(profileId);
+        db.prepare('DELETE FROM ai_reports WHERE profile_id = ?').run(profileId);
         const info = db.prepare('DELETE FROM profiles WHERE id = ?').run(profileId);
         return info.changes > 0;
       });
       return tx();
+    },
+
+    deleteUserAccount(userId: string): { deletedUser: boolean; deletedProfiles: number } {
+      const tx = db.transaction(() => {
+        const owned = db.prepare('SELECT id FROM profiles WHERE user_id = ?').all(userId) as Array<{ id: string }>;
+        for (const row of owned) {
+          const pid = row.id;
+          db.prepare('DELETE FROM daily_sky_cache WHERE profile_id = ?').run(pid);
+          db.prepare('DELETE FROM chart_snapshots WHERE profile_id = ?').run(pid);
+          db.prepare('DELETE FROM journal_entries WHERE profile_id = ?').run(pid);
+          db.prepare('DELETE FROM qa_messages WHERE profile_id = ?').run(pid);
+          db.prepare('DELETE FROM qa_session_memory WHERE profile_id = ?').run(pid);
+          db.prepare('DELETE FROM qa_analytical_memory WHERE profile_id = ?').run(pid);
+          db.prepare('DELETE FROM user_memory_facts WHERE profile_id = ?').run(pid);
+          db.prepare('DELETE FROM life_events WHERE profile_id = ?').run(pid);
+          db.prepare('DELETE FROM agent_runs WHERE profile_id = ?').run(pid);
+          db.prepare('DELETE FROM ai_reports WHERE profile_id = ?').run(pid);
+          db.prepare('DELETE FROM profiles WHERE id = ?').run(pid);
+        }
+        db.prepare('DELETE FROM life_events WHERE user_id = ?').run(userId);
+        db.prepare('DELETE FROM agent_runs WHERE user_id = ?').run(userId);
+        db.prepare('DELETE FROM ai_reports WHERE user_id = ?').run(userId);
+        const userInfo = db.prepare('DELETE FROM users WHERE id = ?').run(userId);
+        return {
+          deletedUser: userInfo.changes > 0,
+          deletedProfiles: owned.length,
+        };
+      });
+      return tx();
+    },
+
+    recordAiReport(report: {
+      id: string;
+      profileId?: string | null;
+      userId?: string | null;
+      messageId?: string | null;
+      reason: string;
+      details?: string | null;
+      answerExcerpt?: string | null;
+    }) {
+      db.prepare(`
+        INSERT INTO ai_reports (id, profile_id, user_id, message_id, reason, details, answer_excerpt, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        report.id,
+        report.profileId ?? null,
+        report.userId ?? null,
+        report.messageId ?? null,
+        report.reason.slice(0, 100),
+        report.details ? report.details.slice(0, 1000) : null,
+        report.answerExcerpt ? report.answerExcerpt.slice(0, 500) : null,
+        new Date().toISOString(),
+      );
     },
 
     getProfile(id: string): StoredProfile | null {

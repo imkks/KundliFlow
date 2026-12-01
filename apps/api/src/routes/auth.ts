@@ -1,8 +1,19 @@
+import crypto from 'node:crypto';
 import type { AppRouter } from '../router/router.js';
 import type { ServerContext } from '../types.js';
 import { signJwt, verifyGoogleIdToken } from '../auth.js';
 
 export function registerAuthRoutes(router: AppRouter, ctx: ServerContext) {
+  // --- Device-Scoped Anonymous Guest Session (isolates "Start Privately" profiles per device) ---
+  router.post('/api/auth/guest', (c) => {
+    const guestId = `guest_${crypto.randomUUID()}`;
+    const token = signJwt(
+      { sub: guestId, email: '', name: 'Guest' },
+      60 * 60 * 24 * 365, // 1 year
+    );
+    c.json({ token, guestId }, 200);
+  });
+
   // --- Google OAuth 2.0 Sign-In ---
   router.post('/api/auth/google', async (c) => {
     try {
@@ -42,5 +53,15 @@ export function registerAuthRoutes(router: AppRouter, ctx: ServerContext) {
     }
     const profiles = ctx.appDb.listProfilesForUser(user.id);
     c.json({ user, profiles }, 200);
+  });
+
+  // --- Permanent Account & Cloud Data Deletion (Google Play Account Deletion Policy) ---
+  router.delete('/api/auth/account', (c) => {
+    if (!c.authUser) {
+      c.error('Not authenticated', 401);
+      return;
+    }
+    const result = ctx.appDb.deleteUserAccount(c.authUser.sub);
+    c.json({ ok: true, ...result }, 200);
   });
 }

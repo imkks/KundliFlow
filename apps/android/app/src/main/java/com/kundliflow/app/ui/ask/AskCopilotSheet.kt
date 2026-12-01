@@ -54,6 +54,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -110,6 +111,7 @@ fun AskCopilotPage(
     onJumpToTiming: () -> Unit,
     onOpenReflect: (String) -> Unit,
     onExportDossier: () -> Unit,
+    onReportAnswer: (messageId: String, reason: String, excerpt: String) -> Unit = { _, _, _ -> },
     onBack: () -> Unit,
     embeddedInTab: Boolean = false,
     chartState: ChartUiState? = null,
@@ -137,6 +139,7 @@ fun AskCopilotPage(
         onJumpToTiming = onJumpToTiming,
         onOpenReflect = onOpenReflect,
         onExportDossier = onExportDossier,
+        onReportAnswer = onReportAnswer,
         onBack = onBack,
     )
 }
@@ -218,6 +221,7 @@ private fun AskCopilotBody(
     onJumpToTiming: () -> Unit,
     onOpenReflect: (String) -> Unit,
     onExportDossier: () -> Unit,
+    onReportAnswer: (messageId: String, reason: String, excerpt: String) -> Unit = { _, _, _ -> },
     onBack: () -> Unit,
 ) {
     val listState = rememberLazyListState()
@@ -445,6 +449,7 @@ private fun AskCopilotBody(
                                 dispatchQuestion(q, forceDeep = true)
                             },
                             onExportDossier = onExportDossier,
+                            onReportAnswer = { reason -> onReportAnswer(msg.id, reason, msg.content) },
                         )
                     }
                 }
@@ -656,6 +661,14 @@ private fun AskCopilotBody(
                         )
                     }
                 }
+                Text(
+                    text = "AI-generated Jyotish reflection · Not medical, legal, or financial advice.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = KundliColors.TextMuted.copy(alpha = 0.72f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 6.dp),
+                )
             }
         }
     }
@@ -919,9 +932,12 @@ private fun AssistantEditorialCard(
     onTapFollowUp: (String) -> Unit,
     onRetryDeepAi: () -> Unit,
     onExportDossier: () -> Unit,
+    onReportAnswer: (reason: String) -> Unit = {},
 ) {
     var showSources by remember(msg.id) { mutableStateOf(false) }
     var copied by remember(msg.id) { mutableStateOf(false) }
+    var reported by remember(msg.id) { mutableStateOf(false) }
+    var showReportDialog by remember(msg.id) { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     val resolvedEvidence = remember(msg.evidenceIds) { msg.evidenceIds.map { AskEvidenceResolver.resolve(it) } }
     val isOfflineFallback = msg.responseType == "level2_fallback"
@@ -1035,8 +1051,71 @@ private fun AssistantEditorialCard(
                                     onExportDossier()
                                 },
                             )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = if (reported) "Reported ✓" else "Report AI response",
+                                        color = if (reported) KundliColors.Teal else KundliColors.AlertCrimson,
+                                    )
+                                },
+                                onClick = {
+                                    showCardMenu = false
+                                    if (!reported) showReportDialog = true
+                                },
+                            )
                         }
                     }
+                }
+
+                if (showReportDialog) {
+                    val reasons = listOf(
+                        "Harmful or offensive content",
+                        "Inappropriate medical, legal, or financial advice",
+                        "Inaccurate or misleading chart reading",
+                        "Other safety concern",
+                    )
+                    AlertDialog(
+                        onDismissRequest = { showReportDialog = false },
+                        containerColor = KundliColors.Surface,
+                        titleContentColor = KundliColors.Gold,
+                        textContentColor = KundliColors.TextMain,
+                        title = { Text("Report AI Response", style = MaterialTheme.typography.titleLarge) },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "Help us keep Jyotish Copilot safe and grounded. Choose a reason:",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = KundliColors.TextMuted,
+                                )
+                                reasons.forEach { reason ->
+                                    Surface(
+                                        color = KundliColors.SurfaceRecessed,
+                                        border = BorderStroke(1.dp, KundliColors.SubtleDivider),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                reported = true
+                                                showReportDialog = false
+                                                onReportAnswer(reason)
+                                            },
+                                    ) {
+                                        Text(
+                                            text = reason,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = KundliColors.TextMain,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { showReportDialog = false }) {
+                                Text("Cancel", color = KundliColors.TextMuted)
+                            }
+                        },
+                    )
                 }
 
                 // Editorial Prose Answer

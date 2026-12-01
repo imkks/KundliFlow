@@ -27,8 +27,24 @@ class KundliApiClient(
 ) {
     suspend fun checkHealth(): Result<String> = get("/health").map { it.body }
 
+    suspend fun createGuestSession(): Result<String> =
+        request("POST", "/api/auth/guest", bodyJson = "{}").map { it.body }
+
     suspend fun loginWithGoogleIdToken(idToken: String): Result<String> =
         request("POST", "/api/auth/google", bodyJson = """{"idToken":${jsonStr(idToken)}}""").map { it.body }
+
+    suspend fun deleteAccount(): Result<String> =
+        request("DELETE", "/api/auth/account").map { it.body }
+
+    suspend fun reportAiResponse(
+        profileId: String,
+        messageId: String,
+        reason: String,
+        answerExcerpt: String,
+    ): Result<String> {
+        val body = """{"profileId":${jsonStr(profileId)},"messageId":${jsonStr(messageId)},"reason":${jsonStr(reason)},"answerExcerpt":${jsonStr(answerExcerpt.take(500))}}"""
+        return request("POST", "/api/ask/report", bodyJson = body).map { it.body }
+    }
 
     suspend fun loginWithDevEmail(devEmail: String, devName: String): Result<String> =
         request(

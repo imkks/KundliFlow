@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy Policy — KundliFlow</title>
+  <style>
+    :root {
+      --bg: #15132b;
+      --surface: #201d40;
+      --border: rgba(227, 173, 70, 0.28);
+      --gold: #e3ad46;
+      --teal: #5fc2b3;
+      --text: #f3eee2;
+      --muted: #a6a0ba;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.68;
+      padding: 28px 16px 64px;
+    }
+    main {
+      max-width: 820px;
+      margin: 0 auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 32px 28px;
+    }
+    h1 { color: var(--gold); margin-top: 0; font-size: 1.85rem; }
+    h2 { color: var(--gold); margin-top: 28px; font-size: 1.2rem; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+    h3 { color: var(--teal); margin-top: 18px; font-size: 1.02rem; }
+    p, li { color: var(--text); }
+    .meta { color: var(--muted); font-size: 0.92rem; margin-bottom: 20px; }
+    a { color: var(--teal); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    nav { margin-bottom: 20px; font-size: 0.9rem; display: flex; gap: 16px; flex-wrap: wrap; }
+    code { background: rgba(0, 0, 0, 0.25); padding: 2px 6px; border-radius: 6px; font-size: 0.9em; color: var(--teal); }
+    .callout {
+      background: rgba(95, 194, 179, 0.08);
+      border: 1px solid rgba(95, 194, 179, 0.35);
+      border-radius: 12px;
+      padding: 14px 16px;
+      margin: 16px 0;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <nav>
+      <a href="./">← KundliFlow App</a>
+      <a href="./privacy.html">Privacy Policy</a>
+      <a href="./terms.html">Terms &amp; Disclaimer</a>
+      <a href="./delete-account.html">Delete Account</a>
+    </nav>
+
+    <h1>Privacy Policy for KundliFlow</h1>
+    <div class="meta">
+      <strong>Effective Date:</strong> December 1, 2026 &nbsp;·&nbsp;
+      <strong>Last Updated:</strong> December 1, 2026<br />
+      <strong>Developer:</strong> Krishna Kumar Singh &nbsp;·&nbsp;
+      <strong>App Package:</strong> <code>com.evertrail.kundliflow</code> &nbsp;·&nbsp;
+      <strong>Contact:</strong> <a href="mailto:evertraillabs@gmail.com">evertraillabs@gmail.com</a>
+    </div>
+
+    <p>
+      KundliFlow ("the App") is a Vedic astrology (Jyotish) almanac, birth chart explorer, personal reflection journal,
+      and AI-assisted study companion. We respect your privacy and are committed to being transparent about what data
+      we collect, how we use it, and how you control or delete it.
+    </p>
+
+    <h2>1. Information We Collect</h2>
+
+    <h3>A. Account Information (Optional — Only If You Sign In with Google)</h3>
+    <ul>
+      <li><strong>Name, Email Address, Profile Picture URL, and Google Account Identifier (<code>sub</code>)</strong> provided via Google Sign-In (Android Credential Manager) when you choose to enable cloud sync across devices.</li>
+      <li>You may use KundliFlow without signing in to a Google account ("Start Privately" mode), which uses a private device-scoped guest token.</li>
+    </ul>
+
+    <h3>B. Birth Profile Information (Provided by You)</h3>
+    <ul>
+      <li><strong>Profile name / label</strong>, <strong>date of birth</strong>, <strong>time of birth</strong> (and time certainty), <strong>birth city name</strong>, <strong>geographic coordinates (latitude/longitude)</strong>, <strong>time zone</strong>, and <strong>selected ayanamsa / chart preferences</strong>.</li>
+      <li>If you add family or partner charts, we process the birth details you enter for those profiles. Please only enter another person's birth details with their consent.</li>
+    </ul>
+
+    <h3>C. Location Information (Optional)</h3>
+    <ul>
+      <li><strong>Approximate or Precise Device Location (GPS / Network):</strong> Only accessed when you explicitly tap <strong>"Use Current GPS"</strong> in the Birth City or Travel Location picker to resolve your city, latitude/longitude, and time zone for local Panchang, Hora, and sunrise calculations.</li>
+      <li>We do <strong>not</strong> collect background location data.</li>
+      <li>Location coordinates sent to our daily sky calculation endpoint are rounded to a coarse grid (~0.01° / ~1 km) for caching.</li>
+    </ul>
+
+    <h3>D. Personal Reflections, Mood Check-Ins &amp; Life Milestones</h3>
+    <ul>
+      <li><strong>Journal check-ins</strong> (mood, energy, focus ratings, tags, free-text notes, timestamps, and astrological sky snapshots) and <strong>life milestones</strong> (title, date, category) that you choose to log.</li>
+      <li>When you sign in for cloud sync, journal entries and milestones are synced to our servers so they remain available across devices.</li>
+    </ul>
+
+    <h3>E. AI Copilot Queries &amp; Conversation History</h3>
+    <ul>
+      <li>When you use <strong>Jyotish Copilot (Ask AI)</strong>, your questions, relevant calculated chart metadata, active conversation context, and any explicit chart-reading preferences (e.g., plain English vs. classical terminology) are sent to our backend and processed by <strong>DeepSeek</strong> to generate grounded responses.</li>
+      <li>Conversation history and derived session context are stored so you can continue threads across sessions, and can be cleared anytime inside the App (<em>Clear conversation</em>).</li>
+    </ul>
+
+    <div class="callout">
+      <strong>On-Device Emotional Distress Safety Check (Never Transmitted or Stored):</strong><br />
+      To help protect user well-being, KundliFlow runs an offline, strictly on-device check on journal notes, AI prompts,
+      and repeated low-mood entries for signs of acute emotional distress or self-harm. If triggered, the App immediately
+      pauses astrology content and displays grounding steps and free helpline contacts.
+      <strong>Triggering text is never saved to the local database and never transmitted to our servers or any third party.</strong>
+    </div>
+
+    <h3>F. Technical &amp; Operational Logs</h3>
+    <ul>
+      <li>Standard server request logs (such as IP address for rate-limiting AI requests, timestamps, HTTP status codes, and AI latency/token diagnostics) used solely to protect service reliability and prevent abuse.</li>
+      <li>KundliFlow does <strong>not</strong> include third-party advertising SDKs, ad trackers, or behavioral marketing pixels.</li>
+    </ul>
+
+    <h2>2. How We Use Your Information</h2>
+    <ol>
+      <li><strong>Compute Astronomical &amp; Vedic Charts:</strong> Calculate sidereal planetary positions (Swiss Ephemeris), D1–D60 divisional charts, Dashas, transits, Panchang, Horas, and Varshaphal.</li>
+      <li><strong>Power Jyotish Copilot:</strong> Ground AI answers in your computed chart data and classical rules.</li>
+      <li><strong>Sync &amp; Backup Across Devices:</strong> Authenticate your Google account and synchronize your profiles, journals, and milestones when enabled.</li>
+      <li><strong>Resolve Cities &amp; Time Zones:</strong> Look up birth or travel cities via offline city data, Android Geocoder, or Google Places / Time Zone APIs.</li>
+      <li><strong>Deliver Opt-In Notifications &amp; Widgets:</strong> Display home-screen sky widgets and optional local morning summaries (strictly opt-in, respecting your Quiet Hours).</li>
+      <li><strong>Maintain Security &amp; Reliability:</strong> Enforce API rate limits, handle reported AI responses, and troubleshoot errors.</li>
+    </ol>
+    <p>We <strong>never sell</strong> your personal data, birth details, journal notes, or chat conversations to third parties, and we <strong>never use</strong> your data for third-party targeted advertising.</p>
+
+    <h2>3. Third-Party Services &amp; Data Sharing</h2>
+    <ul>
+      <li><strong>Google Identity / Google Sign-In (<code>oauth2.googleapis.com</code>):</strong> To verify your Google ID token when you choose to sign in.</li>
+      <li><strong>Google Maps Platform (Places API &amp; Time Zone API):</strong> When you search for a city online or resolve a time zone from coordinates, your city query or coordinates are sent to Google Maps Platform under <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google's Privacy Policy</a>. Offline city lookup does not transmit queries to Google.</li>
+      <li><strong>DeepSeek (<code>api.deepseek.com</code>):</strong> When you submit a question in Jyotish Copilot, your prompt and relevant astrological chart calculations are transmitted over HTTPS to our backend and forwarded to DeepSeek's API solely to generate your answer, subject to <a href="https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html" target="_blank" rel="noopener">DeepSeek's Privacy Policy</a>. Please avoid sharing sensitive personal identifiers (government IDs, financial account numbers, or medical records) in AI prompts.</li>
+      <li><strong>Oracle Cloud Infrastructure (Hyderabad, India):</strong> Hosts our API server and SQLite database.</li>
+    </ul>
+
+    <h2>4. Data Storage, Security &amp; Retention</h2>
+    <ul>
+      <li><strong>Encryption in Transit:</strong> All communication between the App and our servers uses HTTPS/TLS encryption.</li>
+      <li><strong>Local Device Storage:</strong> Your chart bundles, preferences, journal entries, and chat history are stored locally in the App's private Android sandbox (<code>android:allowBackup="false"</code> disables automatic Android cloud backup of local app data).</li>
+      <li><strong>Exports:</strong> You may manually export your chart dossier (<code>.md</code>), Cosmic Blueprint image (<code>.png</code>), or vault backup (<code>.json</code>) using Android's system share sheet. Exported files are unencrypted and are your responsibility once saved or shared outside the App.</li>
+      <li><strong>Retention:</strong> We retain your account, profiles, journal entries, and chat history until you delete individual profiles, clear conversations, or delete your account. Server operational/rate-limit logs are retained for up to 30 days.</li>
+    </ul>
+
+    <h2>5. Your Rights &amp; How to Delete Your Data</h2>
+    <ul>
+      <li><strong>Delete a Profile:</strong> Delete any profile inside the App to remove its chart snapshot, daily cache, journal entries, milestones, and chat history from your device and server.</li>
+      <li><strong>Clear AI Conversation:</strong> In the Ask / Copilot tab, tap the menu (<code>⋮</code>) → <strong>Clear conversation</strong>.</li>
+      <li><strong>Wipe Local Device Data:</strong> In <strong>Settings &amp; Data Vault</strong>, tap <strong>Reset Local Data Vault &amp; Wipe Cache</strong>.</li>
+      <li><strong>Delete Your Account &amp; All Server Data:</strong>
+        <ul>
+          <li><strong>In-App:</strong> Go to <strong>Settings &amp; Data Vault → Delete Account &amp; Cloud Data</strong>.</li>
+          <li><strong>Online / Email:</strong> Follow the instructions at <a href="./delete-account.html">Delete Account &amp; Data</a> or email <a href="mailto:evertraillabs@gmail.com">evertraillabs@gmail.com</a> with the subject <code>KundliFlow Account Deletion Request</code>. We delete all server data within 7 business days (and always within 30 days).</li>
+        </ul>
+      </li>
+    </ul>
+    <p>
+      Depending on your jurisdiction (including India's Digital Personal Data Protection Act, 2023 (DPDP Act), EU/UK GDPR,
+      or California CCPA/CPRA), you may also have the right to access, correct, export (available natively in-app via JSON export),
+      or withdraw consent for processing your personal data by contacting <a href="mailto:evertraillabs@gmail.com">evertraillabs@gmail.com</a>.
+    </p>
+
+    <h2>6. Children's Privacy</h2>
+    <p>
+      KundliFlow is intended for users aged <strong>18 and older</strong> and is not directed to children under 13
+      (or minors under 18 in India without verifiable parental consent under the DPDP Act). We do not knowingly collect
+      personal information from children. If you believe a child has provided personal data through the App, please
+      contact <a href="mailto:evertraillabs@gmail.com">evertraillabs@gmail.com</a> and we will promptly delete it.
+    </p>
+
+    <h2>7. International Data Transfers</h2>
+    <p>
+      Our primary API server and database are hosted in <strong>Hyderabad, India</strong> (Oracle Cloud Infrastructure).
+      When you use optional features such as Google Sign-In, Google Places / Time Zone APIs, or Jyotish Copilot (DeepSeek API),
+      relevant data may be processed on servers outside India (including the United States, Singapore, or China depending on
+      third-party infrastructure) using HTTPS/TLS encryption in transit.
+    </p>
+
+    <h2>8. Changes to This Privacy Policy</h2>
+    <p>
+      We may update this Privacy Policy from time to time. Any material changes will be reflected by updating the
+      "Last Updated" date at the top of this page and, where appropriate, notifying you inside the App.
+    </p>
+
+    <h2>9. Contact &amp; Grievance Officer</h2>
+    <p>
+      For questions, privacy requests, or grievances (including under India's IT Rules / DPDP Act):<br />
+      <strong>Developer &amp; Grievance Officer:</strong> Krishna Kumar Singh<br />
+      <strong>Email:</strong> <a href="mailto:evertraillabs@gmail.com">evertraillabs@gmail.com</a><br />
+      <strong>Website:</strong> <a href="https://imkks.github.io/KundliFlow/">https://imkks.github.io/KundliFlow/</a>
+    </p>
+  </main>
+</body>
+</html>
