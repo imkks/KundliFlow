@@ -122,7 +122,10 @@ fun KundliFlowShell(
     liveSkyBandColor: Color = KundliColors.Gold,
     liveSkySubtitle: String? = null,
     activeYogasCount: Int = 0,
+    signedInName: String? = null,
     signedInEmail: String? = null,
+    authBusy: Boolean = false,
+    authMessage: String? = null,
     discoveryLitCount: Int = 0,
     discoveryTotalCount: Int = 24,
     activeDestination: MainDestination,
@@ -133,6 +136,8 @@ fun KundliFlowShell(
     onBackToToday: () -> Unit = {},
     onSelectProfile: (String) -> Unit = {},
     onAddProfile: () -> Unit = {},
+    onSignInWithGoogle: () -> Unit = {},
+    onSignOut: () -> Unit = {},
     onChangeDetailLevel: (String) -> Unit = {},
     onChangeChartStyle: (String) -> Unit = {},
     onOpenTodayWave: () -> Unit = {},
@@ -159,6 +164,7 @@ fun KundliFlowShell(
                 ObservatoryTopBar(
                     profileName = activeProfileName,
                     ascendantTag = activeAscendantTag,
+                    isSignedIn = !signedInEmail.isNullOrBlank(),
                     isProMode = isProMode,
                     showBackToTodayPill = showBackToTodayPill,
                     staleStatusLine = staleStatusLine,
@@ -202,6 +208,7 @@ fun KundliFlowShell(
                     ObservatoryTopBar(
                         profileName = activeProfileName,
                         ascendantTag = activeAscendantTag,
+                        isSignedIn = !signedInEmail.isNullOrBlank(),
                         isProMode = isProMode,
                         showBackToTodayPill = showBackToTodayPill,
                         staleStatusLine = staleStatusLine,
@@ -246,7 +253,10 @@ fun KundliFlowShell(
                 liveSkyBandLabel = liveSkyBandLabel,
                 liveSkyBandColor = liveSkyBandColor,
                 liveSkySubtitle = liveSkySubtitle,
+                signedInName = signedInName,
                 signedInEmail = signedInEmail,
+                authBusy = authBusy,
+                authMessage = authMessage,
                 discoveryLitCount = discoveryLitCount,
                 discoveryTotalCount = discoveryTotalCount,
                 onSelectProfile = {
@@ -257,6 +267,8 @@ fun KundliFlowShell(
                     showProfileHubSheet = false
                     onAddProfile()
                 },
+                onSignInWithGoogle = onSignInWithGoogle,
+                onSignOut = onSignOut,
                 onToggleProMode = { enablePro ->
                     onChangeDetailLevel(if (enablePro) "full" else "balanced")
                 },
@@ -286,6 +298,7 @@ fun KundliFlowShell(
 private fun ObservatoryTopBar(
     profileName: String,
     ascendantTag: String,
+    isSignedIn: Boolean,
     isProMode: Boolean,
     showBackToTodayPill: Boolean,
     staleStatusLine: String?,
@@ -325,19 +338,32 @@ private fun ObservatoryTopBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .background(KundliColors.Gold.copy(alpha = 0.16f))
-                            .border(1.dp, KundliColors.GoldHairline, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = initials,
-                            style = MonoCitationStyle.copy(fontWeight = FontWeight.SemiBold),
-                            color = KundliColors.Gold,
-                        )
+                    Box(modifier = Modifier.size(30.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .align(Alignment.Center)
+                                .clip(CircleShape)
+                                .background(KundliColors.Gold.copy(alpha = 0.16f))
+                                .border(1.dp, if (isSignedIn) KundliColors.Teal.copy(alpha = 0.7f) else KundliColors.GoldHairline, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = initials,
+                                style = MonoCitationStyle.copy(fontWeight = FontWeight.SemiBold),
+                                color = KundliColors.Gold,
+                            )
+                        }
+                        if (isSignedIn) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .align(Alignment.BottomEnd)
+                                    .clip(CircleShape)
+                                    .background(KundliColors.Teal)
+                                    .border(1.5.dp, KundliColors.Surface, CircleShape),
+                            )
+                        }
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -627,11 +653,16 @@ private fun ProfileHubSheetContent(
     liveSkyBandLabel: String?,
     liveSkyBandColor: Color,
     liveSkySubtitle: String?,
+    signedInName: String?,
     signedInEmail: String?,
+    authBusy: Boolean,
+    authMessage: String?,
     discoveryLitCount: Int,
     discoveryTotalCount: Int,
     onSelectProfile: (String) -> Unit,
     onAddProfile: () -> Unit,
+    onSignInWithGoogle: () -> Unit,
+    onSignOut: () -> Unit,
     onToggleProMode: (Boolean) -> Unit,
     onChangeChartStyle: (String) -> Unit,
     onOpenTodayWave: () -> Unit,
@@ -725,7 +756,127 @@ private fun ProfileHubSheetContent(
             }
         }
 
-        // 2. Orbit Switcher
+        // 2. Google Account & Cloud Sync Card
+        Surface(
+            color = KundliColors.SurfaceRecessed,
+            border = BorderStroke(
+                1.dp,
+                if (!signedInEmail.isNullOrBlank()) KundliColors.Teal.copy(alpha = 0.4f) else KundliColors.SubtleDivider,
+            ),
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (!signedInEmail.isNullOrBlank()) KundliColors.Teal.copy(alpha = 0.14f) else KundliColors.SurfaceAlt,
+                            )
+                            .border(
+                                1.dp,
+                                if (!signedInEmail.isNullOrBlank()) KundliColors.Teal.copy(alpha = 0.55f) else KundliColors.SubtleDivider,
+                                CircleShape,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "G",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = if (!signedInEmail.isNullOrBlank()) KundliColors.Teal else KundliColors.Gold,
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        if (!signedInEmail.isNullOrBlank()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = signedInName?.takeIf { it.isNotBlank() } ?: "Google Account",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = KundliColors.TextMain,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "● Synced",
+                                    style = MonoCitationStyle,
+                                    color = KundliColors.Teal,
+                                    maxLines = 1,
+                                )
+                            }
+                            Text(
+                                text = signedInEmail,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = KundliColors.TextMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        } else {
+                            Text(
+                                text = "Google Account Sync",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = KundliColors.TextMain,
+                            )
+                            Text(
+                                text = "Local device only · Sign in to sync charts",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = KundliColors.TextMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    if (!signedInEmail.isNullOrBlank()) {
+                        Surface(
+                            color = KundliColors.SurfaceAlt,
+                            border = BorderStroke(1.dp, KundliColors.SubtleDivider),
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier.clickable(enabled = !authBusy, onClick = onSignOut),
+                        ) {
+                            Text(
+                                text = "Sign out",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = KundliColors.TextMuted,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            )
+                        }
+                    } else {
+                        Surface(
+                            color = KundliColors.Gold,
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier.clickable(enabled = !authBusy, onClick = onSignInWithGoogle),
+                        ) {
+                            Text(
+                                text = if (authBusy) "Connecting…" else "Sign in",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = KundliColors.OrbInk,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                }
+                if (!authMessage.isNullOrBlank()) {
+                    Text(
+                        text = authMessage,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = KundliColors.Teal,
+                    )
+                }
+            }
+        }
+
+        // 3. Orbit Switcher
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),

@@ -776,6 +776,7 @@ class KundliViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update {
             it.copy(
                 signedInUser = null,
+                authMessage = null,
                 statusBanner = "Signed out. Local charts and journal entries remain safely on this device.",
             )
         }
