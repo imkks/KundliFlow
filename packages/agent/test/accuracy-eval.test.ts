@@ -16,11 +16,13 @@ import {
   EngineSession,
   ToolServer,
   buildChartOrientationCard,
+  buildForwardTimeline,
   computeDomainConvergenceMatrix,
   evaluateLifeEventsCalibration,
   type DomainConvergenceReport,
 } from '@astro/tools';
 import {
+  PROMPT_VERSION,
   extractJsonObject,
   routeLayer0,
   runAgentQuery,
@@ -819,6 +821,109 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
         expect(capturedDynamic[0]).not.toBe(capturedDynamic[1]);
         expect(capturedDynamic[0]).toContain('evaluating job switch');
         expect(capturedDynamic[1]).toContain('Different session summary');
+      } finally {
+        ws.close();
+      }
+    });
+  });
+
+  // =========================================================================
+  // 5. v4.0-CHRONOS: FUTURE TRANSIT INGRESSES, FORWARD TIMELINE & MONTH GROUNDING
+  // =========================================================================
+  describe('5. v4.0-chronos: Real Future Transit Ingresses, Forward Timeline & Month Grounding', () => {
+    it('pinpoints exact future Jupiter/Saturn sign ingresses and builds a strictly chronological 18-month Forward Timeline', async () => {
+      const { ws, engineSession } = setupGoldenChart();
+      try {
+        expect(PROMPT_VERSION).toBe('v4.0-chronos');
+
+        // 1. Real future slow-mover ingresses between 2026-12-01 and 2028-06-01
+        const ingresses = await engineSession.getSlowTransitIngresses('2026-12-01', '2028-06-01');
+        expect(ingresses.length).toBeGreaterThanOrEqual(1);
+        expect(ingresses.some((i) => i.planet === 'jupiter' || i.planet === 'saturn')).toBe(true);
+        for (const ing of ingresses) {
+          expect(ing.dateIso).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+          expect(ing.fromSign).not.toBe(ing.toSign);
+          expect(ing.toHouseFromLagna).toBeGreaterThanOrEqual(1);
+          expect(ing.toHouseFromLagna).toBeLessThanOrEqual(12);
+        }
+
+        // 2. Forward Timeline produces 3-4 strictly chronological phases + past calibration anchor
+        const tl = await buildForwardTimeline(ws, engineSession, 'career_vocation', {
+          referenceDateIso: '2026-12-03',
+          horizonMonths: 18,
+        });
+        expect(tl.phases.length).toBeGreaterThanOrEqual(2);
+        expect(tl.phases.length).toBeLessThanOrEqual(4);
+        expect(tl.pastCalibrationAnchor).toContain('Past AD shift on');
+        for (let i = 1; i < tl.phases.length; i++) {
+          expect(tl.phases[i]!.startUtc >= tl.phases[i - 1]!.startUtc).toBe(true);
+        }
+
+        // 3. inspect_convergence seeds those chronological phases directly into ToolServer.scannedWindows
+        const server = new ToolServer(ws, sharedKb, {}, engineSession);
+        const conv = await server.inspect_convergence('career_vocation', 2027, true, '2026-12-03');
+        expect(conv.items.some((it) => it.id.startsWith('timeline.career_vocation.'))).toBe(true);
+        expect(conv.items.some((it) => it.id === 'convergence.career_vocation.past_anchor')).toBe(true);
+        expect(server.getScannedWindows().length).toBeGreaterThanOrEqual(2);
+
+        // 4. inspect_dashas('vimshottari') without from/to returns current/upcoming periods + Level-3 PDs (NOT 1998 childhood!)
+        const dashasOut = server.inspect_dashas('vimshottari');
+        expect(dashasOut.items.some((it) => it.id.startsWith('vim.l3.'))).toBe(true);
+        expect(dashasOut.items.every((it) => !it.text.includes('1998-09-07..200'))).toBe(true);
+      } finally {
+        ws.close();
+      }
+    });
+
+    it('enforces Month+Year grounding: rejects hallucinated future months while approving human-friendly months inside observed ranges', async () => {
+      const { ws, engineSession } = setupGoldenChart();
+      try {
+        const server = new ToolServer(ws, sharedKb, {}, engineSession);
+        server.seedObservedEvidence(['lagna.sign'], ['Lagna taurus']);
+        server.seedScannedWindows([
+          {
+            id: 'timeline.career_vocation.2027-04-10',
+            startUtc: '2027-04-10',
+            endUtc: '2027-07-20',
+            lord: 'sun',
+            level: 3,
+            score: 82,
+            activatedHouses: [10],
+            reason: 'Peak career window',
+          },
+        ]);
+        const observed = server.getObservedEvidence();
+        const windows = server.getScannedWindows();
+
+        // Human-friendly "May 2027" falls inside 2027-04-10..2027-07-20 -> PASSES!
+        const groundedMonth: ComposedAnswer = {
+          responseType: 'chart_reading',
+          answer: 'For your Taurus Lagna, momentum builds sharply around May 2027.',
+          because: [{ claim: 'Taurus Lagna career peak', evidenceIds: ['lagna.sign'] }],
+          timing: [
+            {
+              windowId: 'timeline.career_vocation.2027-04-10',
+              startUtc: '2027-04-10',
+              endUtc: '2027-07-20',
+              summary: 'Peak career shift',
+            },
+          ],
+          uncertainty: '',
+          reflect: '',
+          followUps: [],
+        };
+        const okCheck = verifyComposedAnswer(groundedMonth, observed, windows, ws, { engineSession });
+        expect(okCheck.errors).toEqual([]);
+        expect(okCheck.valid).toBe(true);
+
+        // Hallucinated "December 2029" outside observed ranges -> REJECTED!
+        const hallucinatedMonth: ComposedAnswer = {
+          ...groundedMonth,
+          answer: 'For your Taurus Lagna, expect a dramatic jump in December 2029.',
+        };
+        const badCheck = verifyComposedAnswer(hallucinatedMonth, observed, windows, ws, { engineSession });
+        expect(badCheck.valid).toBe(false);
+        expect(badCheck.errors.some((e) => e.includes('Timeline month'))).toBe(true);
       } finally {
         ws.close();
       }

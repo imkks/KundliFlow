@@ -878,16 +878,22 @@ async function runAdversarialCritic(opts: {
       (r) =>
         `${r.label}: Confidence=${r.confidenceGrade} | ${r.natalPromise.summary} | ${r.dashaConvergence.summary} | ${r.transitGate.summary}${
           r.annualConfirmation ? ` | ${r.annualConfirmation.summary}` : ''
+        }${
+          r.forwardTimeline?.phases?.length
+            ? ` | Forward Timeline Phases: ${r.forwardTimeline.phases.map((p) => `[${p.id}] ${p.startUtc}..${p.endUtc} (${p.phaseTag}, ${p.dashaLabel})`).join(' ; ')}`
+            : ''
         }`,
     )
     .join('\n');
 
   const criticPrompt = `You are a strict Senior Jyotish Accuracy Auditor reviewing a draft AI response before it reaches the user.
-Audit against 4 criteria:
+Audit against 6 criteria:
 1. Omission Check: Did the draft ignore any MUST_DISCLOSE contradiction, cancellation (Bhanga/Manahoo/Shoola AK shield/Dwi-Janma), or 3-Plane disconnect?
 2. Subordination & Overclaiming Check: Does the confidence/verdict match the deterministic Convergence Matrix (no overpromising from Varshaphal when Natal Promise/Dashas are weak)?
 3. Timescale & Logic Check: Did it respect functional roles (never calling Yogakaraka malefic, never recommending malefic gemstones) and PVR Ch. 33 timescale matching?
 4. Grounding Check: Every planet, sign, date, and evidenceId in revisedAnswer MUST stay strictly within observed evidence.
+5. Timeline Specificity Audit: If the user asked a future/timing/decision question and observed evidence contains exact TIMELINE PHASE or Sign Ingress dates, reject vague prose ("the coming months") and revise to weave 2–4 concrete chronological turning points with exact observed windowIds in "timing".
+6. Anti-Fluff & Insight Audit: If the draft relies on generic horoscope clichés instead of naming the chart's actual Engine vs. Brake, 3-Plane tension, and a sharp past-anchor calibration question in "reflect", tighten it cleanly without inventing any facts.
 
 Respond ONLY with JSON:
 {"approved": true|false, "flaws": ["..."], "revisedAnswer": <only include full ComposedAnswer JSON if approved=false>}`;
@@ -1172,12 +1178,17 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
         routeDecision.secondarySkills.some((s) => s.id === 'year_ahead_timing');
       const targetYr = routeDecision.entities.years[0] ?? routeDecision.subLenses[0]?.targetYear;
 
-      const convOut = await server.inspect_convergence(routeDecision.primarySkill.id, targetYr, wantAnnual);
+      const convOut = await server.inspect_convergence(
+        routeDecision.primarySkill.id,
+        targetYr,
+        wantAnnual,
+        referenceDateIso,
+      );
       prefetchedTools.push(`inspect_convergence(${routeDecision.primarySkill.id})`);
       const convLines = convOut.items.map((i) => `[${i.id}] ${i.text}`).join('\n');
       if (convLines) {
         dynamicBlocks.push(
-          `## Pre-Computed Deterministic Convergence & Contradiction Dossier (Already Grounded)\n${convLines}\n(Do NOT repeat basic overview/functional lookups unless digging deeper into specific Vargas, Argala, SBC, or window_scan dates.)`,
+          `## Pre-Computed Deterministic Convergence & Chronological Timeline Dossier (Already Grounded)\n${convLines}\n(Note: TIMELINE PHASE IDs above are already seeded as valid timing windowIds—use up to 4 in chronological order inside "timing" and weave exact dates/ingresses into "answer". Do NOT repeat basic overview/functional lookups unless digging deeper into specific Vargas, Argala, SBC, or monthly Varshaphal.)`,
         );
       }
 
@@ -1488,6 +1499,7 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
       !signal?.aborted &&
       (Boolean(deep) ||
         routeDecision.lane === 'skill_compound' ||
+        routeDecision.timescale === 'annual_window' ||
         convReports.some((r) => r.mustDisclose.length > 0 || r.confidenceGrade !== 'High'));
 
     if (shouldRunCritic && finalComposed) {

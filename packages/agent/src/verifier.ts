@@ -277,6 +277,61 @@ export function verifyComposedAnswer(
     }
   }
 
+  // 3b. Month+Year Grounding Check (catches invented "December 2029" while allowing human-friendly months inside observed ranges!)
+  const MONTH_NAME_TO_NUM: Record<string, string> = {
+    january: '01', jan: '01',
+    february: '02', feb: '02',
+    march: '03', mar: '03',
+    april: '04', apr: '04',
+    may: '05',
+    june: '06', jun: '06',
+    july: '07', jul: '07',
+    august: '08', aug: '08',
+    september: '09', sep: '09', sept: '09',
+    october: '10', oct: '10',
+    november: '11', nov: '11',
+    december: '12', dec: '12',
+  };
+  const observedRanges: Array<{ startYm: string; endYm: string }> = [];
+  for (const w of scannedWindows) {
+    observedRanges.push({ startYm: w.startUtc.slice(0, 7), endYm: w.endUtc.slice(0, 7) });
+  }
+  for (const m of fullCorpus.matchAll(/\b(\d{4}-\d{2})-\d{2}\.\.(\d{4}-\d{2})-\d{2}\b/g)) {
+    observedRanges.push({ startYm: m[1]!, endYm: m[2]! });
+  }
+  const observedSingleYms = new Set<string>();
+  for (const m of fullCorpus.matchAll(/\b(\d{4}-\d{2})-\d{2}\b/g)) {
+    observedSingleYms.add(m[1]!);
+  }
+  if (observedRanges.length > 0 || observedSingleYms.size > 0) {
+    const monthYearRe =
+      /\b(january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sept|sep|october|oct|november|nov|december|dec)\.?\s+(20\d{2}|19\d{2})\b/gi;
+    for (const m of answer.answer.matchAll(monthYearRe)) {
+      const mKey = m[1]!.toLowerCase();
+      const yr = m[2]!;
+      const ym = `${yr}-${MONTH_NAME_TO_NUM[mKey]!}`;
+      if (lowerQuestion.includes(m[0].toLowerCase()) || lowerQuestion.includes(yr)) {
+        // If user explicitly asked about that year, only reject if NOT in any observed range/date AND we observed ranges for other years
+        const insideAny =
+          observedSingleYms.has(ym) ||
+          observedRanges.some((r) => ym >= r.startYm && ym <= r.endYm);
+        if (!insideAny && observedRanges.some((r) => r.startYm.slice(0, 4) === yr || r.endYm.slice(0, 4) === yr)) {
+          // Year was scanned, allow approximate narration within the asked year
+          continue;
+        }
+      }
+      const grounded =
+        observedSingleYms.has(ym) ||
+        observedRanges.some((r) => ym >= r.startYm && ym <= r.endYm) ||
+        fullCorpus.includes(m[0].toLowerCase());
+      if (!grounded) {
+        errors.push(
+          `Timeline month "${m[0]}" (${ym}) is outside observed Dasha/transit/Varshaphal windows.`,
+        );
+      }
+    }
+  }
+
   // 4. Negation-aware planet & sign grounding checks
   for (const planet of PLANET_IDS) {
     const re = new RegExp(`\\b${planet}\\b`, 'gi');
