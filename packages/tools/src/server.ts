@@ -411,11 +411,42 @@ export class ToolServer {
       const trHouse = tr ? Number(tr.args.houseFromLagna ?? 0) : 0;
       const trBindus = tr ? Number(tr.args.bindus ?? 28) : 28;
 
+      // Per-window future Jupiter + Saturn Double Transit evaluation (uses real midpoint ephemeris when available)
+      const pStart = String(p.start_utc).slice(0, 10);
+      const pEnd = String(p.end_utc).slice(0, 10);
+      const sMs = Date.parse(`${pStart}T12:00:00Z`);
+      const eMs = Date.parse(`${pEnd}T12:00:00Z`);
+      const midIso =
+        Number.isFinite(sMs) && Number.isFinite(eMs)
+          ? new Date(Math.floor((sMs + eMs) / 2)).toISOString().slice(0, 10)
+          : pStart;
+      const midSnap = this.engineSession?.getSlowTransitAtDateSync(midIso) ?? null;
+
+      let winDoubleTransit = doubleTransitActive;
+      let winSavBlocked = lowSavGateBlocked;
+      let midTransitNote = '';
+      if (midSnap) {
+        const mJupHits = getTransitEffectiveHousesWithRetro(
+          'jupiter',
+          midSnap.jupiter.houseFromLagna,
+          midSnap.jupiter.retrograde,
+        ).some((h) => targetAndLordHouses.has(h));
+        const mSatHits = getTransitEffectiveHousesWithRetro(
+          'saturn',
+          midSnap.saturn.houseFromLagna,
+          midSnap.saturn.retrograde,
+        ).some((h) => targetAndLordHouses.has(h));
+        winSavBlocked = midSnap.jupiter.sav < 25 || midSnap.saturn.sav < 25;
+        winDoubleTransit = mJupHits && mSatHits && !winSavBlocked;
+        midTransitNote = `, sky: Jup ${midSnap.jupiter.sign}(H${midSnap.jupiter.houseFromLagna},SAV ${midSnap.jupiter.sav}) + Sat ${midSnap.saturn.sign}(H${midSnap.saturn.houseFromLagna},SAV ${midSnap.saturn.sav})`;
+      }
+
       let score = activated.length * 25;
       if (targetHouses.has(trHouse)) score += 15;
       if (trBindus >= 30) score += 10;
       if (p.level === 2) score += 5;
-      if (doubleTransitActive) score += 12;
+      if (winDoubleTransit) score += 16;
+      if (winSavBlocked) score -= 10;
 
       // MD-AD Angular Resonance (Sambandha: 5/9 harmony vs 6/8 Shadashtaka / 2/12 drain)
       const axis =
@@ -426,8 +457,6 @@ export class ToolServer {
       if (axis?.harmony === 'challenging') score -= 6;
 
       // Multi-dasha convergence check (Yogini + Chara)
-      const pStart = String(p.start_utc).slice(0, 10);
-      const pEnd = String(p.end_utc).slice(0, 10);
       const yogMatch = yoginiPeriods.find(
         (y) => y.endDateIso >= pStart && y.startDateIso <= pEnd && y.lord === lord,
       );
@@ -440,11 +469,12 @@ export class ToolServer {
       const convNotes: string[] = [];
       if (yogMatch) convNotes.push(`Yogini=${yogMatch.name}`);
       if (charaMatch) convNotes.push(`Chara=${charaMatch.sign}`);
-      if (doubleTransitActive) convNotes.push('DoubleTransit(Jup+Sat Drishti)');
+      if (winDoubleTransit) convNotes.push('DoubleTransit(Jup+Sat Drishti)');
+      if (winSavBlocked) convNotes.push('SAV<25 brake');
       if (axis) convNotes.push(`MD-AD ${axis.axisLabel}(${axis.category})`);
 
       const reason = `L${p.level} ${lord} (${pStart}..${pEnd}) activates H[${activated.join(',') || 'none'}]${
-        tr ? `, transit H${trHouse} (${trBindus} bindus)` : ''
+        midTransitNote || (tr ? `, transit H${trHouse} (${trBindus} bindus)` : '')
       }${convNotes.length > 0 ? ` [${convNotes.join(', ')}]` : ''}`;
 
       windows.push({
@@ -459,8 +489,9 @@ export class ToolServer {
       });
     }
 
+    // Select highest-signal windows, then restore strict chronological order for clear timeline narration
     windows.sort((a, b) => b.score - a.score);
-    const topBatch = windows.slice(0, 5);
+    const topBatch = windows.slice(0, 5).sort((a, b) => a.startUtc.localeCompare(b.startUtc));
     const existingIds = new Set(this.scannedWindows.map((w) => w.id));
     for (const w of topBatch) {
       if (!existingIds.has(w.id)) {
@@ -1062,8 +1093,18 @@ export class ToolServer {
     varga?: string,
   ): ToolResult {
     if (!this.engineSession) return this.read('/periods/current');
-    const from = fromIso ?? '1900-01-01';
-    const to = toIso ?? '2150-01-01';
+    // Smart default horizon when omitted: [today - 6m .. today + 24m] so Vimshottari never truncates in childhood!
+    const nowDt = new Date();
+    const defaultFromDt = new Date(nowDt);
+    defaultFromDt.setUTCMonth(defaultFromDt.getUTCMonth() - 6);
+    const defaultToDt = new Date(nowDt);
+    defaultToDt.setUTCMonth(defaultToDt.getUTCMonth() + 24);
+    const pdToDt = new Date(nowDt);
+    pdToDt.setUTCMonth(pdToDt.getUTCMonth() + 18);
+
+    const from = fromIso ?? (system === 'vimshottari' ? defaultFromDt.toISOString().slice(0, 10) : '1900-01-01');
+    const to = toIso ?? (system === 'vimshottari' ? defaultToDt.toISOString().slice(0, 10) : '2150-01-01');
+    const pdCutoff = toIso ?? pdToDt.toISOString().slice(0, 10);
     const items: ToolItem[] = [];
 
     if (system === 'vimshottari') {
@@ -1101,16 +1142,14 @@ export class ToolServer {
             56,
           );
           items.push({ id: aId, kind: 'dasha', text: aText, evidence: [aId], tokens: estimateTokens(aText) });
-          if (fromIso && toIso) {
-            for (const pr of a.subPeriods ?? []) {
-              if (pr.endDateIso < from || pr.startDateIso > to) continue;
-              const pId = `vim.l3.${pr.lord}.${pr.startDateIso.slice(0, 10)}`;
-              const pText = capWords(
-                `Vimshottari ${m.lord}-${a.lord}-${pr.lord} PD: ${pr.startDateIso.slice(0, 10)}..${pr.endDateIso.slice(0, 10)}.`,
-                42,
-              );
-              items.push({ id: pId, kind: 'dasha', text: pText, evidence: [pId], tokens: estimateTokens(pText) });
-            }
+          for (const pr of a.subPeriods ?? []) {
+            if (pr.endDateIso < from || pr.startDateIso > pdCutoff) continue;
+            const pId = `vim.l3.${pr.lord}.${pr.startDateIso.slice(0, 10)}`;
+            const pText = capWords(
+              `Vimshottari ${m.lord}-${a.lord}-${pr.lord} PD: ${pr.startDateIso.slice(0, 10)}..${pr.endDateIso.slice(0, 10)}.`,
+              42,
+            );
+            items.push({ id: pId, kind: 'dasha', text: pText, evidence: [pId], tokens: estimateTokens(pText) });
           }
         }
       }
@@ -2473,15 +2512,30 @@ export class ToolServer {
     domainSkillId: string,
     targetYear?: number,
     includeAnnual?: boolean,
+    referenceDateIso?: string,
   ): Promise<ToolResult> {
     if (!this.engineSession) return this.paginate([], 8);
     const report = await computeDomainConvergenceMatrix(this.ws, this.engineSession, domainSkillId, {
       targetYear,
       includeAnnual,
+      referenceDateIso,
     });
     this.convergenceReports.push(report);
 
+    // Seed chronological forward-timeline phases directly into scannedWindows so response.timing[] is 100% grounded on Turn 1!
+    if (report.forwardTimeline?.seededWindows?.length) {
+      this.seedScannedWindows(report.forwardTimeline.seededWindows);
+    }
+
     const prefix = `convergence.${domainSkillId}`;
+    const tl = report.forwardTimeline;
+    const ingressLine =
+      tl && tl.ingresses.length > 0
+        ? tl.ingresses
+            .map((i) => `${i.planet} ${i.fromSign}->${i.toSign} on ${i.dateIso} (H${i.toHouseFromLagna}, SAV ${i.toSav}${i.retrograde ? 'R' : ''})`)
+            .join('; ')
+        : '';
+
     const items: ToolItem[] = [
       {
         id: `${prefix}.verdict`,
@@ -2525,6 +2579,36 @@ export class ToolServer {
             },
           ]
         : []),
+      ...(tl?.pastCalibrationAnchor
+        ? [
+            {
+              id: `${prefix}.past_anchor`,
+              kind: 'convergence',
+              text: capWords(`Past Calibration Anchor (for Intensive Verification reflect): ${tl.pastCalibrationAnchor}. Current: ${tl.currentAnchor}.`, 60),
+              evidence: [`${prefix}.past_anchor`],
+              tokens: 42,
+            },
+          ]
+        : []),
+      ...(ingressLine
+        ? [
+            {
+              id: `${prefix}.transit_ingresses`,
+              kind: 'convergence',
+              text: capWords(`Upcoming Slow-Mover Sign Ingresses (${tl!.fromIso}..${tl!.toIso}): ${ingressLine}.`, 64),
+              evidence: [`${prefix}.transit_ingresses`],
+              tokens: 44,
+            },
+          ]
+        : []),
+      ...(tl?.phases ?? []).map((p) => ({
+        id: p.id,
+        kind: 'timing_window' as const,
+        text: capWords(`TIMELINE PHASE [${p.id}] ${p.summary}`, 64),
+        strength: p.score,
+        evidence: [p.id],
+        tokens: 44,
+      })),
       ...report.mustDisclose.map((m) => ({
         id: `${prefix}.must_disclose.${m.code}`,
         kind: 'convergence',
@@ -2533,6 +2617,6 @@ export class ToolServer {
         tokens: 40,
       })),
     ];
-    return this.paginate(items, 16);
+    return this.paginate(items, 24);
   }
 }
