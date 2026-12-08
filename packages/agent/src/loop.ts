@@ -292,8 +292,34 @@ export const DEEP_AGENT_TOOLS: ToolDefinition[] = [
   },
   {
     name: 'inspect_sbc',
-    description: 'Inspect Sarvatobhadra Chakra (9x9 grid 3-line Vedha on Janma/Karma/Abhisheka/Manasa stars, Lagna/Moon Rasis, and Special Tithis) plus Transit Murthis (Swarna/Rajata/Taamra/Loha).',
+    description: 'Inspect Sarvatobhadra Chakra (9x9 grid 3-line Vedha on Janma/Karma/Abhisheka/Manasa stars, Lagna/Moon Rasis, and Special Tithis) plus Ingress-based Transit Murthis (Swarna/Rajata/Taamra/Loha).',
     parameters: { type: 'object', properties: {} },
+  },
+  {
+    name: 'inspect_bnn',
+    description: 'Inspect Bhrigu Nandi Nadi (BNN): Bhrigu Bindu midpoint, degree-ordered 1-5-9 elemental trinal karaka flows, 2nd/12th/7th/retro connections, and current slow-transit activations.',
+    parameters: {
+      type: 'object',
+      properties: {
+        focus: { type: 'string', description: 'Optional karaka focus: jupiter, saturn, venus, mars, mercury, moon, sun' },
+      },
+    },
+  },
+  {
+    name: 'inspect_micro_conditions',
+    description: 'Inspect natal classical micro-conditions: Graha Yuddha (planetary war winner/loser), Yogi/DuplicateYogi/Avayogi & Tithi Dagdha Rashi, Mrityu Bhaga hits, 64th Navamsha / 22nd Drekkana (Khara), and Ishta/Kashta Phala.',
+    parameters: { type: 'object', properties: {} },
+  },
+  {
+    name: 'inspect_precision_transits',
+    description: 'Scan exact-degree slow-mover transit hits (<=2.5° orb to natal points & Bhrigu Bindu), sign ingresses (with Moon Murthi house), Rx/Direct stations, and natal-activating eclipses across a date range.',
+    parameters: {
+      type: 'object',
+      properties: {
+        fromIso: { type: 'string', description: 'Optional YYYY-MM-DD start date (default: today)' },
+        toIso: { type: 'string', description: 'Optional YYYY-MM-DD end date (default: +18 months)' },
+      },
+    },
   },
   {
     name: 'inspect_family_vargas',
@@ -522,7 +548,13 @@ function describeToolForUser(tc: NativeToolCall): string {
     case 'inspect_longevity':
       return 'Checking Three-Pair Ayurdaya, Rudra, Trishoola Rasis & Shoola vulnerability windows';
     case 'inspect_sbc':
-      return 'Scanning Sarvatobhadra Chakra 3-line Vedha, Special Tithis & Transit Murthis';
+      return 'Scanning Sarvatobhadra Chakra 3-line Vedha, Special Tithis & Ingress Transit Murthis';
+    case 'inspect_bnn':
+      return `Analyzing Bhrigu Nandi Nadi 1-5-9 karaka flows & Bhrigu Bindu${a.focus ? ` (${String(a.focus)})` : ''}`;
+    case 'inspect_micro_conditions':
+      return 'Checking Graha Yuddha, Yogi/Avayogi, Mrityu Bhaga & 64th Navamsha micro-conditions';
+    case 'inspect_precision_transits':
+      return `Scanning exact-degree transit hits, stations & eclipses${a.fromIso ? ` (${String(a.fromIso)}..${String(a.toIso ?? '')})` : ''}`;
     case 'inspect_family_vargas':
       return `Checking family member divisional indicators${a.member ? ` (${String(a.member)})` : ''}`;
     case 'inspect_kn_rao_audit':
@@ -608,7 +640,16 @@ async function executeToolCall(server: ToolServer, tc: NativeToolCall): Promise<
     case 'inspect_longevity':
       return server.inspect_longevity();
     case 'inspect_sbc':
-      return server.inspect_sbc();
+      return await server.inspect_sbc();
+    case 'inspect_bnn':
+      return server.inspect_bnn(a.focus ? String(a.focus) : undefined);
+    case 'inspect_micro_conditions':
+      return server.inspect_micro_conditions();
+    case 'inspect_precision_transits':
+      return await server.inspect_precision_transits(
+        a.fromIso ? String(a.fromIso) : undefined,
+        a.toIso ? String(a.toIso) : undefined,
+      );
     case 'inspect_family_vargas':
       return server.inspect_family_vargas(a.member ? String(a.member) : undefined);
     case 'inspect_kn_rao_audit':
@@ -675,6 +716,8 @@ const CORE_TOOL_NAMES = new Set<string>([
   'compare_perspectives',
   'inspect_convergence',
   'inspect_life_events',
+  'inspect_bnn',
+  'inspect_micro_conditions',
 ]);
 
 const FAST_LOOKUP_TOOLS = new Set<string>([
@@ -878,16 +921,22 @@ async function runAdversarialCritic(opts: {
       (r) =>
         `${r.label}: Confidence=${r.confidenceGrade} | ${r.natalPromise.summary} | ${r.dashaConvergence.summary} | ${r.transitGate.summary}${
           r.annualConfirmation ? ` | ${r.annualConfirmation.summary}` : ''
+        }${
+          r.forwardTimeline?.phases?.length
+            ? ` | Forward Timeline Phases: ${r.forwardTimeline.phases.map((p) => `[${p.id}] ${p.startUtc}..${p.endUtc} (${p.phaseTag}, ${p.dashaLabel})`).join(' ; ')}`
+            : ''
         }`,
     )
     .join('\n');
 
   const criticPrompt = `You are a strict Senior Jyotish Accuracy Auditor reviewing a draft AI response before it reaches the user.
-Audit against 4 criteria:
+Audit against 6 criteria:
 1. Omission Check: Did the draft ignore any MUST_DISCLOSE contradiction, cancellation (Bhanga/Manahoo/Shoola AK shield/Dwi-Janma), or 3-Plane disconnect?
 2. Subordination & Overclaiming Check: Does the confidence/verdict match the deterministic Convergence Matrix (no overpromising from Varshaphal when Natal Promise/Dashas are weak)?
 3. Timescale & Logic Check: Did it respect functional roles (never calling Yogakaraka malefic, never recommending malefic gemstones) and PVR Ch. 33 timescale matching?
 4. Grounding Check: Every planet, sign, date, and evidenceId in revisedAnswer MUST stay strictly within observed evidence.
+5. Timeline Specificity Audit: If the user asked a future/timing/decision question and observed evidence contains exact TIMELINE PHASE or Sign Ingress dates, reject vague prose ("the coming months") and revise to weave 2–4 concrete chronological turning points with exact observed windowIds in "timing".
+6. Anti-Fluff & Insight Audit: If the draft relies on generic horoscope clichés instead of naming the chart's actual Engine vs. Brake, 3-Plane tension, and a sharp past-anchor calibration question in "reflect", tighten it cleanly without inventing any facts.
 
 Respond ONLY with JSON:
 {"approved": true|false, "flaws": ["..."], "revisedAnswer": <only include full ComposedAnswer JSON if approved=false>}`;
@@ -1172,13 +1221,65 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
         routeDecision.secondarySkills.some((s) => s.id === 'year_ahead_timing');
       const targetYr = routeDecision.entities.years[0] ?? routeDecision.subLenses[0]?.targetYear;
 
-      const convOut = await server.inspect_convergence(routeDecision.primarySkill.id, targetYr, wantAnnual);
+      // Compound multi-lens parallel prefetch (primary convergence + optional secondary domain convergence)
+      const secondarySkill = routeDecision.secondarySkills.find(
+        (s) => s.id !== routeDecision.primarySkill.id && s.id !== 'year_ahead_timing',
+      );
+      const [convOut, secConvOut] = await Promise.all([
+        server.inspect_convergence(
+          routeDecision.primarySkill.id,
+          targetYr,
+          wantAnnual,
+          referenceDateIso,
+        ),
+        secondarySkill
+          ? server.inspect_convergence(
+              secondarySkill.id,
+              targetYr,
+              false,
+              referenceDateIso,
+            )
+          : Promise.resolve(null),
+      ]);
       prefetchedTools.push(`inspect_convergence(${routeDecision.primarySkill.id})`);
       const convLines = convOut.items.map((i) => `[${i.id}] ${i.text}`).join('\n');
       if (convLines) {
         dynamicBlocks.push(
-          `## Pre-Computed Deterministic Convergence & Contradiction Dossier (Already Grounded)\n${convLines}\n(Do NOT repeat basic overview/functional lookups unless digging deeper into specific Vargas, Argala, SBC, or window_scan dates.)`,
+          `## Pre-Computed Deterministic Convergence & Chronological Timeline Dossier (Already Grounded)\n${convLines}\n(Note: TIMELINE PHASE IDs above are already seeded as valid timing windowIds—use up to 4 in chronological order inside "timing" and weave exact dates/ingresses into "answer". Do NOT repeat basic overview/functional lookups unless digging deeper into specific Vargas, Argala, SBC, or monthly Varshaphal.)`,
         );
+      }
+      if (secConvOut && secondarySkill) {
+        prefetchedTools.push(`inspect_convergence(${secondarySkill.id})`);
+        const secLines = secConvOut.items
+          .filter((i) => i.id.endsWith('.summary') || i.id.includes('.promise') || i.id.includes('.must_disclose'))
+          .slice(0, 4)
+          .map((i) => `[${i.id}] ${i.text}`)
+          .join('\n');
+        if (secLines) {
+          dynamicBlocks.push(`## Secondary Lens Convergence (${secondarySkill.title})\n${secLines}`);
+        }
+      }
+
+      // Inject Micro-Conditions & Top-5 Fired Domain Classical Rules into Turn 1
+      const microOut = server.inspect_micro_conditions();
+      prefetchedTools.push('inspect_micro_conditions()');
+      const microLines = microOut.items.map((i) => `[${i.id}] ${i.text}`).join('\n');
+      if (microLines) {
+        dynamicBlocks.push(`## Chart Micro-Conditions (Graha Yuddha, Yogi/Avayogi, Mrityu Bhaga, 64th D9)\n${microLines}`);
+      }
+
+      const ruleFilters =
+        routeDecision.topicId && routeDecision.topicId !== 'general'
+          ? { theme: routeDecision.topicId }
+          : {};
+      let ruleOut = server.find('', 'findings', ruleFilters);
+      if (ruleOut.items.length === 0 && routeDecision.topicId && routeDecision.topicId !== 'general') {
+        ruleOut = server.find('', 'findings', {});
+      }
+      const topRuleLines = ruleOut.items.slice(0, 5).map((i) => `[${i.id}] ${i.text}`).join('\n');
+      if (topRuleLines) {
+        prefetchedTools.push(`find(findings:${routeDecision.topicId || 'all'})`);
+        dynamicBlocks.push(`## Top Fired Classical YAML Rules (Already Grounded)\n${topRuleLines}`);
       }
 
       // Conditionally pre-fetch retrospective life_events calibration ONLY on timing/career/marriage/birthtime/longevity queries
@@ -1488,6 +1589,7 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
       !signal?.aborted &&
       (Boolean(deep) ||
         routeDecision.lane === 'skill_compound' ||
+        routeDecision.timescale === 'annual_window' ||
         convReports.some((r) => r.mustDisclose.length > 0 || r.confidenceGrade !== 'High'));
 
     if (shouldRunCritic && finalComposed) {
@@ -1530,9 +1632,10 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
           ? 'conceptual'
           : 'level3_verified';
 
+      const { synthesis_plan: _sp, ...publicComposed } = finalComposed;
       return {
         mode,
-        response: finalComposed,
+        response: publicComposed,
         trace,
         observedEvidenceIds: Array.from(server.getObservedEvidence().ids),
         activeSkills: Array.from(activeSkillIds),

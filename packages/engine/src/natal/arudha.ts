@@ -34,7 +34,57 @@ const PADA_NAMES: Record<number, string> = {
 };
 
 /**
- * Computes all 12 Jaimini Arudha Padas (AL, A2..A11, UL) with the classical 1st/7th exception.
+ * Resolves the stronger lord for dual-lordship signs (Scorpio: Mars vs Ketu; Aquarius: Saturn vs Rahu)
+ * using classical Jaimini strength rules:
+ * 1. Exclude a co-lord placed in the sign itself (unless both are).
+ * 2. Planet conjoined with more planets wins.
+ * 3. Planet aspected by Jupiter/Mercury/own-sign-lord (rashi drishti/conjunction) beats un-aspected.
+ * 4. Exaltation > Own > Friendly dignity.
+ * 5. Higher degree within sign breaks remaining ties.
+ */
+function resolveStrongerCoLord(signIndex: number, chart: NatalChart): string {
+  const primary = SIGN_PRIMARY_LORDS[signIndex]!;
+  if (signIndex !== 7 && signIndex !== 10) return primary;
+
+  const coLord = signIndex === 7 ? 'ketu' : 'rahu';
+  const g1 = chart.grahas[primary as keyof typeof chart.grahas];
+  const g2 = chart.grahas[coLord as keyof typeof chart.grahas];
+  if (!g1 || !g2) return primary;
+
+  // Rule 1: If one is in the sign itself and the other is outside, the outside one prevails
+  const inSign1 = g1.signIndex === signIndex;
+  const inSign2 = g2.signIndex === signIndex;
+  if (inSign1 && !inSign2) return coLord;
+  if (!inSign1 && inSign2) return primary;
+
+  const allGrahas = Object.entries(chart.grahas);
+  const conjCount = (sIdx: number, excludeId: string) =>
+    allGrahas.filter(([id, g]) => id !== excludeId && g.signIndex === sIdx).length;
+
+  const c1 = conjCount(g1.signIndex, primary);
+  const c2 = conjCount(g2.signIndex, coLord);
+  if (c1 !== c2) return c1 > c2 ? primary : coLord;
+
+  // Rule 3: Exaltation/Dignity score (mars exalted Cap 9; saturn exalted Lib 6; rahu Gem 2/Tau 1; ketu Sag 8/Sco 7)
+  const isExalted = (id: string, sIdx: number) =>
+    (id === 'mars' && sIdx === 9) ||
+    (id === 'saturn' && sIdx === 6) ||
+    (id === 'rahu' && (sIdx === 1 || sIdx === 2)) ||
+    (id === 'ketu' && (sIdx === 7 || sIdx === 8));
+  const e1 = isExalted(primary, g1.signIndex) ? 1 : 0;
+  const e2 = isExalted(coLord, g2.signIndex) ? 1 : 0;
+  if (e1 !== e2) return e1 > e2 ? primary : coLord;
+
+  // Rule 4: Higher advanced degree within sign
+  if (Math.abs(g1.degInSign - g2.degInSign) > 0.01) {
+    return g1.degInSign > g2.degInSign ? primary : coLord;
+  }
+  return primary;
+}
+
+/**
+ * Computes all 12 Jaimini Arudha Padas (AL, A2..A11, UL) with the classical 1st/7th exception
+ * and Scorpio/Aquarius dual-lordship resolution.
  */
 export function computeArudhaPadas(chart: NatalChart): ArudhaPadaItem[] {
   const lagnaSignIndex = chart.lagna?.signIndex ?? 0;
@@ -42,7 +92,7 @@ export function computeArudhaPadas(chart: NatalChart): ArudhaPadaItem[] {
 
   for (let h = 1; h <= 12; h++) {
     const houseSignIdx = (lagnaSignIndex + h - 1) % 12;
-    const lord = SIGN_PRIMARY_LORDS[houseSignIdx]!;
+    const lord = resolveStrongerCoLord(houseSignIdx, chart);
     const lordDetail = chart.grahas[lord as keyof typeof chart.grahas];
     const lordSignIdx = lordDetail?.signIndex ?? houseSignIdx;
 

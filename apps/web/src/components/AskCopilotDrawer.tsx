@@ -199,7 +199,7 @@ export const AskCopilotDrawer: React.FC<AskCopilotDrawerProps> = ({
     setMessages((prev) => [...prev, userMsg]);
     setInput('');
     setSending(true);
-    setLiveSteps([{ id: 'init', text: 'Connecting to KundliFlow Jyotish engine…', kind: 'trace' }]);
+    setLiveSteps([{ id: 'init', text: 'Connecting to Astoraya Jyotish engine…', kind: 'trace' }]);
 
     const collectedToolSteps: string[] = [];
 
@@ -291,7 +291,7 @@ export const AskCopilotDrawer: React.FC<AskCopilotDrawerProps> = ({
         {
           id: `e-${Date.now()}`,
           role: 'assistant',
-          text: `Could not reach MyAstro AI (${err?.message ?? 'offline'}). Make sure @astro/api is running.`,
+          text: `Could not reach Astoraya AI (${err?.message ?? 'offline'}). Make sure @astro/api is running.`,
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           retryQuestion: q,
           error: true,

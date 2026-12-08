@@ -20,26 +20,32 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.PersonOutline
+import androidx.compose.material.icons.rounded.Savings
+import androidx.compose.material.icons.rounded.WbTwilight
+import androidx.compose.material.icons.rounded.WorkOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,18 +57,28 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kundliflow.app.data.local.StoredAuthUser
 import com.kundliflow.app.data.mapper.BundleMappers
 import com.kundliflow.app.data.remote.GooglePlacesService
 import com.kundliflow.app.data.remote.OfflineCityItem
 import com.kundliflow.app.data.remote.ResolvedPlace
+import com.kundliflow.app.ui.common.AstorayaEmblem
 import com.kundliflow.app.ui.common.BirthDatePickerField
 import com.kundliflow.app.ui.common.BirthTimePickerField
 import com.kundliflow.app.ui.common.PlacePickerSheet
 import com.kundliflow.app.ui.discovery.DiscoveryPathEngine
 import com.kundliflow.app.ui.theme.KundliColors
+import com.kundliflow.app.ui.theme.MonoCitationStyle
 import com.kundliflow.app.ui.theme.TelemetryNumberStyle
 import java.time.LocalDate
 import java.util.Locale
@@ -75,6 +91,22 @@ data class OnboardingResult(
     val cityName: String,
     val ayanamsa: String,
     val goals: List<String>,
+)
+
+private data class GoalChoice(
+    val id: String,
+    val label: String,
+    val subtitle: String,
+    val icon: ImageVector,
+)
+
+private val ONBOARDING_GOALS = listOf(
+    GoalChoice("career", "Career", "Vocation & timing", Icons.Rounded.WorkOutline),
+    GoalChoice("relationships", "Relationships", "Bonds & resonance", Icons.Rounded.FavoriteBorder),
+    GoalChoice("money", "Wealth", "Growth & stability", Icons.Rounded.Savings),
+    GoalChoice("home_family", "Home", "Roots & sanctuary", Icons.Rounded.Home),
+    GoalChoice("understanding_myself", "Self", "Core blueprint", Icons.Rounded.PersonOutline),
+    GoalChoice("daily_rhythm", "Daily Sky", "Horas & focus", Icons.Rounded.WbTwilight),
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -92,12 +124,13 @@ fun OnboardingFlow(
     onComputeProfile: (OnboardingResult, ResolvedPlace) -> Unit,
     onComplete: () -> Unit,
 ) {
+    val context = LocalContext.current
     var step by remember { mutableIntStateOf(1) } // 1..6
     val selectedGoals = remember { mutableStateListOf<String>() }
     var name by remember { mutableStateOf(signedInUser?.name ?: "") }
     var timeCertainty by remember { mutableStateOf("exact") }
     var birthDate by remember { mutableStateOf("1998-09-07") }
-    var birthTime by remember { mutableStateOf("23:20:34") }
+    var birthTime by remember { mutableStateOf("23:20:00") }
     var selectedPlace by remember {
         mutableStateOf(
             offlineCities.firstOrNull()?.let { ResolvedPlace(it.name, it.lat, it.lon, it.tzId) }
@@ -109,9 +142,7 @@ fun OnboardingFlow(
     var showPlacePicker by remember { mutableStateOf(false) }
     var triadTappedCount by remember { mutableIntStateOf(0) }
     var testYear by remember { mutableStateOf<Int?>(null) }
-    val context = LocalContext.current
 
-    // Advance from Step 4 (Constellation Compute) to Step 5 once real bundle arrives
     LaunchedEffect(computedLevel1Json, step) {
         if (step == 4 && computedLevel1Json != null) {
             step = 5
@@ -131,476 +162,668 @@ fun OnboardingFlow(
             ?: "Current Chapter · Vimshottari Active"
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(KundliColors.BgInk)
+            .drawBehind {
+                drawRect(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            KundliColors.Gold.copy(alpha = 0.09f),
+                            KundliColors.Teal.copy(alpha = 0.04f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(size.width * 0.5f, size.height * 0.12f),
+                        radius = size.width * 0.85f,
+                    ),
+                )
+            }
             .statusBarsPadding()
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+            .navigationBarsPadding(),
     ) {
-        // Serene Brand Header & Celestial Progress Track (Stitch onboarding.png)
         Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 20.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(CircleShape)
-                    .background(KundliColors.SurfaceRecessed)
-                    .border(1.5.dp, KundliColors.Gold, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("✦", style = MaterialTheme.typography.headlineSmall, color = KundliColors.Gold)
-            }
-            Text("KUNDLIFLOW", style = MaterialTheme.typography.headlineMedium, color = KundliColors.TextMain)
-            Text(
-                text = "A quiet Vedic almanac grounded in your exact sky",
-                style = MaterialTheme.typography.bodySmall,
-                color = KundliColors.TextMuted,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(4.dp))
+            // Top Minimal Status Strip: Connected Google Pill + Sleek Dot Progress
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text("STEP $step OF 6", style = MaterialTheme.typography.labelSmall, color = KundliColors.Gold)
-                Text("Natal Horizon", style = MaterialTheme.typography.labelSmall, color = KundliColors.TextMuted)
-            }
-            LinearProgressIndicator(
-                progress = { step / 6f },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(5.dp)
-                    .clip(RoundedCornerShape(3.dp)),
-                color = KundliColors.Gold,
-                trackColor = KundliColors.Surface,
-            )
-        }
-
-        when (step) {
-            1 -> {
-                Surface(
-                    color = KundliColors.Surface,
-                    border = BorderStroke(1.dp, KundliColors.GoldHairline),
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                    .padding(top = 12.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (signedInUser != null) {
+                    Surface(
+                        color = KundliColors.Surface,
+                        border = BorderStroke(1.dp, KundliColors.Teal.copy(alpha = 0.4f)),
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.weight(1f, fill = false),
                     ) {
-                        if (signedInUser != null) {
-                            Surface(
-                                color = KundliColors.SurfaceRecessed,
-                                border = BorderStroke(1.dp, KundliColors.Teal.copy(alpha = 0.55f)),
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Column(modifier = Modifier.padding(14.dp)) {
-                                    Text("● SIGNED IN FOR CLOUD SYNC", style = MaterialTheme.typography.labelSmall, color = KundliColors.Teal)
-                                    Text("${signedInUser.name} · ${signedInUser.email}", style = MaterialTheme.typography.bodySmall, color = KundliColors.TextMain)
-                                }
-                            }
-                            Button(
-                                onClick = {
-                                    if (name.isBlank()) name = signedInUser.name
-                                    step = 2
-                                },
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.fillMaxWidth().height(48.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = KundliColors.Gold, contentColor = KundliColors.OrbInk),
-                            ) {
-                                Text("Continue as ${signedInUser.name} →", style = MaterialTheme.typography.labelLarge)
-                            }
-                        } else {
-                            Button(
-                                onClick = onSignInWithGoogle,
-                                enabled = !authBusy,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.fillMaxWidth().height(48.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = KundliColors.SurfaceRecessed, contentColor = KundliColors.TextMain),
-                                border = BorderStroke(1.dp, KundliColors.GoldHairline),
-                            ) {
-                                Text(if (authBusy) "Connecting to Google…" else "Continue with Google (Sync across devices)")
-                            }
-                            Text("or continue privately on this device", style = MaterialTheme.typography.labelSmall, color = KundliColors.TextMuted)
-                            Button(
-                                onClick = { step = 2 },
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.fillMaxWidth().height(48.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = KundliColors.Gold, contentColor = KundliColors.OrbInk),
-                            ) {
-                                Text("✦ Start Privately (Local-First) →", style = MaterialTheme.typography.labelLarge)
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                Icon(Icons.Rounded.Lock, contentDescription = null, tint = KundliColors.Teal, modifier = Modifier.size(13.dp))
-                                Text("Private device vault · No account required", style = MaterialTheme.typography.labelSmall, color = KundliColors.Teal)
-                            }
-                        }
-                        if (!authMessage.isNullOrBlank()) {
-                            Text(authMessage, style = MaterialTheme.typography.bodySmall, color = KundliColors.Teal, textAlign = TextAlign.Center)
-                        }
-                    }
-                }
-
-                // Local-First Privacy Architecture Card (Stitch onboarding.png)
-                Surface(
-                    color = KundliColors.Surface,
-                    border = BorderStroke(1.dp, KundliColors.SubtleDivider),
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        Surface(
-                            color = KundliColors.SurfaceRecessed,
-                            border = BorderStroke(1.dp, KundliColors.Teal.copy(alpha = 0.35f)),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.size(36.dp),
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = KundliColors.Teal, modifier = Modifier.size(18.dp))
-                            }
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text("Local-First Privacy Architecture", style = MaterialTheme.typography.titleSmall, color = KundliColors.Teal)
                             Text(
-                                text = "Reflections stay on this device unless you sign in for cloud sync. Birth details are sent over HTTPS to compute your Swiss Ephemeris Lahiri chart.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = KundliColors.TextMuted,
+                                text = "G",
+                                style = MonoCitationStyle.copy(fontWeight = FontWeight.Bold),
+                                color = KundliColors.Teal,
+                            )
+                            Text(
+                                text = signedInUser.email.ifBlank { signedInUser.name },
+                                style = MonoCitationStyle,
+                                color = KundliColors.TextMain,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "• SYNCED",
+                                style = MonoCitationStyle,
+                                color = KundliColors.Teal,
+                                maxLines = 1,
                             )
                         }
                     }
+                    Spacer(Modifier.width(10.dp))
+                } else {
+                    Text(
+                        text = "STEP $step / 6",
+                        style = MonoCitationStyle,
+                        color = KundliColors.TextDim,
+                    )
                 }
 
-                // Legal links required in-app by Google Play policy
+                // Minimalist 6-dot progress track
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(
-                        onClick = {
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://astoraya.com/privacy.html")))
-                            }
-                        },
-                    ) {
-                        Text("Privacy Policy", style = MaterialTheme.typography.labelSmall, color = KundliColors.Teal)
-                    }
-                    Text("·", style = MaterialTheme.typography.labelSmall, color = KundliColors.TextMuted)
-                    TextButton(
-                        onClick = {
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://astoraya.com/terms.html")))
-                            }
-                        },
-                    ) {
-                        Text("Terms & Disclaimer", style = MaterialTheme.typography.labelSmall, color = KundliColors.Teal)
-                    }
-                }
-            }
-
-            2 -> {
-                Text("What brings you here?", style = MaterialTheme.typography.headlineSmall, color = KundliColors.TextMain)
-                Text("Pick up to 2 — this shapes your Discovery path.", style = MaterialTheme.typography.bodySmall, color = KundliColors.TextMuted)
-                val goals = listOf(
-                    "career" to "Career",
-                    "relationships" to "Relationships",
-                    "home_family" to "Home & family",
-                    "money" to "Money",
-                    "understanding_myself" to "Understanding myself",
-                    "daily_rhythm" to "Daily rhythm",
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    goals.forEach { (id, label) ->
-                        val active = selectedGoals.contains(id)
-                        FilterChip(
-                            selected = active,
-                            onClick = {
-                                if (active) selectedGoals.remove(id)
-                                else if (selectedGoals.size < 2) selectedGoals.add(id)
-                            },
-                            label = { Text(label) },
+                    (1..6).forEach { dot ->
+                        val active = dot == step
+                        val passed = dot < step
+                        Box(
+                            modifier = Modifier
+                                .height(4.dp)
+                                .width(if (active) 18.dp else 5.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    when {
+                                        active -> KundliColors.Gold
+                                        passed -> KundliColors.Teal.copy(alpha = 0.7f)
+                                        else -> KundliColors.SubtleDivider.copy(alpha = 0.35f)
+                                    },
+                                ),
                         )
                     }
                 }
-                Button(
-                    onClick = { step = 3 },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = KundliColors.Gold, contentColor = KundliColors.OrbInk),
-                ) {
-                    Text("Next")
-                }
             }
 
-            3 -> {
-                Surface(
-                    color = KundliColors.Surface,
-                    border = BorderStroke(1.dp, KundliColors.GoldHairline),
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
+            // Main Scrollable Content
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                // Luminous Astoraya Brand Hero (full on step 1, compact on steps 2..6)
+                if (step == 1) {
                     Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 18.dp, bottom = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("EXACT EPHEMERIS INPUTS", style = MaterialTheme.typography.labelSmall, color = KundliColors.TextMuted)
-                            Text("YOUR BIRTH SKY", style = MaterialTheme.typography.headlineSmall, color = KundliColors.Gold)
-                        }
-                        OutlinedTextField(
-                            value = name,
-                            onValueChange = { name = it },
-                            label = { Text("Full Name") },
-                            placeholder = { Text("Priya Sharma") },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
+                        AstorayaEmblem(size = 76.dp)
+                        Text(
+                            text = "Astoraya",
+                            style = MaterialTheme.typography.displaySmall,
+                            color = KundliColors.TextMain,
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text("TIME CERTAINTY", style = MaterialTheme.typography.labelSmall, color = KundliColors.TextMuted)
-                            Text("affects Lagna accuracy", style = MaterialTheme.typography.labelSmall, color = KundliColors.TextMuted)
+                        Text(
+                            text = "Your living Vedic observatory",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = KundliColors.TextMuted,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        AstorayaEmblem(size = 34.dp)
+                        Column {
+                            Text("Astoraya", style = MaterialTheme.typography.titleMedium, color = KundliColors.TextMain)
+                            Text("Vedic Observatory", style = MonoCitationStyle, color = KundliColors.TextDim)
                         }
-                        // Unified 3-Segment Certainty Track (Stitch onboarding.png)
+                    }
+                }
+
+                when (step) {
+                    1 -> {
                         Surface(
-                            color = KundliColors.SurfaceRecessed,
-                            border = BorderStroke(1.dp, KundliColors.SubtleDivider),
-                            shape = RoundedCornerShape(12.dp),
+                            color = KundliColors.Surface,
+                            border = BorderStroke(1.dp, KundliColors.GoldHairline),
+                            shape = RoundedCornerShape(20.dp),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Row(modifier = Modifier.padding(3.dp)) {
-                                listOf("exact" to "● Exact", "approx" to "±15 mins", "unknown" to "Unknown").forEach { (id, label) ->
-                                    val active = timeCertainty == id
+                            Column(
+                                modifier = Modifier.padding(20.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                if (signedInUser != null) {
+                                    Text(
+                                        text = "Welcome back, ${signedInUser.name.substringBefore(" ")}",
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        color = KundliColors.TextMain,
+                                    )
+                                    Text(
+                                        text = "Your charts and reflections stay synced under ${signedInUser.email}.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = KundliColors.TextMuted,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                    Button(
+                                        onClick = {
+                                            if (name.isBlank()) name = signedInUser.name
+                                            step = 2
+                                        },
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = KundliColors.Gold, contentColor = KundliColors.OrbInk),
+                                    ) {
+                                        Text("Continue →", style = MaterialTheme.typography.labelLarge)
+                                    }
+                                } else {
+                                    Button(
+                                        onClick = onSignInWithGoogle,
+                                        enabled = !authBusy,
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = KundliColors.Gold,
+                                            contentColor = KundliColors.OrbInk,
+                                        ),
+                                    ) {
+                                        Text(
+                                            text = if (authBusy) "Connecting to Google…" else "Continue with Google",
+                                            style = MaterialTheme.typography.labelLarge,
+                                        )
+                                    }
                                     Surface(
-                                        color = if (active) KundliColors.SurfaceAlt else Color.Transparent,
-                                        border = if (active) BorderStroke(1.dp, KundliColors.GoldHairline) else null,
-                                        shape = RoundedCornerShape(9.dp),
+                                        color = KundliColors.SurfaceRecessed,
+                                        border = BorderStroke(1.dp, KundliColors.SubtleDivider),
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .clickable { step = 2 },
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = "Continue privately on this device →",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = KundliColors.TextMain,
+                                            )
+                                        }
+                                    }
+                                }
+                                if (!authMessage.isNullOrBlank()) {
+                                    Text(
+                                        text = authMessage,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = KundliColors.Teal,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    2 -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("What brings you here?", style = MaterialTheme.typography.headlineMedium, color = KundliColors.TextMain)
+                            Text("Choose up to 2 areas to personalize your Kundli view.", style = MaterialTheme.typography.bodySmall, color = KundliColors.TextMuted)
+                        }
+                        ONBOARDING_GOALS.chunked(2).forEach { pair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                pair.forEach { goal ->
+                                    val active = selectedGoals.contains(goal.id)
+                                    Surface(
+                                        color = if (active) KundliColors.Gold.copy(alpha = 0.12f) else KundliColors.Surface,
+                                        border = BorderStroke(1.dp, if (active) KundliColors.Gold else KundliColors.SubtleDivider),
+                                        shape = RoundedCornerShape(16.dp),
                                         modifier = Modifier
                                             .weight(1f)
-                                            .clickable { timeCertainty = id },
+                                            .clickable {
+                                                if (active) selectedGoals.remove(goal.id)
+                                                else if (selectedGoals.size < 2) selectedGoals.add(goal.id)
+                                            },
                                     ) {
-                                        Box(
-                                            modifier = Modifier.padding(vertical = 8.dp),
-                                            contentAlignment = Alignment.Center,
+                                        Column(
+                                            modifier = Modifier.padding(14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
                                         ) {
+                                            Icon(
+                                                imageVector = goal.icon,
+                                                contentDescription = null,
+                                                tint = if (active) KundliColors.Gold else KundliColors.TextMuted,
+                                                modifier = Modifier.size(20.dp),
+                                            )
                                             Text(
-                                                text = label,
+                                                text = goal.label,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = if (active) KundliColors.Gold else KundliColors.TextMain,
+                                            )
+                                            Text(
+                                                text = goal.subtitle,
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = if (active) KundliColors.Gold else KundliColors.TextMuted,
-                                                maxLines = 1,
+                                                color = KundliColors.TextMuted,
                                             )
                                         }
                                     }
                                 }
                             }
                         }
-
-                        BirthDatePickerField(
-                            birthDateIso = birthDate,
-                            onDateSelected = { birthDate = it },
-                        )
-                        if (timeCertainty != "unknown") {
-                            BirthTimePickerField(
-                                birthTimeHms = birthTime,
-                                allowSeconds = timeCertainty == "exact",
-                                onTimeSelected = { birthTime = it },
-                            )
-                        }
-
-                        // Recessed Birth City Picker + Coordinates Bar
-                        Surface(
-                            color = KundliColors.SurfaceRecessed,
-                            border = BorderStroke(1.dp, KundliColors.GoldHairline),
+                        Button(
+                            onClick = { step = 3 },
                             shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { showPlacePicker = true },
+                            modifier = Modifier.fillMaxWidth().height(50.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = KundliColors.Gold, contentColor = KundliColors.OrbInk),
                         ) {
-                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text("BIRTH CITY (PLACES / GPS)", style = MaterialTheme.typography.labelSmall, color = KundliColors.Gold)
-                                Text(selectedPlace.name, style = MaterialTheme.typography.titleMedium, color = KundliColors.TextMain)
-                                Text(
-                                    text = String.format(Locale.US, "%.2f° N, %.2f° E · %s · %s", selectedPlace.lat, selectedPlace.lon, selectedPlace.tzId, ayanamsa.uppercase()),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = KundliColors.Teal,
+                            Text("Continue →", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+
+                    3 -> {
+                        Surface(
+                            color = KundliColors.Surface,
+                            border = BorderStroke(1.dp, KundliColors.GoldHairline),
+                            shape = RoundedCornerShape(20.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column {
+                                        Text("YOUR BIRTH SKY", style = MonoCitationStyle, color = KundliColors.Gold)
+                                        Text("Exact Ephemeris Inputs", style = MaterialTheme.typography.headlineSmall, color = KundliColors.TextMain)
+                                    }
+                                    Surface(
+                                        color = KundliColors.SurfaceRecessed,
+                                        border = BorderStroke(1.dp, KundliColors.SubtleDivider),
+                                        shape = RoundedCornerShape(999.dp),
+                                    ) {
+                                        Text(
+                                            text = ayanamsa.uppercase(),
+                                            style = MonoCitationStyle,
+                                            color = KundliColors.Periwinkle,
+                                            modifier = Modifier
+                                                .clickable { showAyanamsaPicker = !showAyanamsaPicker }
+                                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                                        )
+                                    }
+                                }
+
+                                OutlinedTextField(
+                                    value = name,
+                                    onValueChange = { name = it },
+                                    label = { Text("Full Name") },
+                                    placeholder = { Text("Aarav Sharma") },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = KundliColors.SurfaceRecessed,
+                                        unfocusedContainerColor = KundliColors.SurfaceRecessed,
+                                        focusedBorderColor = KundliColors.Gold,
+                                        unfocusedBorderColor = KundliColors.SubtleDivider,
+                                        focusedTextColor = KundliColors.TextMain,
+                                        unfocusedTextColor = KundliColors.TextMain,
+                                    ),
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
+
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("ASCENDANT PRECISION", style = MonoCitationStyle, color = KundliColors.TextMuted)
+                                    Surface(
+                                        color = KundliColors.SurfaceRecessed,
+                                        border = BorderStroke(1.dp, KundliColors.SubtleDivider),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Row(modifier = Modifier.padding(3.dp)) {
+                                            listOf("exact" to "Exact", "approx" to "±15m", "unknown" to "Unknown").forEach { (id, label) ->
+                                                val active = timeCertainty == id
+                                                Surface(
+                                                    color = if (active) KundliColors.Gold else Color.Transparent,
+                                                    shape = RoundedCornerShape(9.dp),
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .clickable { timeCertainty = id },
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier.padding(vertical = 8.dp),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        Text(
+                                                            text = label,
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            color = if (active) KundliColors.OrbInk else KundliColors.TextMuted,
+                                                            maxLines = 1,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Side-by-side Tactile Date & Time Drum Picker Cards
+                                if (timeCertainty != "unknown") {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        BirthDatePickerField(
+                                            birthDateIso = birthDate,
+                                            onDateSelected = { birthDate = it },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        BirthTimePickerField(
+                                            birthTimeHms = birthTime,
+                                            allowSeconds = timeCertainty == "exact",
+                                            onTimeSelected = { birthTime = it },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                } else {
+                                    BirthDatePickerField(
+                                        birthDateIso = birthDate,
+                                        onDateSelected = { birthDate = it },
+                                    )
+                                }
+
+                                // Birth City Card
+                                Surface(
+                                    color = KundliColors.SurfaceRecessed,
+                                    border = BorderStroke(1.dp, KundliColors.SubtleDivider),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { showPlacePicker = true },
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(14.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.weight(1f),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Icon(Icons.Rounded.LocationOn, contentDescription = null, tint = KundliColors.Teal, modifier = Modifier.size(18.dp))
+                                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text(selectedPlace.name, style = MaterialTheme.typography.titleSmall, color = KundliColors.TextMain, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(
+                                                    text = String.format(Locale.US, "%.2f° N, %.2f° E · %s", selectedPlace.lat, selectedPlace.lon, selectedPlace.tzId),
+                                                    style = MonoCitationStyle,
+                                                    color = KundliColors.TextMuted,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                        Surface(
+                                            color = KundliColors.SurfaceAlt,
+                                            border = BorderStroke(1.dp, KundliColors.GoldHairline),
+                                            shape = RoundedCornerShape(999.dp),
+                                        ) {
+                                            Text("Edit", style = MaterialTheme.typography.labelSmall, color = KundliColors.Gold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                                        }
+                                    }
+                                }
+
+                                if (showAyanamsaPicker) {
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        listOf("lahiri", "kp_new", "kp_old", "raman", "yukteshwar").forEach { ay ->
+                                            FilterChip(selected = ayanamsa == ay, onClick = { ayanamsa = ay }, label = { Text(ay.uppercase()) })
+                                        }
+                                    }
+                                }
                             }
                         }
 
-                        TextButton(onClick = { showAyanamsaPicker = !showAyanamsaPicker }) {
-                            Text("Ayanamsa: ${ayanamsa.uppercase()} ▾", color = KundliColors.TextMuted)
+                        Button(
+                            onClick = {
+                                step = 4
+                                onComputeProfile(
+                                    OnboardingResult(
+                                        name = name.ifBlank { "Native" },
+                                        timeCertainty = timeCertainty,
+                                        birthDate = birthDate,
+                                        birthTime = birthTime,
+                                        cityName = selectedPlace.name,
+                                        ayanamsa = ayanamsa,
+                                        goals = selectedGoals.toList(),
+                                    ),
+                                    selectedPlace,
+                                )
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().height(50.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = KundliColors.Gold, contentColor = KundliColors.OrbInk),
+                        ) {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Reveal My Natal Sky →", style = MaterialTheme.typography.labelLarge)
                         }
-                        if (showAyanamsaPicker) {
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                listOf("lahiri", "kp_new", "kp_old", "raman", "yukteshwar").forEach { ay ->
-                                    FilterChip(selected = ayanamsa == ay, onClick = { ayanamsa = ay }, label = { Text(ay.uppercase()) })
+                    }
+
+                    4 -> {
+                        Surface(
+                            color = KundliColors.Surface,
+                            border = BorderStroke(1.dp, KundliColors.GoldHairline),
+                            shape = RoundedCornerShape(20.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(22.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                AstorayaEmblem(size = 56.dp)
+                                Text("Mapping Your Sky", style = MaterialTheme.typography.headlineSmall, color = KundliColors.Gold)
+                                if (computing) {
+                                    LinearProgressIndicator(
+                                        modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(3.dp)),
+                                        color = KundliColors.Teal,
+                                        trackColor = KundliColors.SurfaceRecessed,
+                                    )
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    listOf(
+                                        "Computing Lahiri Sidereal Longitudes",
+                                        "Evaluating 537 Classical Jyotish Rules",
+                                        "Aligning Vimshottari & Yogini Dashas",
+                                    ).forEach { label ->
+                                        Text(
+                                            text = if (computedLevel1Json != null) "✓  $label" else "✦  $label",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (computedLevel1Json != null) KundliColors.Teal else KundliColors.TextMuted,
+                                        )
+                                    }
+                                }
+                                if (computeError != null) {
+                                    Surface(
+                                        color = KundliColors.SurfaceRecessed,
+                                        border = BorderStroke(1.dp, KundliColors.AlertCrimson),
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Text(computeError, style = MaterialTheme.typography.bodySmall, color = KundliColors.AlertCrimson)
+                                            Button(onClick = { step = 3 }) { Text("Edit details & retry") }
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
-                }
 
-                Button(
-                    onClick = {
-                        step = 4
-                        onComputeProfile(
-                            OnboardingResult(
-                                name = name.ifBlank { "Priya" },
-                                timeCertainty = timeCertainty,
-                                birthDate = birthDate,
-                                birthTime = birthTime,
-                                cityName = selectedPlace.name,
-                                ayanamsa = ayanamsa,
-                                goals = selectedGoals.toList(),
-                            ),
-                            selectedPlace,
-                        )
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = KundliColors.Gold, contentColor = KundliColors.OrbInk),
-                ) {
-                    Text("✦ Reveal My Natal Sky →", style = MaterialTheme.typography.labelLarge)
-                }
-            }
-
-            4 -> {
-                Text("Mapping Your Sky", style = MaterialTheme.typography.headlineSmall, color = KundliColors.Gold)
-                if (computing) {
-                    LinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth().height(4.dp),
-                        color = KundliColors.Teal,
-                        trackColor = KundliColors.Surface,
-                    )
-                }
-                listOf(
-                    "Mapping Ascendant & Sidereal Degrees",
-                    "Evaluating 537 Classical Rules",
-                    "Aligning Vimshottari Dashas",
-                ).forEach { label ->
-                    Text(
-                        text = if (computedLevel1Json != null) "✓ $label" else "✦ $label",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (computedLevel1Json != null) KundliColors.Teal else KundliColors.TextMuted,
-                    )
-                }
-                if (computeError != null) {
-                    Surface(
-                        color = KundliColors.SurfaceAlt,
-                        border = BorderStroke(1.dp, KundliColors.AlertCrimson),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(computeError, style = MaterialTheme.typography.bodySmall, color = KundliColors.AlertCrimson)
-                            Button(onClick = { step = 3 }) { Text("Edit details & retry") }
-                        }
-                    }
-                }
-            }
-
-            5 -> {
-                Text("Your Cosmic Triad", style = MaterialTheme.typography.headlineSmall, color = KundliColors.TextMain)
-                Text(
-                    text = DiscoveryPathEngine.formatCombinatorialRarity(lagnaSign, sunSign, moonNak, timeCertainty),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = KundliColors.Gold,
-                )
-                val triad = listOf(
-                    if (timeCertainty == "unknown") "Moon Nakshatra · $moonNak" else "Rising · $lagnaSign",
-                    "Moon · $moonSign ($moonNak)",
-                    currentChapterSummary,
-                )
-                triad.forEachIndexed { idx, label ->
-                    val revealed = triadTappedCount > idx
-                    Surface(
-                        color = if (revealed) KundliColors.SurfaceAlt else KundliColors.Surface,
-                        border = BorderStroke(1.dp, if (revealed) KundliColors.Gold else KundliColors.SubtleDivider),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { if (!revealed) triadTappedCount = idx + 1 },
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(16.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(label, style = MaterialTheme.typography.titleMedium, color = KundliColors.TextMain)
+                    5 -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Your Cosmic Triad", style = MaterialTheme.typography.headlineMedium, color = KundliColors.TextMain)
                             Text(
-                                text = if (revealed) "Lit ★" else "Tap to light",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (revealed) KundliColors.Gold else KundliColors.Teal,
+                                text = DiscoveryPathEngine.formatCombinatorialRarity(lagnaSign, sunSign, moonNak, timeCertainty),
+                                style = MonoCitationStyle,
+                                color = KundliColors.Gold,
                             )
                         }
+                        val triad = listOf(
+                            if (timeCertainty == "unknown") "Moon Nakshatra · $moonNak" else "Rising · $lagnaSign",
+                            "Moon · $moonSign ($moonNak)",
+                            currentChapterSummary,
+                        )
+                        triad.forEachIndexed { idx, label ->
+                            val revealed = triadTappedCount > idx
+                            Surface(
+                                color = if (revealed) KundliColors.SurfaceAlt else KundliColors.Surface,
+                                border = BorderStroke(1.dp, if (revealed) KundliColors.Gold else KundliColors.SubtleDivider),
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { if (!revealed) triadTappedCount = idx + 1 },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(16.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(label, style = MaterialTheme.typography.titleSmall, color = KundliColors.TextMain, modifier = Modifier.weight(1f))
+                                    Text(
+                                        text = if (revealed) "Lit ★" else "Tap to light",
+                                        style = MonoCitationStyle,
+                                        color = if (revealed) KundliColors.Gold else KundliColors.Teal,
+                                    )
+                                }
+                            }
+                        }
+                        Button(
+                            onClick = { step = 6 },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().height(50.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = KundliColors.Gold, contentColor = KundliColors.OrbInk),
+                        ) {
+                            Text("Continue →", style = MaterialTheme.typography.labelLarge)
+                        }
                     }
-                }
-                Button(
-                    onClick = { step = 6 },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = KundliColors.Gold, contentColor = KundliColors.OrbInk),
-                ) {
-                    Text("Continue (3 nodes lit)")
+
+                    else -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Verify on a year you remember", style = MaterialTheme.typography.headlineMedium, color = KundliColors.TextMain)
+                            Text(
+                                text = "Pick any past year to inspect the exact planetary chapter active then.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = KundliColors.TextMuted,
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(2020, 2021, 2023, 2025).forEach { yr ->
+                                val active = testYear == yr
+                                Surface(
+                                    color = if (active) KundliColors.Gold else KundliColors.Surface,
+                                    border = BorderStroke(1.dp, if (active) KundliColors.Gold else KundliColors.SubtleDivider),
+                                    shape = RoundedCornerShape(999.dp),
+                                    modifier = Modifier.clickable { testYear = yr },
+                                ) {
+                                    Text(
+                                        text = "$yr",
+                                        style = TelemetryNumberStyle,
+                                        color = if (active) KundliColors.OrbInk else KundliColors.TextMuted,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    )
+                                }
+                            }
+                        }
+                        if (testYear != null) {
+                            val dashaText = computedLevel1Json?.let { BundleMappers.lookupDashaForYear(it, testYear!!) }
+                                ?: "$testYear: Active Vimshottari chapter computed from your birth star."
+                            Surface(
+                                color = KundliColors.Surface,
+                                border = BorderStroke(1.dp, KundliColors.Teal.copy(alpha = 0.4f)),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = dashaText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = KundliColors.Teal,
+                                    modifier = Modifier.padding(14.dp),
+                                )
+                            }
+                        }
+                        Button(
+                            onClick = onComplete,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().height(50.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = KundliColors.Gold, contentColor = KundliColors.OrbInk),
+                        ) {
+                            Text("Enter Astoraya →", style = MaterialTheme.typography.labelLarge)
+                        }
+                        TextButton(
+                            onClick = onComplete,
+                            modifier = Modifier.align(Alignment.CenterHorizontally),
+                        ) {
+                            Text("Skip for now", color = KundliColors.TextMuted)
+                        }
+                    }
                 }
             }
 
-            else -> {
-                Text("Test the math on a year you remember", style = MaterialTheme.typography.headlineSmall, color = KundliColors.TextMain)
+            // Ultra-Compact Single-Line Minimalist Privacy & Legal Footer
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 10.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.Lock, contentDescription = null, tint = KundliColors.TextDim, modifier = Modifier.size(11.dp))
+                Spacer(Modifier.width(5.dp))
+                Text("Private & encrypted · ", style = MaterialTheme.typography.labelSmall, color = KundliColors.TextDim)
                 Text(
-                    "Pick any past year to see which planetary chapter was active in your verified chart.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = KundliColors.TextMuted,
+                    text = "Privacy",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = KundliColors.Teal,
+                    modifier = Modifier.clickable {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://astoraya.com/privacy.html"))) }
+                    },
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(2020, 2021, 2023, 2025).forEach { yr ->
-                        FilterChip(selected = testYear == yr, onClick = { testYear = yr }, label = { Text("$yr") })
-                    }
-                }
-                if (testYear != null) {
-                    val dashaText = computedLevel1Json?.let { BundleMappers.lookupDashaForYear(it, testYear!!) }
-                        ?: "$testYear: Active Vimshottari chapter computed from your birth star."
-                    Surface(
-                        color = KundliColors.SurfaceAlt,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text = dashaText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = KundliColors.Teal,
-                            modifier = Modifier.padding(14.dp),
-                        )
-                    }
-                }
-                Button(
-                    onClick = onComplete,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = KundliColors.Gold, contentColor = KundliColors.OrbInk),
-                ) {
-                    Text("Enter Today")
-                }
-                TextButton(
-                    onClick = onComplete,
-                    modifier = Modifier.align(Alignment.CenterHorizontally),
-                ) {
-                    Text("Skip", color = KundliColors.TextMuted)
-                }
+                Text(" · ", style = MaterialTheme.typography.labelSmall, color = KundliColors.TextDim)
+                Text(
+                    text = "Terms",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = KundliColors.Teal,
+                    modifier = Modifier.clickable {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://astoraya.com/terms.html"))) }
+                    },
+                )
             }
         }
     }
@@ -610,8 +833,8 @@ fun OnboardingFlow(
             title = "Select Birth City",
             placesService = placesService,
             offlineCities = offlineCities,
-            onPlaceSelected = {
-                selectedPlace = it
+            onPlaceSelected = { place ->
+                selectedPlace = place
                 showPlacePicker = false
             },
             onDismiss = { showPlacePicker = false },

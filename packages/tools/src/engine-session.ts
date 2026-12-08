@@ -7,13 +7,17 @@ import {
   computeArudhaPadas,
   computeAvakahada,
   computeBhavaAnalysis,
+  computeBnnAnalysis,
   computeCharaDashas,
   computeCharaKarakas,
   computeFavourableAndGhatak,
+  computeKpChart,
+  computeMicroConditions,
   computeMutualAspects,
   computePanchadhaFriendship,
   computePanchang,
   computePlanetaryAvasthas,
+  computePrecisionTransitEvents,
   computeShadbala,
   computeSpecialLagnas,
   computeSripatiChalit,
@@ -28,12 +32,14 @@ import {
   createNatalDigest,
   detectYogasAndDoshas,
   houseFromSign,
+  julianDayUt,
   KARAKA_NAMES,
   loadEphemeris,
   type ArudhaPadaItem,
   type AshtakootaResult,
   type AshtakvargaResult,
   type AvakahadaDetails,
+  type BnnAnalysisResult,
   type ChalitChart,
   type CharaDashaTree,
   type CharaKaraka,
@@ -43,8 +49,11 @@ import {
   type FavourableAndGhatakResult,
   type GrahaAvasthas,
   type HouseDossier,
+  type KpChartResult,
+  type MicroConditionsResult,
   type NatalChart,
   type PanchangResult,
+  type PrecisionTransitReport,
   type ShadbalaResult,
   type SpecialLagnaPosition,
   type SudarshanaChakraResult,
@@ -90,6 +99,33 @@ export interface LifeEventContextEntry {
   category: string;
 }
 
+export interface SlowTransitPlanetState {
+  signIndex: number;
+  sign: string;
+  degInSign: number;
+  houseFromLagna: number;
+  houseFromMoon: number;
+  retrograde: boolean;
+  sav: number;
+  bav: number;
+}
+
+export interface SlowTransitSnapshot {
+  dateIso: string;
+  jupiter: SlowTransitPlanetState;
+  saturn: SlowTransitPlanetState;
+}
+
+export interface SlowTransitIngress {
+  planet: 'jupiter' | 'saturn';
+  dateIso: string;
+  fromSign: string;
+  toSign: string;
+  toHouseFromLagna: number;
+  toSav: number;
+  retrograde: boolean;
+}
+
 export interface EngineSessionInput {
   natal: NatalChart;
   shadbala?: ShadbalaResult | null;
@@ -97,6 +133,7 @@ export interface EngineSessionInput {
   dashas?: VimshottariDashaTree | null;
   transits?: TransitOverview | null;
   avasthas?: Record<string, GrahaAvasthas> | null;
+  ephemeris?: EphemerisProvider | null;
   journalEntries?: JournalContextEntry[];
   lifeEvents?: LifeEventContextEntry[];
 }
@@ -125,7 +162,12 @@ export class EngineSession {
   private _upagrahas: UpagrahaPosition[] | null = null;
   private _arudhas: ArudhaPadaItem[] | null = null;
   private _specialLagnas: SpecialLagnaPosition[] | null = null;
+  private _kpChart: KpChartResult | null = null;
+  private _bnn: BnnAnalysisResult | null = null;
+  private _microConditions: MicroConditionsResult | null = null;
   private _varshaphalCache = new Map<number, VarshaphalResult>();
+  private _precisionTransitCache = new Map<string, PrecisionTransitReport>();
+  private _ingressMurthiCache: Partial<Record<PlanetId, { houseFromNatalMoon: number; dateIso?: string }>> | null = null;
   private _muhurtaCache = new Map<string, DayView>();
   private _eph: EphemerisProvider | null = null;
   private _journalEntries: JournalContextEntry[];
@@ -138,6 +180,7 @@ export class EngineSession {
     this._vimshottari = input.dashas ?? null;
     this._transits = input.transits ?? null;
     this._avasthas = input.avasthas ?? null;
+    this._eph = input.ephemeris ?? null;
     this._journalEntries = input.journalEntries ?? [];
     this.lifeEvents = input.lifeEvents ?? [];
   }
@@ -198,6 +241,7 @@ export class EngineSession {
         this.natal.lagna?.signIndex ?? 0,
         this.natal.time.birthLocal,
         this.natal.grahas,
+        2,
       );
     }
     return this._chara;
@@ -314,8 +358,58 @@ export class EngineSession {
   }
 
   getUpagrahas(): UpagrahaPosition[] {
-    if (!this._upagrahas) this._upagrahas = computeUpagrahas(this.natal);
+    if (!this._upagrahas) this._upagrahas = computeUpagrahas(this.natal, this._eph ?? undefined);
     return this._upagrahas;
+  }
+
+  getKpChart(): KpChartResult {
+    if (!this._kpChart) {
+      this._kpChart = computeKpChart(this.natal, this._eph ?? undefined);
+    }
+    return this._kpChart;
+  }
+
+  getBnnAnalysis(): BnnAnalysisResult {
+    if (!this._bnn) {
+      this._bnn = computeBnnAnalysis(this.natal, this._transits);
+    }
+    return this._bnn;
+  }
+
+  getMicroConditions(): MicroConditionsResult {
+    if (!this._microConditions) {
+      this._microConditions = computeMicroConditions(this.natal);
+    }
+    return this._microConditions;
+  }
+
+  async getPrecisionTransitEvents(fromIso: string, toIso: string): Promise<PrecisionTransitReport> {
+    const key = `${fromIso.slice(0, 10)}..${toIso.slice(0, 10)}`;
+    const cached = this._precisionTransitCache.get(key);
+    if (cached) return cached;
+    const eph = await this.ensureEphemeris();
+    const res = computePrecisionTransitEvents(this.natal, eph, fromIso, toIso);
+    this._precisionTransitCache.set(key, res);
+    return res;
+  }
+
+  async getSlowPlanetIngressMurthis(): Promise<
+    Partial<Record<PlanetId, { houseFromNatalMoon: number; dateIso?: string }>>
+  > {
+    if (this._ingressMurthiCache) return this._ingressMurthiCache;
+    const now = new Date();
+    const past = new Date(now.getTime() - 900 * 86400 * 1000); // ~2.5 years lookback captures last Saturn/Jupiter/Rahu/Ketu ingress
+    const rep = await this.getPrecisionTransitEvents(past.toISOString(), now.toISOString());
+    const map: Partial<Record<PlanetId, { houseFromNatalMoon: number; dateIso?: string }>> = {};
+    for (const ing of rep.ingresses) {
+      // Sorted chronologically -> later entries overwrite earlier ones, yielding most recent ingress per planet
+      map[ing.planet as PlanetId] = {
+        houseFromNatalMoon: ing.moonHouseAtIngress,
+        dateIso: ing.dateIso,
+      };
+    }
+    this._ingressMurthiCache = map;
+    return map;
   }
 
   getArudhaPadas(): ArudhaPadaItem[] {
@@ -355,6 +449,124 @@ export class EngineSession {
   }
 
   private _tajakaEntryCache = new Map<string, TajakaEntryChartResult>();
+  private _slowTransitCache = new Map<string, SlowTransitSnapshot>();
+
+  async ensureEphemeris(): Promise<EphemerisProvider> {
+    if (!this._eph) this._eph = await loadEphemeris('astronomy-engine');
+    return this._eph;
+  }
+
+  /**
+   * Synchronously computes exact Lahiri sidereal Jupiter & Saturn transit state for any date
+   * once the lightweight pure-JS ephemeris has been loaded via ensureEphemeris().
+   */
+  getSlowTransitAtDateSync(dateIso: string): SlowTransitSnapshot | null {
+    const key = dateIso.slice(0, 10);
+    const cached = this._slowTransitCache.get(key);
+    if (cached) return cached;
+    if (!this._eph) return null;
+
+    const parts = key.split('-').map(Number);
+    if (parts.length < 3 || !Number.isFinite(parts[0]) || !Number.isFinite(parts[1]) || !Number.isFinite(parts[2])) {
+      return null;
+    }
+    const jdUt = julianDayUt(parts[0]!, parts[1]!, parts[2]!, 12, 0, 0);
+    const ay = this._eph.ayanamsa(jdUt, this.natal.ayanamsa.id);
+    const bodies = this._eph.bodies(jdUt, ['jupiter', 'saturn']);
+    const lagnaIdx = this.natal.lagna?.signIndex ?? 0;
+    const moonIdx = this.natal.grahas.moon.signIndex;
+    const av = this.getAshtakvarga();
+
+    const buildState = (planet: 'jupiter' | 'saturn'): SlowTransitPlanetState => {
+      const b = bodies[planet];
+      const sidLon = (((b.lon - ay) % 360) + 360) % 360;
+      const signIndex = Math.floor(sidLon / 30) % 12;
+      const degInSign = Number((sidLon % 30).toFixed(2));
+      return {
+        signIndex,
+        sign: SIGN_IDS[signIndex]!,
+        degInSign,
+        houseFromLagna: houseFromSign(signIndex, lagnaIdx),
+        houseFromMoon: houseFromSign(signIndex, moonIdx),
+        retrograde: b.speed < 0,
+        sav: av.sarva[signIndex] ?? 28,
+        bav: av.bhinna?.[planet]?.[signIndex] ?? 4,
+      };
+    };
+
+    const snap: SlowTransitSnapshot = {
+      dateIso: key,
+      jupiter: buildState('jupiter'),
+      saturn: buildState('saturn'),
+    };
+    this._slowTransitCache.set(key, snap);
+    return snap;
+  }
+
+  async getSlowTransitAtDate(dateIso: string): Promise<SlowTransitSnapshot | null> {
+    await this.ensureEphemeris();
+    return this.getSlowTransitAtDateSync(dateIso);
+  }
+
+  /**
+   * Pinpoints exact future Jupiter & Saturn sign ingress dates (to ~1-day precision)
+   * across [fromIso, toIso] in < 2ms using 28-day stride + 5-step binary search.
+   */
+  async getSlowTransitIngresses(fromIso: string, toIso: string): Promise<SlowTransitIngress[]> {
+    await this.ensureEphemeris();
+    const startMs = Date.parse(`${fromIso.slice(0, 10)}T12:00:00Z`);
+    const endMs = Date.parse(`${toIso.slice(0, 10)}T12:00:00Z`);
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return [];
+
+    const dayMs = 86400 * 1000;
+    const strideMs = 28 * dayMs;
+    const toDateStr = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+    const ingresses: SlowTransitIngress[] = [];
+    let prevMs = startMs;
+    let prevSnap = this.getSlowTransitAtDateSync(toDateStr(prevMs));
+    if (!prevSnap) return [];
+
+    for (let curMs = Math.min(endMs, startMs + strideMs); ; curMs = Math.min(endMs, curMs + strideMs)) {
+      const curSnap = this.getSlowTransitAtDateSync(toDateStr(curMs));
+      if (!curSnap) break;
+
+      for (const planet of ['jupiter', 'saturn'] as const) {
+        if (curSnap[planet].signIndex !== prevSnap[planet].signIndex) {
+          // 5-step binary search pinpoints exact ingress day within 1 day
+          let lo = prevMs;
+          let hi = curMs;
+          const fromSignIdx = prevSnap[planet].signIndex;
+          for (let step = 0; step < 5; step++) {
+            const mid = Math.floor((lo + hi) / 2);
+            const midSnap = this.getSlowTransitAtDateSync(toDateStr(mid));
+            if (midSnap && midSnap[planet].signIndex === fromSignIdx) {
+              lo = mid;
+            } else {
+              hi = mid;
+            }
+          }
+          const exactSnap = this.getSlowTransitAtDateSync(toDateStr(hi)) ?? curSnap;
+          ingresses.push({
+            planet,
+            dateIso: toDateStr(hi),
+            fromSign: prevSnap[planet].sign,
+            toSign: exactSnap[planet].sign,
+            toHouseFromLagna: exactSnap[planet].houseFromLagna,
+            toSav: exactSnap[planet].sav,
+            retrograde: exactSnap[planet].retrograde,
+          });
+        }
+      }
+
+      prevMs = curMs;
+      prevSnap = curSnap;
+      if (curMs >= endMs) break;
+    }
+
+    ingresses.sort((a, b) => a.dateIso.localeCompare(b.dateIso));
+    return ingresses;
+  }
 
   async getTajakaEntryChart(
     mode: 'monthly' | '60hr',

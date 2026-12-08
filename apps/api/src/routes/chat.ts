@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { computeTransits, julianDayUt } from '@astro/engine';
 import { buildChartWorkspace } from '@astro/facts';
 import { evaluateRules } from '@astro/rules';
 import { EngineSession } from '@astro/tools';
@@ -492,12 +493,39 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
         const userMemoryFacts = profileId ? appDb.getUserMemoryFacts(profileId) : [];
         const sessionSummary = formatSessionSummaryForPrompt(sessionMem?.summary);
 
+        // Always recompute live transits for current UTC instant (never trust stale snapshot transits)
+        let liveEphemeris: Awaited<ReturnType<typeof ctx.getServerEphemeris>> | undefined;
+        let liveTransits = level1Data.transits ?? null;
+        try {
+          liveEphemeris = await ctx.getServerEphemeris();
+          const nowUtc = new Date();
+          const nowJd = julianDayUt(
+            nowUtc.getUTCFullYear(),
+            nowUtc.getUTCMonth() + 1,
+            nowUtc.getUTCDate(),
+            nowUtc.getUTCHours(),
+            nowUtc.getUTCMinutes(),
+            nowUtc.getUTCSeconds(),
+          );
+          liveTransits = computeTransits(
+            liveEphemeris,
+            nowJd,
+            level1Data.natal.lagna?.signIndex ?? 0,
+            level1Data.natal.grahas.moon.signIndex,
+            level1Data.ashtakvarga?.bhinna,
+            level1Data.ashtakvarga?.prastara,
+            { ayanamsa: level1Data.natal.ayanamsa?.id ?? 'lahiri' },
+          );
+        } catch {
+          // Fallback to snapshot transits only if ephemeris fails
+        }
+
         const ws = buildChartWorkspace({
           natal: level1Data.natal,
           shadbala: level1Data.shadbala ?? null,
           ashtakvarga: level1Data.ashtakvarga ?? null,
           dashas: level1Data.dashas ?? null,
-          transits: level1Data.transits ?? null,
+          transits: liveTransits,
           avasthas: level1Data.avasthas ?? null,
         });
 
@@ -509,8 +537,9 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
           shadbala: level1Data.shadbala ?? null,
           ashtakvarga: level1Data.ashtakvarga ?? null,
           dashas: level1Data.dashas ?? null,
-          transits: level1Data.transits ?? null,
+          transits: liveTransits,
           avasthas: level1Data.avasthas ?? null,
+          ephemeris: liveEphemeris,
           journalEntries,
           lifeEvents,
         });

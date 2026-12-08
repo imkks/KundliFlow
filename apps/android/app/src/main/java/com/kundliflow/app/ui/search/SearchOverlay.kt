@@ -78,7 +78,7 @@ object SearchCatalog {
         GlossaryEntry("glossary.drishti", "Graha Drishti (Aspect)", "Houses & Aspects", "Full planetary gaze: every planet aspects the 7th house from itself; Mars adds 4/8, Jupiter 5/9, Saturn 3/10.", "Long-press any house on the Chart canvas to visualize exact Parashari Drishti arcs."),
         GlossaryEntry("glossary.vargottama", "Vargottama", "Houses & Aspects", "A planet occupying the exact same zodiac sign in both D1 (Birth) and D9 (Navamsha).", "Roughly 1 in 9 placements (~11%) — classically gives clear, steady expression."),
         // 3. Daily Scoring
-        GlossaryEntry("glossary.hora", "Hora (Planetary Hour)", "Daily Rhythm", "Sunrise-calibrated planetary hour cycling in Chaldean order across the 24-hour day.", "KundliFlow aligns your Hora ruler with its natal house so the timing cue is personal."),
+        GlossaryEntry("glossary.hora", "Hora (Planetary Hour)", "Daily Rhythm", "Sunrise-calibrated planetary hour cycling in Chaldean order across the 24-hour day.", "Astoraya aligns your Hora ruler with its natal house so the timing cue is personal."),
         GlossaryEntry("glossary.chandra_bala", "Chandra Bala", "Daily Rhythm", "Support measured by how many signs today's transiting Moon sits from your natal Moon.", "Houses 1, 3, 6, 7, 10, 11 from natal Moon are classically supportive; 4, 8, 12 invite gentler pacing."),
         GlossaryEntry("glossary.tara_bala", "Tara Bala", "Daily Rhythm", "9-fold star rhythm comparing today's Moon Nakshatra to your birth Nakshatra.", "Sampat, Kshema, Sadhaka, Mitra, and Parama Mitra Taras favor momentum."),
         GlossaryEntry("glossary.rahu_kalam", "Rahu Kalam", "Daily Rhythm", "A daily ~90-minute sunrise-derived window traditionally reserved for review rather than new starts.", "Shown calmly inside Today's wave and Rung 3 details."),
@@ -93,7 +93,7 @@ object SearchCatalog {
         GlossaryEntry("glossary.navamsha", "Navamsha (D9)", "Strengths & Vargas", "The 9th harmonic divisional chart showing inner resilience, partnerships, and second-half maturity.", "Switch to D9 from the Chart tab's Varga chip to inspect every planet's inner dignity."),
         // 6. Yogas & Audits
         GlossaryEntry("glossary.yoga", "Classical Yoga", "Yogas & Audits", "Specific planetary combinations (like Gajakesari or Budhaditya) that spotlight natural strengths.", "All active Yogas in your chart appear in the Chart tab's Yogas sheet."),
-        GlossaryEntry("glossary.bhanga", "Dosha Bhanga (Cancellation)", "Yogas & Audits", "Classical rules that soften or cancel apparent doshas when mitigating placements exist.", "KundliFlow audits cancellation factors first before ever flagging a dosha."),
+        GlossaryEntry("glossary.bhanga", "Dosha Bhanga (Cancellation)", "Yogas & Audits", "Classical rules that soften or cancel apparent doshas when mitigating placements exist.", "Astoraya audits cancellation factors first before ever flagging a dosha."),
         // 7. Specialist Systems
         GlossaryEntry("glossary.kp", "KP System (Krishnamurti Paddhati)", "Specialist Systems", "Sub-lord astrology dividing each Nakshatra into 9 unequal Vimshottari sub-divisions for cusp precision.", "Explore Star-Lords, Sub-Lords, and 4-Tier Significators in Tools Studio → KP."),
         GlossaryEntry("glossary.varshaphal", "Tajika Varshaphal", "Specialist Systems", "Solar-return annual chart cast when the Sun returns to its exact birth degree, with Muntha & 36 Sahams.", "Inspect any birthday year in Tools Studio → Annual."),

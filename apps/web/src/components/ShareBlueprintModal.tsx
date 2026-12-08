@@ -39,7 +39,7 @@ export const ShareBlueprintModal: React.FC<ShareBlueprintModalProps> = ({
     activeDasha ? `• Current Chapter: ${activeDasha} Mahadasha${yoginiMaha ? ` / ${yoginiMaha} Yogini` : ''}` : null,
     ``,
     coreNature,
-    `Computed with Swiss Ephemeris • MyAstro`,
+    `Computed with Swiss Ephemeris • Astoraya`,
   ]
     .filter(Boolean)
     .join('\n');

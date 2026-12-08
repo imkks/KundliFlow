@@ -103,6 +103,7 @@ export const computeCharaDashas = (
   lagnaSignIndex: number,
   birthLocalIso: string,
   grahas?: NatalChart['grahas'],
+  cycles: 1 | 2 = 1,
 ): CharaDashaTree => {
   const normLagna = ((lagnaSignIndex % 12) + 12) % 12;
   const ninthSign = (normLagna + 8) % 12;
@@ -116,41 +117,44 @@ export const computeCharaDashas = (
   const dtBirth = DateTime.fromISO(birthLocalIso);
   let currentStart = dtBirth;
   const periods: CharaPeriod[] = [];
+  const totalCycles = cycles === 2 ? 2 : 1;
 
-  for (const signIdx of signSequence) {
-    const yrs = computeSignDuration(signIdx, grahas);
-    const currentEnd = currentStart.plus({ years: yrs });
+  for (let cycle = 0; cycle < totalCycles; cycle++) {
+    for (const signIdx of signSequence) {
+      const yrs = computeSignDuration(signIdx, grahas);
+      const currentEnd = currentStart.plus({ years: yrs });
 
-    // Sub-periods: 12 signs inside this Mahadasha (each lasting yrs / 12 years)
-    const subPeriods: CharaPeriod['subPeriods'] = [];
-    const subDays = Math.max(1, Math.round((yrs * 365.25) / 12));
-    let subStart = currentStart;
-    const isSubDirect = DIRECT_SIGNS.has(signIdx);
+      // Sub-periods: direction follows 9th sign from the Mahadasha sign per K.N. Rao
+      const subPeriods: CharaPeriod['subPeriods'] = [];
+      const subDays = Math.max(1, Math.round((yrs * 365.25) / 12));
+      let subStart = currentStart;
+      const isSubDirect = DIRECT_SIGNS.has((signIdx + 8) % 12);
 
-    for (let s = 0; s < 12; s++) {
-      const subSignIdx = isSubDirect ? (signIdx + 1 + s) % 12 : (signIdx + 11 - s) % 12;
-      const subEnd = s === 11 ? currentEnd : subStart.plus({ days: subDays });
+      for (let s = 0; s < 12; s++) {
+        const subSignIdx = isSubDirect ? (signIdx + 1 + s) % 12 : (signIdx + 11 - s) % 12;
+        const subEnd = s === 11 ? currentEnd : subStart.plus({ days: subDays });
 
-      subPeriods.push({
-        sign: SIGN_CODES[subSignIdx]!,
-        signIndex: subSignIdx,
-        startDateIso: subStart.toISODate() || '',
-        endDateIso: subEnd.toISODate() || '',
+        subPeriods.push({
+          sign: SIGN_CODES[subSignIdx]!,
+          signIndex: subSignIdx,
+          startDateIso: subStart.toISODate() || '',
+          endDateIso: subEnd.toISODate() || '',
+        });
+
+        subStart = subEnd;
+      }
+
+      periods.push({
+        sign: `${SIGN_CODES[signIdx]} ${yrs < 10 ? '0' + yrs : yrs} Year`,
+        signIndex: signIdx,
+        years: yrs,
+        startDateIso: currentStart.toISODate() || '',
+        endDateIso: currentEnd.toISODate() || '',
+        subPeriods,
       });
 
-      subStart = subEnd;
+      currentStart = currentEnd;
     }
-
-    periods.push({
-      sign: `${SIGN_CODES[signIdx]} ${yrs < 10 ? '0' + yrs : yrs} Year`,
-      signIndex: signIdx,
-      years: yrs,
-      startDateIso: currentStart.toISODate() || '',
-      endDateIso: currentEnd.toISODate() || '',
-      subPeriods,
-    });
-
-    currentStart = currentEnd;
   }
 
   return { periods };

@@ -1,0 +1,140 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <!-- Squircle icon clip -->
+    <clipPath id="squircle">
+      <rect width="512" height="512" rx="116" ry="116" />
+    </clipPath>
+
+    <!-- Subtle background dot-grid -->
+    <pattern id="dotGrid" width="18" height="18" patternUnits="userSpaceOnUse">
+      <circle cx="9" cy="9" r="0.9" fill="#d8e0dc" fill-opacity="0.12" />
+    </pattern>
+
+    <!-- Edge golden lighting -->
+    <radialGradient id="topEdgeGlow" cx="50%" cy="0%" r="45%">
+      <stop offset="0%" stop-color="#f7cf86" stop-opacity="0.45" />
+      <stop offset="100%" stop-color="#0b0d0e" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="leftEdgeGlow" cx="0%" cy="55%" r="35%">
+      <stop offset="0%" stop-color="#e5b05c" stop-opacity="0.35" />
+      <stop offset="100%" stop-color="#0b0d0e" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="rightEdgeGlow" cx="100%" cy="55%" r="35%">
+      <stop offset="0%" stop-color="#e5b05c" stop-opacity="0.35" />
+      <stop offset="100%" stop-color="#0b0d0e" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Sweeping gold-to-teal aurora gradient -->
+    <linearGradient id="auroraGrad" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#f2c46d" stop-opacity="0.9" />
+      <stop offset="45%" stop-color="#2ee8c8" stop-opacity="0.85" />
+      <stop offset="100%" stop-color="#149e8e" stop-opacity="0.1" />
+    </linearGradient>
+
+    <!-- Top golden orb gradient -->
+    <radialGradient id="orbGrad" cx="35%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#fff0cc" />
+      <stop offset="55%" stop-color="#e6b05c" />
+      <stop offset="100%" stop-color="#9e6c2b" />
+    </radialGradient>
+
+    <!-- Blur & glow filters -->
+    <filter id="auroraBlur" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="20" />
+    </filter>
+    <filter id="cyanGlow" x="-80%" y="-80%" width="260%" height="260%">
+      <feGaussianBlur stdDeviation="10" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+    <filter id="softGlow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="5" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  <g clip-path="url(#squircle)">
+    <!-- Base dark background & subtle grid -->
+    <rect width="512" height="512" fill="#0b0d0e" />
+    <rect width="512" height="512" fill="url(#dotGrid)" />
+
+    <!-- Edge amber glows -->
+    <rect width="512" height="512" fill="url(#topEdgeGlow)" />
+    <rect width="512" height="512" fill="url(#leftEdgeGlow)" />
+    <rect width="512" height="512" fill="url(#rightEdgeGlow)" />
+
+    <!-- Sweeping right-side gold & turquoise aurora arc -->
+    <circle cx="256" cy="256" r="176" fill="none"
+            stroke="url(#auroraGrad)" stroke-width="38"
+            stroke-dasharray="520 600" stroke-dashoffset="165"
+            filter="url(#auroraBlur)" opacity="0.75" />
+
+    <!-- Outer orbital ring with two diagonal nodes -->
+    <circle cx="256" cy="256" r="226" fill="none" stroke="#c89e5c" stroke-width="1.5" stroke-opacity="0.45" />
+    <circle cx="416" cy="96" r="5" fill="#9c8052" opacity="0.8" />
+    <circle cx="96" cy="416" r="5.5" fill="#b59258" opacity="0.85" />
+
+    <!-- Concentric golden rings -->
+    <circle cx="256" cy="256" r="186" fill="none" stroke="#d4aa63" stroke-width="1.8" stroke-opacity="0.45" />
+    <circle cx="256" cy="256" r="168" fill="none" stroke="#e2ba73" stroke-width="2" stroke-opacity="0.6" />
+    <circle cx="256" cy="256" r="148" fill="none" stroke="#f2ddb4" stroke-width="3" stroke-opacity="0.85" />
+
+    <!-- Subtle dual sine waves -->
+    <path d="M 30 250 C 75 250, 95 292, 130 292 S 178 224, 206 224 S 234 294, 256 294 S 282 224, 306 224 S 345 292, 382 292 S 437 250, 482 250"
+          fill="none" stroke="#d6ad68" stroke-width="1.8" stroke-opacity="0.35" />
+    <path d="M 30 258 C 75 258, 95 278, 130 278 S 180 236, 206 236 S 234 282, 256 282 S 282 236, 306 236 S 345 278, 382 278 S 437 258, 482 258"
+          fill="none" stroke="#36e8cc" stroke-width="1.5" stroke-opacity="0.22" />
+
+    <!-- Inner beaded ring (24 beads) -->
+    <g fill="#f6e7c8" opacity="0.95">
+      <circle cx="256" cy="144" r="4.8" transform="rotate(15 256 256)" />
+      <circle cx="256" cy="144" r="4.8" transform="rotate(30 256 256)" />
+      <circle cx="256" cy="144" r="4.8" transform="rotate(45 256 256)" />
+      <circle cx="256" cy="144" r="4.8" transform="rotate(60 256 256)" />
+      <circle cx="256" cy="144" r="4.8" transform="rotate(75 256 256)" />
+      <circle cx="256" cy="144" r="4.8" transform="rotate(90 256 256)" />
+      <circle cx="256" cy="144" r="4.8" transform="rotate(105 256 256)" />
+      <circle cx="256" cy="144" r="4.8" transform="rotate(120 256 256)" />
+      <circle cx="256" cy="144" r="4.8" transform="rotate(135 256 256)" />
+      <circle cx="256" cy="144" r="4.8" transform="rotate(150 256 256)" />
+      <circle cx="256" cy="144" r="4.8" transform="rotate(165 256 256)" />
+      <circle cx="256" cy="144" r="4.8" transform="rotate(180 256 256)" />
+      <circle cx="256" cy="144" r="4.8" transform="rotate(195 256 256)" />
+      <circle cx="256" cy="144" r="4.8" transform="rotate(210 256 256)" />
+      <circle cx="256" cy="144" r="4.8" transform="rotate(225 256 256)" />
+      <circle cx="256" cy="144" r="4.8" transform="rotate(240 256 256)" />
+      <circle cx="256" cy="144" r="4.8" transform="rotate(255 256 256)" />
+      <circle cx="256" cy="144" r="4.8" transform="rotate(270 256 256)" />
+      <circle cx="256" cy="144" r="4.8" transform="rotate(285 256 256)" />
+      <circle cx="256" cy="144" r="4.8" transform="rotate(300 256 256)" />
+      <circle cx="256" cy="144" r="4.8" transform="rotate(315 256 256)" />
+      <circle cx="256" cy="144" r="4.8" transform="rotate(330 256 256)" />
+      <circle cx="256" cy="144" r="4.8" transform="rotate(345 256 256)" />
+    </g>
+
+    <!-- Prominent top golden orb -->
+    <circle cx="256" cy="144" r="12" fill="url(#orbGrad)" filter="url(#softGlow)" />
+
+    <!-- Luminous turquoise 4-pointed star at the center -->
+    <path d="M 256 214 Q 262 250 298 256 Q 262 262 256 298 Q 250 262 214 256 Q 250 250 256 214 Z"
+          fill="#47ffe2" filter="url(#cyanGlow)" />
+
+    <!-- Sparkle dust along the aurora arc -->
+    <g fill="#fff2cc" opacity="0.85">
+      <circle cx="320" cy="98" r="1.5" />
+      <circle cx="352" cy="112" r="2" />
+      <circle cx="395" cy="150" r="1.4" />
+      <circle cx="422" cy="208" r="1.8" />
+      <circle cx="430" cy="272" r="1.5" />
+      <circle cx="410" cy="336" r="2" />
+      <circle cx="370" cy="382" r="1.4" />
+      <circle cx="152" cy="396" r="1.6" />
+      <circle cx="118" cy="355" r="1.3" />
+    </g>
+  </g>
+</svg>

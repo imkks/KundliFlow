@@ -746,7 +746,7 @@ fun SettingsAndVaultPage(
                         Icons.Rounded.Shield,
                         KundliColors.Teal,
                         "Privacy Policy",
-                        "How KundliFlow handles & protects your data",
+                        "How Astoraya handles & protects your data",
                     ) { openExternalUrl("https://astoraya.com/privacy.html") }
                     VaultActionRow(
                         Icons.Rounded.Description,

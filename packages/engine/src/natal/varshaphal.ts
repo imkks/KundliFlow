@@ -4,6 +4,7 @@ import type { EphemerisProvider } from '../ephemeris/types.js';
 import { computePositions, houseFromSign, type NatalChart } from './positions.js';
 import { SIGN_LORDS, type GrahaDetail } from './types.js';
 import { computeAnnualSahams, type SahamResult } from './sahams.js';
+import { calculateSunTimes } from '../timequality/suntimes.js';
 
 const WEEKDAY_LORDS = ['sun', 'moon', 'mars', 'mercury', 'jupiter', 'venus', 'saturn'];
 
@@ -176,7 +177,15 @@ export function computeVarshaphal(
   const natalLagnaIdx = natal.lagna?.signIndex ?? 0;
   const munthaSignIndex = (natalLagnaIdx + completedAge) % 12;
   const varshaLagnaIdx = annualChart.lagna?.signIndex ?? natalLagnaIdx;
-  const dow = praveshLocal.weekday % 7; // luxon 7=Sun -> 0
+  let dow = praveshLocal.weekday % 7; // luxon 7=Sun -> 0
+  const praveshDate = praveshLocal.toISODate();
+  if (praveshDate && Number.isFinite(natal.place?.lat) && Number.isFinite(natal.place?.lon)) {
+    const st = calculateSunTimes(praveshDate, natal.place.lat, natal.place.lon, praveshLocal.zoneName || natal.time.tzId);
+    const sunriseDt = DateTime.fromISO(st.sunriseIso);
+    if (sunriseDt.isValid && praveshLocal < sunriseDt) {
+      dow = (dow + 6) % 7;
+    }
+  }
 
   // Determine diurnal vs nocturnal return
   const sunHouseInVarsha = houseFromSign(annualChart.grahas.sun.signIndex, varshaLagnaIdx);

@@ -56,8 +56,22 @@ export interface VedhaCheckResult {
   obstructingHouse: number | null;
   obstructingPlanets: VedicGraha[];
   isObstructed: boolean;
+  vipareetaVedha?: {
+    isMitigated: boolean;
+    mitigatingHouse: number | null;
+    mitigatingPlanets: VedicGraha[];
+  };
   netStatus: 'favourable_unobstructed' | 'favourable_obstructed' | 'adverse';
   explanation: string;
+}
+
+function isFatherSonExempt(graha: VedicGraha, otherGraha: VedicGraha): boolean {
+  return (
+    (graha === 'sun' && otherGraha === 'saturn') ||
+    (graha === 'saturn' && otherGraha === 'sun') ||
+    (graha === 'moon' && otherGraha === 'mercury') ||
+    (graha === 'mercury' && otherGraha === 'moon')
+  );
 }
 
 /**
@@ -82,16 +96,37 @@ export function checkTransitVedha(
       const otherGraha = otherGrahaStr as VedicGraha;
       if (otherGraha === graha) continue;
 
-      if (hFromMoon === vedhaHouse) {
-        // Classical Father-Son exemptions
-        const isSunSaturn = (graha === 'sun' && otherGraha === 'saturn') || (graha === 'saturn' && otherGraha === 'sun');
-        const isMoonMercury = (graha === 'moon' && otherGraha === 'mercury') || (graha === 'mercury' && otherGraha === 'moon');
+      if (hFromMoon === vedhaHouse && !isFatherSonExempt(graha, otherGraha)) {
+        obstructingPlanets.push(otherGraha);
+      }
+    }
+  }
 
-        if (!isSunSaturn && !isMoonMercury) {
-          obstructingPlanets.push(otherGraha);
+  // Vipareeta Vedha: when planet transits an adverse house, check if another planet occupies its reverse-paired Vedha house
+  let vipareetaVedha: VedhaCheckResult['vipareetaVedha'];
+  if (!isFavourable) {
+    let mitigatingHouse: number | null = null;
+    for (const [favHStr, pairedH] of Object.entries(rule.vedhaPairs)) {
+      if (pairedH === transitHouseFromMoon) {
+        mitigatingHouse = Number(favHStr);
+        break;
+      }
+    }
+    const mitigatingPlanets: VedicGraha[] = [];
+    if (mitigatingHouse !== null) {
+      for (const [otherGrahaStr, hFromMoon] of Object.entries(allTransitHousesFromMoon)) {
+        const otherGraha = otherGrahaStr as VedicGraha;
+        if (otherGraha === graha) continue;
+        if (hFromMoon === mitigatingHouse && !isFatherSonExempt(graha, otherGraha)) {
+          mitigatingPlanets.push(otherGraha);
         }
       }
     }
+    vipareetaVedha = {
+      isMitigated: mitigatingPlanets.length > 0,
+      mitigatingHouse,
+      mitigatingPlanets,
+    };
   }
 
   const isObstructed = obstructingPlanets.length > 0;
@@ -105,7 +140,9 @@ export function checkTransitVedha(
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
   if (!isFavourable) {
-    explanation = `${cap(graha)} transits House ${transitHouseFromMoon} from Moon, which is a naturally challenging transit position.`;
+    explanation = vipareetaVedha?.isMitigated
+      ? `${cap(graha)} transits challenging House ${transitHouseFromMoon} from Moon, but Vipareeta Vedha by ${vipareetaVedha.mitigatingPlanets.map(cap).join(', ')} in House ${vipareetaVedha.mitigatingHouse} softens the friction.`
+      : `${cap(graha)} transits House ${transitHouseFromMoon} from Moon, which is a naturally challenging transit position.`;
   } else if (isObstructed) {
     explanation = `${cap(graha)} transits benefic House ${transitHouseFromMoon} from Moon, but is obstructed (Vedha) by ${obstructingPlanets.map(cap).join(', ')} in House ${vedhaHouse}.`;
   } else {
@@ -119,6 +156,7 @@ export function checkTransitVedha(
     obstructingHouse: vedhaHouse,
     obstructingPlanets,
     isObstructed,
+    ...(vipareetaVedha ? { vipareetaVedha } : {}),
     netStatus,
     explanation,
   };

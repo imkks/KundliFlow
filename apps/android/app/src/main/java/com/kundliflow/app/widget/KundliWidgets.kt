@@ -51,7 +51,7 @@ object KundliWidgetUpdater {
 
     private fun fallbackSnapshot(): GlanceWidgetSnapshot = GlanceWidgetSnapshot(
         band = SkyBand.Steady,
-        horaLabel = "Open KundliFlow",
+        horaLabel = "Open Astoraya",
         nextShiftTime = "Syncing…",
         bestWindowLabel = "Tap to refresh",
         goGentlyLabel = "—",

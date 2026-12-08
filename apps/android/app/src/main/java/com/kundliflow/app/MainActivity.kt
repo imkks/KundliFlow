@@ -252,7 +252,7 @@ private fun KundliFlowRootScreen(
                 natal.moonNakshatra,
                 activeProfile?.timeCertainty ?: "exact",
             ),
-            chapterLine = todaySky?.currentChapterSubtitle ?: "KundliFlow Almanac",
+            chapterLine = todaySky?.currentChapterSubtitle ?: "Astoraya Almanac",
         )
     }
 
@@ -441,7 +441,10 @@ private fun KundliFlowRootScreen(
                 liveSkyBandColor = todaySky?.currentBand?.color ?: KundliColors.Gold,
                 liveSkySubtitle = liveSkySubtitle,
                 activeYogasCount = chartState?.activeYogas?.size ?: chartState?.activeYogaNames?.size ?: 0,
+                signedInName = state.signedInUser?.name,
                 signedInEmail = state.signedInUser?.email,
+                authBusy = state.authBusy,
+                authMessage = state.authMessage,
                 discoveryLitCount = state.litNodeIds.size,
                 discoveryTotalCount = state.orderedDiscoveryNodes.size.coerceAtLeast(1),
                 activeDestination = activeDestination,
@@ -458,6 +461,8 @@ private fun KundliFlowRootScreen(
                 },
                 onSelectProfile = { viewModel.switchProfile(it) },
                 onAddProfile = { showManualAddOnboarding = true },
+                onSignInWithGoogle = { viewModel.signInWithGoogle(context) },
+                onSignOut = { viewModel.signOut() },
                 onChangeDetailLevel = { viewModel.setDetailLevel(it) },
                 onChangeChartStyle = { styleName ->
                     val parsed = if (styleName.equals("SOUTH", ignoreCase = true)) ChartStyle.SOUTH else ChartStyle.NORTH

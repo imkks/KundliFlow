@@ -920,7 +920,7 @@ export const PlainEnglishExplainerModal: React.FC<PlainEnglishExplainerModalProp
             color: 'var(--text-muted)',
           }}
         >
-          <span>MyAstro Deterministic Astrology • Written for beginners & scholars alike</span>
+          <span>Astoraya Deterministic Astrology • Written for beginners & scholars alike</span>
           <button
             onClick={onClose}
             style={{

@@ -37,7 +37,7 @@ object ShareAndExportHelper {
         activeChapter: String,
         toolsData: ToolsStudioData,
     ): String = buildString {
-        appendLine("# KundliFlow Jyotish Dossier — $profileName")
+        appendLine("# Astoraya Jyotish Dossier — $profileName")
         appendLine()
         appendLine("- **Rising (Lagna):** $ascendantSign")
         appendLine("- **Moon Sign:** $moonSign ($moonNakshatra)")
@@ -55,7 +55,7 @@ object ShareAndExportHelper {
             }
         }
         appendLine()
-        appendLine("_Generated locally by KundliFlow Android (tradition & reflection, not prediction)._")
+        appendLine("_Generated locally by Astoraya Android (tradition & reflection, not prediction)._")
     }
 
     private fun esc(s: String): String =
@@ -192,13 +192,13 @@ object ShareAndExportHelper {
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         }
 
-        canvas.drawText("KUNDLIFLOW", cx, 220f, eyebrowPaint)
+        canvas.drawText("ASTORAYA", cx, 220f, eyebrowPaint)
         canvas.drawText(profileName.uppercase(), cx, 320f, mutedPaint)
         canvas.drawText("$ascendantSign Rising", cx, 850f, heroPaint)
         canvas.drawText("Moon in $moonSign · $moonNakshatra", cx, 940f, tealPaint)
         canvas.drawText(rarityLine, cx, 1340f, mutedPaint)
         canvas.drawText(chapterLine, cx, 1440f, eyebrowPaint)
-        canvas.drawText("Tradition & reflection · kundliflow", cx, 1740f, mutedPaint)
+        canvas.drawText("Tradition & reflection · astoraya.com", cx, 1740f, mutedPaint)
 
         val dir = File(context.cacheDir, "shared").apply { mkdirs() }
         val file = File(dir, "cosmic_blueprint.png")

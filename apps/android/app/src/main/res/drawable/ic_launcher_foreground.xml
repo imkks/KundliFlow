@@ -1,27 +1,142 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Sacred North-Indian outer frame & diamond in Antique Gold -->
+
+    <!-- Soft Layered Right-Side Aurora Arc Glow -->
     <path
-        android:pathData="M28,28 L80,28 L80,80 L28,80 Z"
-        android:strokeColor="#E3AD46"
-        android:strokeWidth="2.5"
-        android:fillColor="#201D40" />
+        android:fillColor="#00000000"
+        android:pathData="M54,29 A25,25 0 0,1 67,75.4"
+        android:strokeAlpha="0.22"
+        android:strokeLineCap="round"
+        android:strokeWidth="10">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="74"
+                android:endY="76"
+                android:startX="52"
+                android:startY="28"
+                android:type="linear">
+                <item android:color="#FFF2C46D" android:offset="0.0" />
+                <item android:color="#FF2EE8C8" android:offset="0.55" />
+                <item android:color="#1A149E8E" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
     <path
-        android:pathData="M54,28 L80,54 L54,80 L28,54 Z"
-        android:strokeColor="#E3AD46"
-        android:strokeWidth="2.5"
-        android:fillColor="#00000000" />
+        android:fillColor="#00000000"
+        android:pathData="M54,29 A25,25 0 0,1 67,75.4"
+        android:strokeAlpha="0.45"
+        android:strokeLineCap="round"
+        android:strokeWidth="5">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="74"
+                android:endY="76"
+                android:startX="52"
+                android:startY="28"
+                android:type="linear">
+                <item android:color="#FFF2C46D" android:offset="0.0" />
+                <item android:color="#FF2EE8C8" android:offset="0.55" />
+                <item android:color="#1A149E8E" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Outer Orbital Ring (r=31) & Diagonal Nodes -->
     <path
-        android:pathData="M28,28 L80,80 M80,28 L28,80"
-        android:strokeColor="#E3AD46"
-        android:strokeWidth="1.5"
-        android:strokeAlpha="0.6" />
-    <!-- Celestial Teal inner star core -->
+        android:fillColor="#00000000"
+        android:pathData="M54,23 A31,31 0 1,0 54,85 A31,31 0 1,0 54,23 Z"
+        android:strokeAlpha="0.45"
+        android:strokeColor="#C89E5C"
+        android:strokeWidth="0.6" />
     <path
-        android:fillColor="#5FC2B3"
-        android:pathData="M54,45 L56.5,51.5 L63,54 L56.5,56.5 L54,63 L51.5,56.5 L45,54 L51.5,51.5 Z" />
+        android:fillAlpha="0.82"
+        android:fillColor="#9C8052"
+        android:pathData="M75.9,32.1 m-1.1,0 a1.1,1.1 0 1,0 2.2,0 a1.1,1.1 0 1,0 -2.2,0" />
+    <path
+        android:fillAlpha="0.85"
+        android:fillColor="#B59258"
+        android:pathData="M32.1,75.9 m-1.15,0 a1.15,1.15 0 1,0 2.3,0 a1.15,1.15 0 1,0 -2.3,0" />
+
+    <!-- Concentric Golden Rings (r=25.5, 23, 20.3) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,28.5 A25.5,25.5 0 1,0 54,79.5 A25.5,25.5 0 1,0 54,28.5 Z"
+        android:strokeAlpha="0.45"
+        android:strokeColor="#D4AA63"
+        android:strokeWidth="0.65" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,31 A23,23 0 1,0 54,77 A23,23 0 1,0 54,31 Z"
+        android:strokeAlpha="0.62"
+        android:strokeColor="#E2BA73"
+        android:strokeWidth="0.7" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,33.7 A20.3,20.3 0 1,0 54,74.3 A20.3,20.3 0 1,0 54,33.7 Z"
+        android:strokeAlpha="0.88"
+        android:strokeColor="#F2DDB4"
+        android:strokeWidth="0.95" />
+
+    <!-- Dual Subtle Orbital Sine Waves -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M23,53.2 C29.2,53.2 31.9,58.9 36.7,58.9 S43.3,49.6 47.1,49.6 S51.0,59.2 54.0,59.2 S57.6,49.6 60.9,49.6 S66.2,58.9 71.3,58.9 S78.8,53.2 85,53.2"
+        android:strokeAlpha="0.38"
+        android:strokeColor="#D6AD68"
+        android:strokeWidth="0.6" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M23,54.3 C29.2,54.3 31.9,57.0 36.7,57.0 S43.6,51.3 47.1,51.3 S51.0,57.6 54.0,57.6 S57.6,51.3 60.9,51.3 S66.2,57.0 71.3,57.0 S78.8,54.3 85,54.3"
+        android:strokeAlpha="0.26"
+        android:strokeColor="#36E8CC"
+        android:strokeWidth="0.5" />
+
+    <!-- Inner Beaded Ring (23 Ivory Beads at 15-degree steps around r=15.4) -->
+    <path
+        android:fillAlpha="0.95"
+        android:fillColor="#F6E7C8"
+        android:pathData="M58.0,39.1 m-0.8,0 a0.8,0.8 0 1,0 1.6,0 a0.8,0.8 0 1,0 -1.6,0 M61.7,40.7 m-0.8,0 a0.8,0.8 0 1,0 1.6,0 a0.8,0.8 0 1,0 -1.6,0 M64.9,43.1 m-0.8,0 a0.8,0.8 0 1,0 1.6,0 a0.8,0.8 0 1,0 -1.6,0 M67.3,46.3 m-0.8,0 a0.8,0.8 0 1,0 1.6,0 a0.8,0.8 0 1,0 -1.6,0 M68.9,50.0 m-0.8,0 a0.8,0.8 0 1,0 1.6,0 a0.8,0.8 0 1,0 -1.6,0 M69.4,54.0 m-0.8,0 a0.8,0.8 0 1,0 1.6,0 a0.8,0.8 0 1,0 -1.6,0 M68.9,58.0 m-0.8,0 a0.8,0.8 0 1,0 1.6,0 a0.8,0.8 0 1,0 -1.6,0 M67.3,61.7 m-0.8,0 a0.8,0.8 0 1,0 1.6,0 a0.8,0.8 0 1,0 -1.6,0 M64.9,64.9 m-0.8,0 a0.8,0.8 0 1,0 1.6,0 a0.8,0.8 0 1,0 -1.6,0 M61.7,67.3 m-0.8,0 a0.8,0.8 0 1,0 1.6,0 a0.8,0.8 0 1,0 -1.6,0 M58.0,68.9 m-0.8,0 a0.8,0.8 0 1,0 1.6,0 a0.8,0.8 0 1,0 -1.6,0 M54.0,69.4 m-0.8,0 a0.8,0.8 0 1,0 1.6,0 a0.8,0.8 0 1,0 -1.6,0 M50.0,68.9 m-0.8,0 a0.8,0.8 0 1,0 1.6,0 a0.8,0.8 0 1,0 -1.6,0 M46.3,67.3 m-0.8,0 a0.8,0.8 0 1,0 1.6,0 a0.8,0.8 0 1,0 -1.6,0 M43.1,64.9 m-0.8,0 a0.8,0.8 0 1,0 1.6,0 a0.8,0.8 0 1,0 -1.6,0 M40.7,61.7 m-0.8,0 a0.8,0.8 0 1,0 1.6,0 a0.8,0.8 0 1,0 -1.6,0 M39.1,58.0 m-0.8,0 a0.8,0.8 0 1,0 1.6,0 a0.8,0.8 0 1,0 -1.6,0 M38.6,54.0 m-0.8,0 a0.8,0.8 0 1,0 1.6,0 a0.8,0.8 0 1,0 -1.6,0 M39.1,50.0 m-0.8,0 a0.8,0.8 0 1,0 1.6,0 a0.8,0.8 0 1,0 -1.6,0 M40.7,46.3 m-0.8,0 a0.8,0.8 0 1,0 1.6,0 a0.8,0.8 0 1,0 -1.6,0 M43.1,43.1 m-0.8,0 a0.8,0.8 0 1,0 1.6,0 a0.8,0.8 0 1,0 -1.6,0 M46.3,40.7 m-0.8,0 a0.8,0.8 0 1,0 1.6,0 a0.8,0.8 0 1,0 -1.6,0 M50.0,39.1 m-0.8,0 a0.8,0.8 0 1,0 1.6,0 a0.8,0.8 0 1,0 -1.6,0" />
+
+    <!-- Prominent Top Golden Orb (r=2.1 at 54, 38.6) -->
+    <path
+        android:fillAlpha="0.3"
+        android:fillColor="#F7CF86"
+        android:pathData="M54,38.6 m-3.6,0 a3.6,3.6 0 1,0 7.2,0 a3.6,3.6 0 1,0 -7.2,0" />
+    <path android:pathData="M54,38.6 m-2.1,0 a2.1,2.1 0 1,0 4.2,0 a2.1,2.1 0 1,0 -4.2,0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="53.3"
+                android:centerY="37.9"
+                android:gradientRadius="2.8"
+                android:type="radial">
+                <item android:color="#FFFFF0CC" android:offset="0.0" />
+                <item android:color="#FFE6B05C" android:offset="0.55" />
+                <item android:color="#FF9E6C2B" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Luminous Turquoise 4-Pointed Star Halo & Core -->
+    <path
+        android:fillAlpha="0.22"
+        android:fillColor="#47FFE2"
+        android:pathData="M54,44.5 Q55.6,52.4 63.5,54 Q55.6,55.6 54,63.5 Q52.4,55.6 44.5,54 Q52.4,52.4 54,44.5 Z" />
+    <path
+        android:fillAlpha="0.45"
+        android:fillColor="#47FFE2"
+        android:pathData="M54,46.6 Q55.1,52.9 61.4,54 Q55.1,55.1 54,61.4 Q52.9,55.1 46.6,54 Q52.9,52.9 54,46.6 Z" />
+    <path
+        android:fillColor="#47FFE2"
+        android:pathData="M54,48.1 Q54.85,53.15 59.9,54 Q54.85,54.85 54,59.9 Q53.15,54.85 48.1,54 Q53.15,53.15 54,48.1 Z" />
+
+    <!-- Sparkle Dust Along Aurora -->
+    <path
+        android:fillAlpha="0.88"
+        android:fillColor="#FFF2CC"
+        android:pathData="M62.8,32.3 m-0.45,0 a0.45,0.45 0 1,0 0.9,0 a0.45,0.45 0 1,0 -0.9,0 M67.2,34.2 m-0.55,0 a0.55,0.55 0 1,0 1.1,0 a0.55,0.55 0 1,0 -1.1,0 M73.1,39.4 m-0.4,0 a0.4,0.4 0 1,0 0.8,0 a0.4,0.4 0 1,0 -0.8,0 M76.8,47.4 m-0.5,0 a0.5,0.5 0 1,0 1.0,0 a0.5,0.5 0 1,0 -1.0,0 M77.9,56.2 m-0.45,0 a0.45,0.45 0 1,0 0.9,0 a0.45,0.45 0 1,0 -0.9,0 M75.1,65.0 m-0.55,0 a0.55,0.55 0 1,0 1.1,0 a0.55,0.55 0 1,0 -1.1,0 M69.6,71.3 m-0.4,0 a0.4,0.4 0 1,0 0.8,0 a0.4,0.4 0 1,0 -0.8,0 M39.7,73.2 m-0.45,0 a0.45,0.45 0 1,0 0.9,0 a0.45,0.45 0 1,0 -0.9,0" />
 </vector>

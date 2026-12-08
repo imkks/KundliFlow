@@ -55,9 +55,26 @@ function isNegatedContext(text: string, matchIndex: number, matchLen: number): b
 interface RelationalGroundTruth {
   validPlanetSigns: Map<PlanetId, Set<string>>;
   validPlanetHouses: Map<PlanetId, Set<number>>;
+  d1StrictPlanetSigns: Map<PlanetId, string>;
+  d1StrictPlanetHouses: Map<PlanetId, number>;
   validHouseLords: Map<number, Set<PlanetId>>;
   lagnaIndex: number;
 }
+
+const NON_D1_PERSPECTIVE_RE =
+  /\b(d(?:2|3|4|5|6|7|8|9|10|11|12|16|20|24|27|30|40|45|60)|navamsha|navamsa|dashamsha|dasamsa|saptamsha|chaturthamsha|dwadasamsha|chalit|bhava\s+chalit|kp\s+cusp|cuspal|placidus|in\s+transit|transiting|gochar|from\s+moon|from\s+the\s+moon|chandra\s+lagna|from\s+arudha|arudha|paaka\s+lagna|surya\s+lagna|varshaphal|tajaka|muntha|annual\s+chart|solar\s+return|64th\s+navamsha|22nd\s+drekkana)\b/i;
+
+function hasNonD1PerspectiveQualifier(text: string, matchIndex: number, matchLen: number): boolean {
+  const ctx = text.slice(Math.max(0, matchIndex - 70), Math.min(text.length, matchIndex + matchLen + 45));
+  return NON_D1_PERSPECTIVE_RE.test(ctx);
+}
+
+const EXALT_SIGN_MAP: Record<PlanetId, number> = {
+  sun: 0, moon: 1, mars: 9, mercury: 5, jupiter: 3, venus: 11, saturn: 6, rahu: 1, ketu: 7,
+};
+const DEBIL_SIGN_MAP: Record<PlanetId, number> = {
+  sun: 6, moon: 7, mars: 3, mercury: 11, jupiter: 9, venus: 5, saturn: 0, rahu: 7, ketu: 1,
+};
 
 function buildRelationalGroundTruth(
   ws: ChartWorkspace,
@@ -66,6 +83,8 @@ function buildRelationalGroundTruth(
 ): RelationalGroundTruth {
   const validPlanetSigns = new Map<PlanetId, Set<string>>();
   const validPlanetHouses = new Map<PlanetId, Set<number>>();
+  const d1StrictPlanetSigns = new Map<PlanetId, string>();
+  const d1StrictPlanetHouses = new Map<PlanetId, number>();
   const validHouseLords = new Map<number, Set<PlanetId>>();
 
   for (const p of PLANET_IDS) {
@@ -94,14 +113,33 @@ function buildRelationalGroundTruth(
   for (const p of PLANET_IDS) {
     const pl = ws.getFact(`placement.${p}`);
     if (pl) {
-      if (pl.args.sign) validPlanetSigns.get(p)!.add(String(pl.args.sign).toLowerCase());
-      if (pl.args.house) validPlanetHouses.get(p)!.add(Number(pl.args.house));
+      if (pl.args.sign) {
+        const sLower = String(pl.args.sign).toLowerCase();
+        validPlanetSigns.get(p)!.add(sLower);
+        d1StrictPlanetSigns.set(p, sLower);
+      }
+      if (pl.args.house) {
+        const hNum = Number(pl.args.house);
+        validPlanetHouses.get(p)!.add(hNum);
+        d1StrictPlanetHouses.set(p, hNum);
+      }
     }
     const tr = ws.getFact(`transit.${p}`);
     if (tr) {
       if (tr.args.sign) validPlanetSigns.get(p)!.add(String(tr.args.sign).toLowerCase());
       if (tr.args.houseFromLagna) validPlanetHouses.get(p)!.add(Number(tr.args.houseFromLagna));
       if (tr.args.houseFromMoon) validPlanetHouses.get(p)!.add(Number(tr.args.houseFromMoon));
+    }
+  }
+
+  // Fallback strict D1 from engineSession if workspace lacked placement facts
+  if (engineSession) {
+    for (const p of PLANET_IDS) {
+      const g = engineSession.natal.grahas[p];
+      if (!g) continue;
+      if (!d1StrictPlanetSigns.has(p)) d1StrictPlanetSigns.set(p, g.sign.toLowerCase());
+      if (!d1StrictPlanetHouses.has(p)) d1StrictPlanetHouses.set(p, g.houses.houseFromLagna);
+      validPlanetSigns.get(p)!.add(g.sign.toLowerCase());
     }
   }
 
@@ -167,7 +205,14 @@ function buildRelationalGroundTruth(
     }
   }
 
-  return { validPlanetSigns, validPlanetHouses, validHouseLords, lagnaIndex };
+  return {
+    validPlanetSigns,
+    validPlanetHouses,
+    d1StrictPlanetSigns,
+    d1StrictPlanetHouses,
+    validHouseLords,
+    lagnaIndex,
+  };
 }
 
 export function verifyComposedAnswer(
@@ -277,6 +322,61 @@ export function verifyComposedAnswer(
     }
   }
 
+  // 3b. Month+Year Grounding Check (catches invented "December 2029" while allowing human-friendly months inside observed ranges!)
+  const MONTH_NAME_TO_NUM: Record<string, string> = {
+    january: '01', jan: '01',
+    february: '02', feb: '02',
+    march: '03', mar: '03',
+    april: '04', apr: '04',
+    may: '05',
+    june: '06', jun: '06',
+    july: '07', jul: '07',
+    august: '08', aug: '08',
+    september: '09', sep: '09', sept: '09',
+    october: '10', oct: '10',
+    november: '11', nov: '11',
+    december: '12', dec: '12',
+  };
+  const observedRanges: Array<{ startYm: string; endYm: string }> = [];
+  for (const w of scannedWindows) {
+    observedRanges.push({ startYm: w.startUtc.slice(0, 7), endYm: w.endUtc.slice(0, 7) });
+  }
+  for (const m of fullCorpus.matchAll(/\b(\d{4}-\d{2})-\d{2}\.\.(\d{4}-\d{2})-\d{2}\b/g)) {
+    observedRanges.push({ startYm: m[1]!, endYm: m[2]! });
+  }
+  const observedSingleYms = new Set<string>();
+  for (const m of fullCorpus.matchAll(/\b(\d{4}-\d{2})-\d{2}\b/g)) {
+    observedSingleYms.add(m[1]!);
+  }
+  if (observedRanges.length > 0 || observedSingleYms.size > 0) {
+    const monthYearRe =
+      /\b(january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sept|sep|october|oct|november|nov|december|dec)\.?\s+(20\d{2}|19\d{2})\b/gi;
+    for (const m of answer.answer.matchAll(monthYearRe)) {
+      const mKey = m[1]!.toLowerCase();
+      const yr = m[2]!;
+      const ym = `${yr}-${MONTH_NAME_TO_NUM[mKey]!}`;
+      if (lowerQuestion.includes(m[0].toLowerCase()) || lowerQuestion.includes(yr)) {
+        // If user explicitly asked about that year, only reject if NOT in any observed range/date AND we observed ranges for other years
+        const insideAny =
+          observedSingleYms.has(ym) ||
+          observedRanges.some((r) => ym >= r.startYm && ym <= r.endYm);
+        if (!insideAny && observedRanges.some((r) => r.startYm.slice(0, 4) === yr || r.endYm.slice(0, 4) === yr)) {
+          // Year was scanned, allow approximate narration within the asked year
+          continue;
+        }
+      }
+      const grounded =
+        observedSingleYms.has(ym) ||
+        observedRanges.some((r) => ym >= r.startYm && ym <= r.endYm) ||
+        fullCorpus.includes(m[0].toLowerCase());
+      if (!grounded) {
+        errors.push(
+          `Timeline month "${m[0]}" (${ym}) is outside observed Dasha/transit/Varshaphal windows.`,
+        );
+      }
+    }
+  }
+
   // 4. Negation-aware planet & sign grounding checks
   for (const planet of PLANET_IDS) {
     const re = new RegExp(`\\b${planet}\\b`, 'gi');
@@ -309,13 +409,24 @@ export function verifyComposedAnswer(
   const truth = buildRelationalGroundTruth(ws, observed.ids, options.engineSession);
   const textToValidate = `${answer.answer} ${answer.because.map((b) => b.claim).join(' ')}`;
 
-  // 5a. "<Planet> [is] [placed|sits|positioned|transiting] in <Sign>"
+  // 5a. "<Planet> [is] [placed|sits|positioned|transiting] in <Sign>" (perspective-scoped D1 vs D9/Transit)
   const planetInSignRe =
     /\b(sun|moon|mars|mercury|jupiter|venus|saturn|rahu|ketu)\s+(?:is\s+)?(?:sits\s+|placed\s+|positioned\s+|located\s+|transiting\s+)?in\s+(aries|taurus|gemini|cancer|leo|virgo|libra|scorpio|sagittarius|capricorn|aquarius|pisces)\b/gi;
   for (const m of textToValidate.matchAll(planetInSignRe)) {
-    if (isNegatedContext(textToValidate, m.index ?? 0, m[0].length)) continue;
+    const idx = m.index ?? 0;
+    if (isNegatedContext(textToValidate, idx, m[0].length)) continue;
     const p = m[1]!.toLowerCase() as PlanetId;
     const s = m[2]!.toLowerCase();
+    const isNonD1 = hasNonD1PerspectiveQualifier(textToValidate, idx, m[0].length);
+    if (!isNonD1 && truth.d1StrictPlanetSigns.has(p)) {
+      const actualD1 = truth.d1StrictPlanetSigns.get(p)!;
+      if (s !== actualD1) {
+        errors.push(
+          `Relational placement error (D1): unqualified "${p} in ${s}" contradicts natal D1 placement (${p} is in ${actualD1} in D1).`,
+        );
+      }
+      continue;
+    }
     const allowed = truth.validPlanetSigns.get(p);
     if (allowed && allowed.size > 0 && !allowed.has(s)) {
       errors.push(
@@ -324,14 +435,25 @@ export function verifyComposedAnswer(
     }
   }
 
-  // 5b. "<Planet> [is] [placed|sits|positioned|occupies] [in] [your|the] <N>th house"
+  // 5b. "<Planet> [is] [placed|sits|positioned|occupies] [in] [your|the] <N>th house" (perspective-scoped)
   const planetInHouseRe =
     /\b(sun|moon|mars|mercury|jupiter|venus|saturn|rahu|ketu)\s+(?:is\s+)?(?:sits\s+|placed\s+|positioned\s+|located\s+|occupies\s+)?(?:in\s+)?(?:the\s+|your\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+house\b/gi;
   for (const m of textToValidate.matchAll(planetInHouseRe)) {
-    if (isNegatedContext(textToValidate, m.index ?? 0, m[0].length)) continue;
+    const idx = m.index ?? 0;
+    if (isNegatedContext(textToValidate, idx, m[0].length)) continue;
     const p = m[1]!.toLowerCase() as PlanetId;
     const h = Number(m[2]);
     if (h < 1 || h > 12) continue;
+    const isNonD1 = hasNonD1PerspectiveQualifier(textToValidate, idx, m[0].length);
+    if (!isNonD1 && truth.d1StrictPlanetHouses.has(p)) {
+      const actualD1H = truth.d1StrictPlanetHouses.get(p)!;
+      if (h !== actualD1H) {
+        errors.push(
+          `Relational house error (D1): unqualified "${p} in house ${h}" contradicts natal D1 house (${p} occupies house ${actualD1H} in D1; qualify perspective if referring to D9/Chalit/Transit/Moon).`,
+        );
+      }
+      continue;
+    }
     const allowed = truth.validPlanetHouses.get(p);
     if (allowed && allowed.size > 0 && !allowed.has(h)) {
       errors.push(
@@ -352,6 +474,51 @@ export function verifyComposedAnswer(
     if (allowed && allowed.size > 0 && !allowed.has(p)) {
       errors.push(
         `Relational lordship error: "${h}th lord ${p}" is wrong for this Lagna (actual lord: [${Array.from(allowed).join(', ')}]).`,
+      );
+    }
+  }
+
+  // 5d. Active Vimshottari Mahadasha Checker (unqualified present-tense Mahadasha assertions)
+  const mahaFact = ws.getFact('dasha.current.maha');
+  if (mahaFact?.value) {
+    const actualMd = String(mahaFact.value).toLowerCase();
+    const activeMdRe =
+      /\b(?:currently\s+in|current\s+mahadasha\s+is|active\s+mahadasha\s+is)\s+(?:the\s+)?(sun|moon|mars|mercury|jupiter|venus|saturn|rahu|ketu)(?:\s+(?:mahadasha|dasha))?\b/gi;
+    for (const m of textToValidate.matchAll(activeMdRe)) {
+      const idx = m.index ?? 0;
+      if (isNegatedContext(textToValidate, idx, m[0].length)) continue;
+      const around = textToValidate.slice(Math.max(0, idx - 40), Math.min(textToValidate.length, idx + m[0].length + 40));
+      if (/\b(yogini|chara|narayana|ashtottari|kalachakra|shoola|sudarshana|previous|upcoming|next|antardasha)\b/i.test(around)) {
+        continue;
+      }
+      const claimedMd = m[1]!.toLowerCase();
+      if (claimedMd !== actualMd) {
+        errors.push(
+          `Active Mahadasha error: claimed current Mahadasha is "${claimedMd}", whereas chart's active Vimshottari Mahadasha is "${actualMd}".`,
+        );
+      }
+    }
+  }
+
+  // 5e. Unqualified D1 Dignity Checker (exalted / debilitated assertions against actual D1 sign)
+  const dignityRe = /\b(sun|moon|mars|mercury|jupiter|venus|saturn|rahu|ketu)\s+(?:is\s+|sits\s+)?(exalted|debilitated)\b/gi;
+  for (const m of textToValidate.matchAll(dignityRe)) {
+    const idx = m.index ?? 0;
+    if (isNegatedContext(textToValidate, idx, m[0].length)) continue;
+    if (hasNonD1PerspectiveQualifier(textToValidate, idx, m[0].length)) continue;
+    const p = m[1]!.toLowerCase() as PlanetId;
+    const claimed = m[2]!.toLowerCase();
+    const actualSignName = truth.d1StrictPlanetSigns.get(p);
+    if (!actualSignName) continue;
+    const actualSignIdx = SIGN_IDS.findIndex((s) => s === actualSignName);
+    if (actualSignIdx < 0) continue;
+    if (claimed === 'exalted' && EXALT_SIGN_MAP[p] !== actualSignIdx) {
+      errors.push(
+        `D1 dignity error: claimed ${p} is exalted, but in D1 ${p} occupies ${actualSignName} (exalted only in ${SIGN_IDS[EXALT_SIGN_MAP[p]]}).`,
+      );
+    } else if (claimed === 'debilitated' && DEBIL_SIGN_MAP[p] !== actualSignIdx) {
+      errors.push(
+        `D1 dignity error: claimed ${p} is debilitated, but in D1 ${p} occupies ${actualSignName} (debilitated only in ${SIGN_IDS[DEBIL_SIGN_MAP[p]]}).`,
       );
     }
   }
@@ -391,7 +558,7 @@ export function verifyComposedAnswer(
     }
   }
 
-  // 6c. Mandatory Critical MUST_DISCLOSE Gate (Bhanga cancellation, Subordination Law, Dwi-Janma, Shoola shields)
+  // 6c. Mandatory Critical MUST_DISCLOSE Gate (Bhanga cancellation, Subordination Law, Dwi-Janma, Shoola shields, Birth Time Certainty)
   const combinedDisclosureText = `${answer.answer} ${answer.uncertainty}`.toLowerCase();
   for (const rep of options.convergenceReports ?? []) {
     for (const item of rep.mustDisclose) {
@@ -400,6 +567,18 @@ export function verifyComposedAnswer(
       if (!mentioned) {
         errors.push(`Missing critical disclosure (${item.code}): ${item.summary}`);
       }
+    }
+  }
+
+  const timeCert = options.engineSession?.natal.time.timeCertainty;
+  if (timeCert === 'approx' || timeCert === 'unknown') {
+    const disclosed = /\b(approximate|approx|uncertain|birth\s*time|exact\s*time|rectif|minute|cusp)\b/i.test(
+      combinedDisclosureText,
+    );
+    if (!disclosed) {
+      errors.push(
+        `Missing critical disclosure (birth_time_certainty): chart birth time is marked "${timeCert}" — mention birth-time sensitivity in uncertainty or answer.`,
+      );
     }
   }
 
