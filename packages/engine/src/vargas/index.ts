@@ -264,14 +264,97 @@ export const calculateVargaSign = (lon: number, varga: VargaType): number => {
 
     case 'D60': {
       // Shashtiamsha (60 parts of 30' = 0.5°)
-      // BPHS Ch. 6, Verses 33-34: count from Aries (0) irrespective of the sign
+      // BPHS Ch. 6, Verses 33-34: count from the planet's own natal sign
       const part = Math.min(59, Math.floor(degInSign / 0.5));
-      return part % 12;
+      return (signIndex + part) % 12;
     }
 
     default:
       return signIndex;
   }
+};
+
+export interface ShashtiamshaDeity {
+  index: number; // 1..60
+  name: string;
+  nature: 'benefic' | 'malefic';
+}
+
+/**
+ * 60 Shashtiamsha Deities (BPHS Ch. 6, Verses 35-41).
+ * For odd signs, index runs 1..60; for even signs, index reverses 60..1.
+ */
+export const SHASHTIAMSHA_DEITIES: readonly ShashtiamshaDeity[] = [
+  { index: 1, name: 'Ghora', nature: 'malefic' },
+  { index: 2, name: 'Rakshasa', nature: 'malefic' },
+  { index: 3, name: 'Deva', nature: 'benefic' },
+  { index: 4, name: 'Kubera', nature: 'benefic' },
+  { index: 5, name: 'Yaksha', nature: 'benefic' },
+  { index: 6, name: 'Kinnara', nature: 'benefic' },
+  { index: 7, name: 'Bhrashta', nature: 'malefic' },
+  { index: 8, name: 'Kulaghna', nature: 'malefic' },
+  { index: 9, name: 'Garala', nature: 'malefic' },
+  { index: 10, name: 'Vahni', nature: 'malefic' },
+  { index: 11, name: 'Maya', nature: 'malefic' },
+  { index: 12, name: 'Purishaka', nature: 'malefic' },
+  { index: 13, name: 'Apampati', nature: 'benefic' },
+  { index: 14, name: 'Marutwan', nature: 'benefic' },
+  { index: 15, name: 'Kaala', nature: 'malefic' },
+  { index: 16, name: 'Sarpa', nature: 'malefic' },
+  { index: 17, name: 'Amrita', nature: 'benefic' },
+  { index: 18, name: 'Indu', nature: 'benefic' },
+  { index: 19, name: 'Mridu', nature: 'benefic' },
+  { index: 20, name: 'Komala', nature: 'benefic' },
+  { index: 21, name: 'Heramba', nature: 'benefic' },
+  { index: 22, name: 'Brahma', nature: 'benefic' },
+  { index: 23, name: 'Vishnu', nature: 'benefic' },
+  { index: 24, name: 'Maheshwara', nature: 'benefic' },
+  { index: 25, name: 'Deva', nature: 'benefic' },
+  { index: 26, name: 'Ardra', nature: 'benefic' },
+  { index: 27, name: 'Kalinasha', nature: 'malefic' },
+  { index: 28, name: 'Kshiteesha', nature: 'benefic' },
+  { index: 29, name: 'Kamalakara', nature: 'benefic' },
+  { index: 30, name: 'Gulika', nature: 'malefic' },
+  { index: 31, name: 'Mrityu', nature: 'malefic' },
+  { index: 32, name: 'Kaala (II)', nature: 'malefic' },
+  { index: 33, name: 'Davagni', nature: 'malefic' },
+  { index: 34, name: 'Ghora (II)', nature: 'malefic' },
+  { index: 35, name: 'Yama', nature: 'malefic' },
+  { index: 36, name: 'Kantaka', nature: 'malefic' },
+  { index: 37, name: 'Suddha', nature: 'benefic' },
+  { index: 38, name: 'Amrita (II)', nature: 'benefic' },
+  { index: 39, name: 'Poornachandra', nature: 'benefic' },
+  { index: 40, name: 'Vishadagdha', nature: 'malefic' },
+  { index: 41, name: 'Kulanasha', nature: 'malefic' },
+  { index: 42, name: 'Vamshakshaya', nature: 'malefic' },
+  { index: 43, name: 'Utpata', nature: 'malefic' },
+  { index: 44, name: 'Kaala (III)', nature: 'malefic' },
+  { index: 45, name: 'Saumya', nature: 'benefic' },
+  { index: 46, name: 'Komala (II)', nature: 'benefic' },
+  { index: 47, name: 'Sheetala', nature: 'benefic' },
+  { index: 48, name: 'Karaladamshtra', nature: 'malefic' },
+  { index: 49, name: 'Chandramukhi', nature: 'benefic' },
+  { index: 50, name: 'Praveena', nature: 'benefic' },
+  { index: 51, name: 'Kalapavaka', nature: 'malefic' },
+  { index: 52, name: 'Dandayudha', nature: 'malefic' },
+  { index: 53, name: 'Nirmala', nature: 'benefic' },
+  { index: 54, name: 'Saumya (II)', nature: 'benefic' },
+  { index: 55, name: 'Kroora', nature: 'malefic' },
+  { index: 56, name: 'Atisheetala', nature: 'benefic' },
+  { index: 57, name: 'Amrita (III)', nature: 'benefic' },
+  { index: 58, name: 'Payodhi', nature: 'benefic' },
+  { index: 59, name: 'Bhramana', nature: 'malefic' },
+  { index: 60, name: 'Indurekha', nature: 'benefic' },
+];
+
+export const getShashtiamshaDeity = (lon: number): ShashtiamshaDeity => {
+  const normLon = norm360(lon);
+  const signIndex = Math.floor(normLon / 30);
+  const degInSign = normLon - signIndex * 30;
+  const part = Math.min(59, Math.floor(degInSign / 0.5));
+  const isOddSign = signIndex % 2 === 0;
+  const idx = isOddSign ? part : 59 - part;
+  return SHASHTIAMSHA_DEITIES[idx]!;
 };
 
 export * from './amsabala.js';

@@ -1,4 +1,13 @@
-import { calculateVargaSign, houseFromSign, type VargaType } from '@astro/engine';
+import {
+  calculateVargaSign,
+  evaluateKpDomainPromise,
+  houseFromSign,
+  type KpChartResult,
+  type KpDomain,
+  type NatalChart,
+  type PrecisionDegreeHitEvent,
+  type VargaType,
+} from '@astro/engine';
 import { PLANET_IDS, SIGN_IDS, SIGN_LORDS, type ChartWorkspace, type PlanetId } from '@astro/facts';
 import type { EngineSession, LifeEventContextEntry, SlowTransitIngress } from './engine-session.js';
 import {
@@ -220,14 +229,9 @@ export function evaluateLifeEventsCalibration(engineSession: EngineSession): Lif
   const natal = engineSession.natal;
   const lagnaIdx = natal.lagna?.signIndex ?? 0;
 
-  const planetHouses = (p: PlanetId): number[] => {
-    const placed = natal.grahas[p]?.houses.houseFromLagna ?? 1;
-    const owned: number[] = [];
-    for (let h = 1; h <= 12; h++) {
-      if (SIGN_LORDS[(lagnaIdx + h - 1) % 12] === p) owned.push(h);
-    }
-    return Array.from(new Set([placed, ...owned]));
-  };
+  const kpChart = engineSession.getKpChart();
+  const planetHouses = (p: PlanetId): number[] => resolveEffectivePlanetHouses(natal, p, kpChart).primaryHouses;
+  const planetStarHouses = (p: PlanetId): number[] => resolveEffectivePlanetHouses(natal, p, kpChart).secondaryNakshatraHouses;
 
   const items: LifeEventCalibrationItem[] = [];
   let alignedCount = 0;
@@ -468,6 +472,7 @@ export interface ForwardTimelineReport {
   toIso: string;
   currentAnchor: string;
   pastCalibrationAnchor: string | null;
+  promiseCeilingApplied?: boolean;
   phases: ForwardTimelinePhase[];
   ingresses: SlowTransitIngress[];
   seededWindows: Array<{
@@ -480,6 +485,78 @@ export interface ForwardTimelineReport {
     activatedHouses: number[];
     reason: string;
   }>;
+}
+
+const SKILL_TO_KP_DOMAIN: Partial<Record<string, KpDomain>> = {
+  career_vocation: 'career',
+  wealth_finances: 'wealth',
+  marriage_relationships: 'marriage',
+  health_wellbeing: 'health',
+  education_intellect: 'education',
+  home_property: 'property',
+  children_progeny: 'children',
+  foreign_travel: 'foreign',
+  spirituality_dharma: 'spirituality',
+};
+
+const SKILL_TO_BNN_KARAKA: Partial<Record<string, PlanetId>> = {
+  career_vocation: 'saturn',
+  wealth_finances: 'jupiter',
+  marriage_relationships: 'venus',
+  health_wellbeing: 'sun',
+  education_intellect: 'mercury',
+  home_property: 'mars',
+  children_progeny: 'jupiter',
+  foreign_travel: 'moon',
+  spirituality_dharma: 'jupiter',
+};
+
+export interface EffectivePlanetHouses {
+  primaryHouses: number[];
+  secondaryNakshatraHouses: number[];
+  starLord: PlanetId | null;
+  agencyNote?: string;
+}
+
+/**
+ * Resolves the effective houses a planet activates in Dasha / Timing:
+ * - For Rahu & Ketu, resolves KP 4-step agency (conjunct -> aspecting -> dispositor -> star lord)
+ *   so nodes deliver the houses of the planets they represent, not just their raw sign.
+ * - For all planets, computes the planet's Nakshatra Lord's occupied + owned houses as secondary activation.
+ */
+export function resolveEffectivePlanetHouses(
+  natal: NatalChart,
+  planet: PlanetId,
+  kpChart?: KpChartResult | null,
+): EffectivePlanetHouses {
+  const lagnaIdx = natal.lagna?.signIndex ?? 0;
+  const ownAndPlaced = (p: PlanetId): number[] => {
+    const g = natal.grahas[p];
+    if (!g) return [];
+    const owned: number[] = [];
+    for (let h = 1; h <= 12; h++) {
+      if (SIGN_LORDS[(lagnaIdx + h - 1) % 12] === p) owned.push(h);
+    }
+    return Array.from(new Set([g.houses.houseFromLagna, ...owned]));
+  };
+
+  let primaryHouses = ownAndPlaced(planet);
+  let agencyNote: string | undefined;
+
+  if ((planet === 'rahu' || planet === 'ketu') && kpChart) {
+    const na = kpChart.nodeAgency[planet];
+    const agentHouses = na.effectiveAgents.flatMap((ag) => ownAndPlaced(ag as PlanetId));
+    primaryHouses = Array.from(new Set([...primaryHouses, ...agentHouses]));
+    agencyNote = `${planet} acts for [${na.effectiveAgents.join(',')}]`;
+  }
+
+  const kpP = kpChart?.planets[planet];
+  const starLord = (kpP?.starLord as PlanetId | undefined) ?? null;
+  const starRaw = starLord ? ownAndPlaced(starLord) : [];
+  const primarySet = new Set(primaryHouses);
+  const secondaryNakshatraHouses = starRaw.filter((h) => !primarySet.has(h));
+
+  return { primaryHouses, secondaryNakshatraHouses, starLord, agencyNote };
 }
 
 export interface DomainConvergenceReport {
@@ -573,14 +650,9 @@ export async function buildForwardTimeline(
     targetAndLordHouses.add(natal.grahas[l].houses.houseFromLagna);
   }
 
-  const planetHouses = (p: PlanetId): number[] => {
-    const placed = natal.grahas[p]?.houses.houseFromLagna ?? 1;
-    const owned: number[] = [];
-    for (let h = 1; h <= 12; h++) {
-      if (SIGN_LORDS[(lagnaIdx + h - 1) % 12] === p) owned.push(h);
-    }
-    return Array.from(new Set([placed, ...owned]));
-  };
+  const kpChart = engineSession.getKpChart();
+  const planetHouses = (p: PlanetId): number[] => resolveEffectivePlanetHouses(natal, p, kpChart).primaryHouses;
+  const planetStarHouses = (p: PlanetId): number[] => resolveEffectivePlanetHouses(natal, p, kpChart).secondaryNakshatraHouses;
 
   const isWaxingMoon = ((natal.grahas.moon.lon - natal.grahas.sun.lon + 360) % 360) < 180;
   const roles = summarizeFunctionalRoles(getFunctionalRolesForLagna(lagnaIdx, isWaxingMoon));
@@ -600,12 +672,19 @@ export async function buildForwardTimeline(
       ? lagnaIdx
       : calculateVargaSign(natal.lagna?.lon ?? 0, contract.targetVarga);
 
-  // Hydrate pure-JS ephemeris once (<1ms) and compute exact Jupiter/Saturn sign ingresses in [fromIso, toIso]
+  // Hydrate pure-JS ephemeris once (<1ms) and compute exact Jupiter/Saturn sign ingresses + exact degree hits in [fromIso, toIso]
   let ingresses: SlowTransitIngress[] = [];
+  let precisionHits: PrecisionDegreeHitEvent[] = [];
   try {
     ingresses = await engineSession.getSlowTransitIngresses(fromIso, toIso);
   } catch {
     ingresses = [];
+  }
+  try {
+    const precRep = await engineSession.getPrecisionTransitEvents(fromIso, toIso);
+    precisionHits = precRep.exactHits;
+  } catch {
+    precisionHits = [];
   }
 
   // Locate current MD/AD + past calibration anchor (recent AD transition date for K.N. Rao Intensive Verification)
@@ -717,6 +796,7 @@ export async function buildForwardTimeline(
   }
 
   // Score every chronological slice using TRUE future midpoint Jupiter & Saturn transits + Multi-Dasha
+  const promiseCeilingApplied = (opts.natalPromiseScore ?? 55) < 40;
   const scoredPhases: Array<ForwardTimelinePhase & { isCurrent: boolean; isAdTransition: boolean; hasIngress: boolean; level: number; primaryLord: PlanetId }> = [];
 
   for (const s of slices) {
@@ -724,11 +804,16 @@ export async function buildForwardTimeline(
     const mdHouses = planetHouses(s.mahaLord);
     const adHouses = planetHouses(s.antarLord);
     const pdHouses = s.pratyantarLord ? planetHouses(s.pratyantarLord) : [];
+    const mdStarHits = planetStarHouses(s.mahaLord).filter((h) => targetHouseSet.has(h));
+    const adStarHits = planetStarHouses(s.antarLord).filter((h) => targetHouseSet.has(h));
+    const pdStarHits = s.pratyantarLord ? planetStarHouses(s.pratyantarLord).filter((h) => targetHouseSet.has(h)) : [];
 
     const mdHits = mdHouses.filter((h) => targetHouseSet.has(h));
     const adHits = adHouses.filter((h) => targetHouseSet.has(h));
     const pdHits = pdHouses.filter((h) => targetHouseSet.has(h));
-    const activatedHouses = Array.from(new Set([...mdHits, ...adHits, ...pdHits]));
+    const activatedHouses = Array.from(
+      new Set([...mdHits, ...adHits, ...pdHits, ...adStarHits, ...pdStarHits]),
+    );
 
     const mdHouse = natal.grahas[s.mahaLord].houses.houseFromLagna;
     const adHouse = natal.grahas[s.antarLord].houses.houseFromLagna;
@@ -741,6 +826,8 @@ export async function buildForwardTimeline(
     let satHits = false;
     let jupSav = 28;
     let satSav = 28;
+    let jupBav = 4;
+    let satBav = 4;
     let transitNote = 'Transit baseline';
     if (snap) {
       jupHits = getTransitEffectiveHousesWithRetro('jupiter', snap.jupiter.houseFromLagna, snap.jupiter.retrograde).some((h) =>
@@ -751,7 +838,9 @@ export async function buildForwardTimeline(
       );
       jupSav = snap.jupiter.sav;
       satSav = snap.saturn.sav;
-      transitNote = `Jup ${snap.jupiter.sign}(H${snap.jupiter.houseFromLagna},SAV ${jupSav}${snap.jupiter.retrograde ? 'R' : ''}) + Sat ${snap.saturn.sign}(H${snap.saturn.houseFromLagna},SAV ${satSav}${snap.saturn.retrograde ? 'R' : ''})`;
+      jupBav = snap.jupiter.bav;
+      satBav = snap.saturn.bav;
+      transitNote = `Jup ${snap.jupiter.sign}(H${snap.jupiter.houseFromLagna},SAV ${jupSav},BAV ${jupBav}${snap.jupiter.retrograde ? 'R' : ''}) + Sat ${snap.saturn.sign}(H${snap.saturn.houseFromLagna},SAV ${satSav},BAV ${satBav}${snap.saturn.retrograde ? 'R' : ''})`;
     } else {
       const jTr = ws.getFact('transit.jupiter');
       const sTr = ws.getFact('transit.saturn');
@@ -771,6 +860,9 @@ export async function buildForwardTimeline(
 
     const savGateBlocked = jupSav < 25 || satSav < 25;
     const doubleTransitActive = jupHits && satHits && !savGateBlocked;
+    const exactHitInSlice = precisionHits.find(
+      (eh) => eh.exactDateIso >= s.startUtc && eh.exactDateIso <= s.endUtc,
+    );
 
     // Cross-system dasha convergence at slice midpoint
     const activeLord = s.pratyantarLord ?? s.antarLord;
@@ -784,8 +876,13 @@ export async function buildForwardTimeline(
 
     let score = 35;
     score += adHits.length * 14 + pdHits.length * 16 + mdHits.length * 6;
+    score += adStarHits.length * 8 + pdStarHits.length * 9 + mdStarHits.length * 4;
     if (doubleTransitActive) score += 20;
     else if ((jupHits || satHits) && !savGateBlocked) score += 8;
+    if (jupBav >= 5 && jupHits) score += 4;
+    if (satBav >= 5 && satHits) score += 4;
+    if ((jupHits && jupBav <= 2) || (satHits && satBav <= 2)) score -= 5;
+    if (exactHitInSlice) score += 8;
     if (savGateBlocked) score -= 12;
     if (axis.harmony === 'harmonious') score += 8;
     if (axis.harmony === 'challenging') score -= 10;
@@ -795,6 +892,9 @@ export async function buildForwardTimeline(
     if (rasiMatch) score += 9;
     if (quirks.d1AndD9Both68) score -= 12;
     score = Math.max(5, Math.min(98, score));
+    if (promiseCeilingApplied) {
+      score = Math.min(58, score);
+    }
 
     const engines: string[] = [];
     const brakes: string[] = [];
@@ -804,15 +904,19 @@ export async function buildForwardTimeline(
     if (activatedHouses.length > 0) engines.push(`H[${activatedHouses.join(',')}] active`);
     if (doubleTransitActive) engines.push('Double Transit OPEN');
     else if (jupHits || satHits) engines.push(`${jupHits ? 'Jupiter' : 'Saturn'} transit aspect`);
+    if (exactHitInSlice) {
+      engines.push(`Exact ${exactHitInSlice.transitPlanet}->${exactHitInSlice.targetPoint} (${exactHitInSlice.minOrbDeg}°)`);
+    }
     if (rasiMatch) engines.push(`${contract.targetVarga} Narayana(${rasiMatch.sign})`);
     if (yogMatch) engines.push(`Yogini(${yogMatch.name})`);
 
+    if (promiseCeilingApplied) brakes.push('Natal promise ceiling (<40)');
     if (savGateBlocked) brakes.push(`low transit SAV (${Math.min(jupSav, satSav)}<25)`);
     if (axis.harmony === 'challenging') brakes.push(`MD-AD ${axis.axisLabel} ${axis.category}`);
     if (quirks.flags.length > 0) brakes.push(quirks.flags[0]!.slice(0, 48));
     if (activatedHouses.length === 0) brakes.push('indirect Dasha link');
 
-    const phaseTag: ForwardTimelinePhase['phaseTag'] =
+    let phaseTag: ForwardTimelinePhase['phaseTag'] =
       score >= 70 && !savGateBlocked && (doubleTransitActive || Boolean(rasiMatch) || adHits.length + pdHits.length >= 2)
         ? 'Peak Window'
         : s.isAdTransition || Boolean(s.hasIngress)
@@ -820,14 +924,20 @@ export async function buildForwardTimeline(
         : score >= 52 && axis.harmony !== 'challenging' && !savGateBlocked
         ? 'Build & Leverage'
         : 'Consolidation / Caution';
+    if (promiseCeilingApplied && phaseTag === 'Peak Window') {
+      phaseTag = 'Build & Leverage';
+    }
 
     const promiseOk = (opts.natalPromiseScore ?? 55) >= 52;
-    const conviction: ForwardTimelinePhase['conviction'] =
+    let conviction: ForwardTimelinePhase['conviction'] =
       promiseOk && doubleTransitActive && (Boolean(rasiMatch) || activatedHouses.length >= 2)
         ? 'High'
         : activatedHouses.length >= 1 || jupHits || satHits
         ? 'Moderate'
         : 'Conditional';
+    if (promiseCeilingApplied) {
+      conviction = 'Conditional';
+    }
 
     const dashaLabel = s.pratyantarLord
       ? `${s.mahaLord}-${s.antarLord}-${s.pratyantarLord} PD`
@@ -921,6 +1031,7 @@ export async function buildForwardTimeline(
     toIso,
     currentAnchor,
     pastCalibrationAnchor,
+    promiseCeilingApplied,
     phases,
     ingresses,
     seededWindows,
@@ -1125,6 +1236,80 @@ export async function computeDomainConvergenceMatrix(
     }
   }
 
+  // --- Layer 1b: KP CSL Promise + BNN Karaka Chain + Micro-Conditions / Ishta-Kashta ---
+  const kpChart = engineSession.getKpChart();
+  const kpDom = SKILL_TO_KP_DOMAIN[domainSkillId];
+  if (kpDom) {
+    const kpEval = evaluateKpDomainPromise(kpChart, kpDom);
+    if (kpEval.promiseLevel === 'strong') {
+      promiseScore += 12;
+      supporting.push(`KP ${kpEval.primaryCusp}th CSL ${kpEval.csl} (Star ${kpEval.cslStarLord}) confirms H[${kpEval.positiveHits.join(',')}]`);
+    } else if (kpEval.promiseLevel === 'moderate') {
+      promiseScore += 5;
+      supporting.push(`KP ${kpEval.primaryCusp}th CSL ${kpEval.csl} gives moderate support H[${kpEval.positiveHits.join(',')}]`);
+    } else if (kpEval.promiseLevel === 'denied') {
+      promiseScore -= 16;
+      opposing.push(`KP ${kpEval.primaryCusp}th CSL ${kpEval.csl} points to negating H[${kpEval.negativeHits.join(',')}]`);
+      if (promiseScore > 55) {
+        mustDisclose.push({
+          code: 'kp_csl_negation',
+          severity: 'important',
+          keywords: ['sub-lord', 'csl', 'delay', 'condition', 'hurdle', 'kp'],
+          summary: `KP Cuspal Nuance: ${kpEval.summary}`,
+        });
+      }
+    } else {
+      opposing.push(`KP ${kpEval.primaryCusp}th CSL ${kpEval.csl} mixes H[${kpEval.positiveHits.join(',')}] with H[${kpEval.negativeHits.join(',')}]`);
+    }
+  }
+
+  const bnn = engineSession.getBnnAnalysis();
+  const bnnKarakaKey = SKILL_TO_BNN_KARAKA[domainSkillId];
+  const bnnChain = bnnKarakaKey ? bnn.karakaChains[bnnKarakaKey] : undefined;
+  if (bnnChain) {
+    const beneficNames = new Set(['jupiter', 'venus', 'mercury']);
+    const hasBeneficAhead = [...bnnChain.sameSign, ...bnnChain.trineFlowAhead].some((l) =>
+      beneficNames.has(l.planet),
+    );
+    const hasHardAhead = [...bnnChain.sameSign, ...bnnChain.trineFlowAhead].some(
+      (l) => l.planet === 'rahu' || l.planet === 'ketu',
+    );
+    if (hasBeneficAhead) {
+      promiseScore += 6;
+      supporting.push(`BNN ${bnnChain.karaka} trinal flow receives benefic support`);
+    }
+    if (hasHardAhead) {
+      promiseScore -= 5;
+      opposing.push(`BNN ${bnnChain.karaka} trine connects with Rahu/Ketu (karmic twists)`);
+    }
+  }
+
+  const micro = engineSession.getMicroConditions();
+  const warLost = micro.planetaryWars.find((w) => w.loser === hLord);
+  if (warLost) {
+    promiseScore -= 10;
+    opposing.push(`Graha Yuddha loss: H${primaryHouse} lord ${hLord} defeated by ${warLost.winner} (${warLost.separationDeg}°)`);
+  }
+  const mbHit = micro.mrityuBhagaHits.find((m) => m.body === hLord);
+  if (mbHit) {
+    promiseScore -= 8;
+    opposing.push(`Mrityu Bhaga: H${primaryHouse} lord ${hLord} at ${mbHit.degInSign}° ${mbHit.sign} requires care`);
+  }
+  if (micro.yogiAvayogi.yogiPlanet === hLord || micro.yogiAvayogi.duplicateYogi === hLord) {
+    promiseScore += 8;
+    supporting.push(`H${primaryHouse} lord ${hLord} acts as Natal Yogi/Sahayogi`);
+  }
+  const sbLord = engineSession.getShadbala().planets[hLord];
+  if (sbLord?.ishtaPhala !== undefined && sbLord.kashtaPhala !== undefined) {
+    if (sbLord.ishtaPhala > sbLord.kashtaPhala + 12) {
+      promiseScore += 6;
+      supporting.push(`${hLord} Ishta Phala (${sbLord.ishtaPhala.toFixed(0)}) exceeds Kashta (${sbLord.kashtaPhala.toFixed(0)})`);
+    } else if (sbLord.kashtaPhala > sbLord.ishtaPhala + 15) {
+      promiseScore -= 6;
+      opposing.push(`${hLord} Kashta Phala (${sbLord.kashtaPhala.toFixed(0)}) outweighs Ishta (${sbLord.ishtaPhala.toFixed(0)})`);
+    }
+  }
+
   promiseScore = Math.max(5, Math.min(98, promiseScore));
   const promiseVerdict: DomainConvergenceReport['natalPromise']['verdict'] =
     promiseScore >= 72 ? 'Strong' : promiseScore >= 52 ? 'Moderate' : promiseScore >= 36 ? 'Conditional' : 'Weak';
@@ -1149,11 +1334,11 @@ export async function computeDomainConvergenceMatrix(
 
   const planetActivates = (p: PlanetId | null): boolean => {
     if (!p || !natal.grahas[p]) return false;
-    if (targetHouseSet.has(natal.grahas[p].houses.houseFromLagna)) return true;
-    for (const h of contract.primaryHouses) {
-      if (SIGN_LORDS[(lagnaIdx + h - 1) % 12] === p) return true;
-    }
-    return false;
+    const eff = resolveEffectivePlanetHouses(natal, p, kpChart);
+    return (
+      eff.primaryHouses.some((h) => targetHouseSet.has(h)) ||
+      eff.secondaryNakshatraHouses.some((h) => targetHouseSet.has(h))
+    );
   };
 
   const vimAligned = planetActivates(mdLord) || planetActivates(adLord);
@@ -1304,8 +1489,11 @@ export async function computeDomainConvergenceMatrix(
   if (cuspFlagged) confPoints -= 2;
   if (mustDisclose.some((m) => m.severity === 'critical')) confPoints -= 1;
 
-  const confidenceGrade: DomainConvergenceReport['confidenceGrade'] =
+  let confidenceGrade: DomainConvergenceReport['confidenceGrade'] =
     confPoints >= 4 ? 'High' : confPoints >= 2 ? 'Moderate' : 'Conditional';
+  if (promiseVerdict === 'Weak') {
+    confidenceGrade = 'Conditional';
+  }
   const confidenceReason = `Promise=${promiseVerdict}(${promiseScore}/100), Dashas=${alignedSystems}/3(${dashaVerdict}), Transit=${transitVerdict}${
     cuspFlagged ? ', borderline Varga cusp' : ''
   }${mustDisclose.length ? `, ${mustDisclose.length} mandatory caveat(s)` : ''}.`;

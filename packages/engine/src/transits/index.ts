@@ -1,5 +1,5 @@
 import { norm360, signOf, nakshatraOf } from '../angles.js';
-import type { EphemerisProvider } from '../ephemeris/types.js';
+import type { AyanamsaId, EphemerisProvider } from '../ephemeris/types.js';
 import type { VedicGraha } from '../natal/types.js';
 import { houseFromSign } from '../natal/positions.js';
 import { checkTransitVedha, type VedhaCheckResult } from './vedha.js';
@@ -71,8 +71,11 @@ export const computeTransits = (
   natalMoonSignIndex: number,
   natalBhinnaAshtakvarga?: Record<string, number[]>, // 12 values per planet
   natalPrastaraAshtakvarga?: Record<string, { rows: Record<string, number[]> }>,
+  settings?: { ayanamsa?: AyanamsaId; nodeType?: 'mean' | 'true' },
 ): TransitOverview => {
-  const ay = eph.ayanamsa(jdUt, 'lahiri');
+  const ayanamsaId = settings?.ayanamsa ?? 'lahiri';
+  const normalizedAy = (ayanamsaId as string) === 'krishnamurti' ? 'kp_old' : ayanamsaId;
+  const ay = eph.ayanamsa(jdUt, normalizedAy as AyanamsaId);
   const seven = eph.bodies(jdUt, [
     'sun',
     'moon',
@@ -82,7 +85,10 @@ export const computeTransits = (
     'venus',
     'saturn',
   ]);
-  const node = eph.meanNode(jdUt);
+  const node =
+    settings?.nodeType === 'true' && eph.capabilities.trueNode
+      ? eph.trueNode(jdUt)
+      : eph.meanNode(jdUt);
 
   const transits = {} as Record<VedicGraha, TransitPlanet>;
 

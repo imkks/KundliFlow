@@ -215,6 +215,7 @@ export function createApiServer() {
         m.signIndex,
         ashtakvarga.bhinna,
         ashtakvarga.prastara,
+        { ayanamsa: natal.ayanamsa.id },
       );
       const avakahada = computeAvakahada(m.nakshatraIndex, m.signIndex);
       const localDow = new Date(`${profile.birthDate}T12:00:00Z`).getUTCDay();
@@ -226,7 +227,7 @@ export function createApiServer() {
       const avasthas = computePlanetaryAvasthas(natal.grahas);
       const bhavas = computeBhavaAnalysis(natal, transits, ashtakvarga.sarva);
       const arudhas = computeArudhaPadas(natal);
-      const upagrahas = computeUpagrahas(natal);
+      const upagrahas = computeUpagrahas(natal, eph);
 
       // Precompute all harmonic divisional charts (D1..D60) on server once
       const vargas: Record<string, { lagnaSignIndex: number; grahas: Record<string, number> }> = {};
@@ -288,6 +289,7 @@ export function createApiServer() {
         level1.natal.grahas.moon.signIndex,
         av.bhinna,
         av.prastara,
+        { ayanamsa: level1.natal.ayanamsa?.id ?? 'lahiri' },
       );
     }
 

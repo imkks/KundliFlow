@@ -1,4 +1,5 @@
 import { SIGN_LORDS, type NatalChart, type VedicGraha } from './types.js';
+import { calculateVargaSign } from '../vargas/index.js';
 
 export interface YogaDetection {
   id: string;
@@ -543,8 +544,10 @@ export const detectYogasAndDoshas = (chart: NatalChart): YogaDetection[] => {
     grahanPlanets.push('sun', node.toLowerCase());
   }
   if (moonNodeConj) {
-    const node = moon.signIndex === rahu.signIndex ? 'Rahu' : 'Ketu';
-    const sep = angularSep(moon.lon, node === 'Rahu' ? rahu.lon : ketu.lon);
+    const sepR = angularSep(moon.lon, rahu.lon);
+    const sepK = angularSep(moon.lon, ketu.lon);
+    const node = sepR <= sepK ? 'Rahu' : 'Ketu';
+    const sep = Math.min(sepR, sepK);
     grahanParts.push(`Chandra Grahan: Moon + ${node} in ${cap(moon.sign)} (H${houseOf(moon)}, ${sep.toFixed(1)}° apart)`);
     grahanPlanets.push('moon', node.toLowerCase());
   }
@@ -610,11 +613,12 @@ export const detectYogasAndDoshas = (chart: NatalChart): YogaDetection[] => {
       : 'No Angarak Dosha present; Mars directs its action steadily without nodal turbulence.',
   });
 
-  // 13. Vish Yoga / Punarbhoo (Saturn–Moon conjunction or mutual aspect)
+  // 13. Vish Yoga / Punarbhoo (Saturn–Moon conjunction or Saturn aspecting Moon)
   const sepSatMoon = angularSep(saturn.lon, moon.lon);
   const satMoonConj = saturn.signIndex === moon.signIndex || sepSatMoon <= 12;
+  const moonFromSat = houseFrom(moon.signIndex, saturn.signIndex);
   const hFromMoonSat = houseFrom(saturn.signIndex, moon.signIndex);
-  const satAspectsMoon = [1, 3, 7, 10].includes(hFromMoonSat);
+  const satAspectsMoon = [1, 3, 7, 10].includes(moonFromSat);
   const hasVishYoga = satMoonConj || satAspectsMoon;
   yogas.push({
     id: 'vish_dosha',
@@ -667,9 +671,18 @@ export const detectYogasAndDoshas = (chart: NatalChart): YogaDetection[] => {
     venus: 5,    // Virgo (Kanya)
     saturn: 0,   // Aries (Mesha)
   };
-  const exaltationLords: Record<number, VedicGraha> = {
+  const planetExaltSigns: Record<ClassicalSeven, number> = {
+    sun: 0,     // Aries (Mars)
+    moon: 1,    // Taurus (Venus)
+    mars: 9,    // Capricorn (Saturn)
+    mercury: 5, // Virgo (Mercury)
+    jupiter: 3, // Cancer (Moon)
+    venus: 11,  // Pisces (Jupiter)
+    saturn: 6,  // Libra (Venus)
+  };
+  // Planet that becomes exalted IN the debilitation sign (if any)
+  const planetExaltedInDebSign: Partial<Record<number, ClassicalSeven>> = {
     6: 'saturn',  // Saturn exalted in Libra
-    7: 'moon',    // Moon Moolatrikona / Rahu exalted
     3: 'jupiter', // Jupiter exalted in Cancer
     11: 'venus',  // Venus exalted in Pisces
     9: 'mars',    // Mars exalted in Capricorn
@@ -692,20 +705,39 @@ export const detectYogasAndDoshas = (chart: NatalChart): YogaDetection[] => {
     const dispFromMoon = houseFrom(dispGraha.signIndex, moon.signIndex);
     const dpFromLagna = hasLagna ? houseOf(dGraha) : 0;
     const dpFromMoon = houseFrom(dGraha.signIndex, moon.signIndex);
-    const exLord = exaltationLords[debSign];
-    const exGraha = exLord ? chart.grahas[exLord] : null;
-    const exFromLagna = hasLagna && exGraha ? houseOf(exGraha) : 0;
-    const exFromMoon = exGraha ? houseFrom(exGraha.signIndex, moon.signIndex) : 0;
+
+    // Lord of the debilitated planet's own exaltation sign (e.g., for Moon in Sc -> Taurus lord Venus)
+    const ownExaltSign = planetExaltSigns[dp];
+    const ownExaltLord = SIGN_LORDS[ownExaltSign]!;
+    const ownExaltGraha = chart.grahas[ownExaltLord];
+    const ownExFromLagna = hasLagna ? houseOf(ownExaltGraha) : 0;
+    const ownExFromMoon = houseFrom(ownExaltGraha.signIndex, moon.signIndex);
+
+    // Planet that gets exalted in the debilitation sign (e.g., Saturn in Libra for Sun)
+    const debExLord = planetExaltedInDebSign[debSign];
+    const debExGraha = debExLord ? chart.grahas[debExLord] : null;
+    const debExFromLagna = hasLagna && debExGraha ? houseOf(debExGraha) : 0;
+    const debExFromMoon = debExGraha ? houseFrom(debExGraha.signIndex, moon.signIndex) : 0;
+
+    // BPHS D9 Navamsha exaltation cancellation
+    const d9Sign = calculateVargaSign(dGraha.lon, 'D9');
+    const isExaltedInD9 = d9Sign === ownExaltSign;
 
     const reasons: string[] = [];
     if (KENDRAS.includes(dispFromLagna)) reasons.push(`dispositor ${cap(dispositor)} in Kendra H${dispFromLagna} from Lagna`);
     else if (KENDRAS.includes(dispFromMoon)) reasons.push(`dispositor ${cap(dispositor)} in Kendra H${dispFromMoon} from Moon`);
 
-    if (exGraha && (KENDRAS.includes(exFromLagna) || KENDRAS.includes(exFromMoon))) {
-      reasons.push(`exaltation lord ${cap(exLord!)} in Kendra`);
+    if (KENDRAS.includes(ownExFromLagna) || KENDRAS.includes(ownExFromMoon)) {
+      reasons.push(`lord of exaltation sign ${cap(ownExaltLord)} in Kendra`);
+    }
+    if (debExGraha && (KENDRAS.includes(debExFromLagna) || KENDRAS.includes(debExFromMoon))) {
+      reasons.push(`${cap(debExLord!)} (exalted in ${cap(dGraha.sign)}) in Kendra`);
     }
     if (KENDRAS.includes(dpFromLagna) || KENDRAS.includes(dpFromMoon)) {
       reasons.push(`${cap(dp)} sits in angular Kendra`);
+    }
+    if (isExaltedInD9) {
+      reasons.push(`${cap(dp)} exalted in D9 Navamsha`);
     }
 
     if (reasons.length > 0) {

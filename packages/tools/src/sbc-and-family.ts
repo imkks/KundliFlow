@@ -120,6 +120,8 @@ export interface MurthiEntry {
   houseFromNatalMoon: number;
   murthi: 'Swarna (Gold)' | 'Rajata (Silver)' | 'Taamra (Copper)' | 'Loha (Iron)';
   quality: 'highly_favorable' | 'favorable' | 'unfavorable' | 'highly_unfavorable';
+  basis?: 'ingress' | 'current_fallback';
+  ingressDateIso?: string;
 }
 
 export interface SbcAndMurthiReport {
@@ -141,6 +143,7 @@ export interface SbcAndMurthiReport {
 export function computeSbcAndMurthis(
   natal: NatalChart,
   transits?: TransitOverview | null,
+  ingressMoonHouses?: Partial<Record<PlanetId, { houseFromNatalMoon: number; dateIso?: string }>>,
 ): SbcAndMurthiReport {
   const sunLon = natal.grahas.sun.lon;
   const moonLon = natal.grahas.moon.lon;
@@ -209,11 +212,15 @@ export function computeSbcAndMurthis(
       }
 
       if (['jupiter', 'saturn', 'rahu', 'ketu', 'mars'].includes(p)) {
-        const mInfo = murthiFromHouse(trMoonHouseFromNatalMoon);
+        const ingressInfo = ingressMoonHouses?.[p];
+        const houseForMurthi = ingressInfo?.houseFromNatalMoon ?? trMoonHouseFromNatalMoon;
+        const mInfo = murthiFromHouse(houseForMurthi);
         murthis.push({
           planet: p,
-          houseFromNatalMoon: trMoonHouseFromNatalMoon,
+          houseFromNatalMoon: houseForMurthi,
           ...mInfo,
+          basis: ingressInfo ? 'ingress' : 'current_fallback',
+          ingressDateIso: ingressInfo?.dateIso,
         });
       }
     }

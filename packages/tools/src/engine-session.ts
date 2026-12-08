@@ -7,13 +7,17 @@ import {
   computeArudhaPadas,
   computeAvakahada,
   computeBhavaAnalysis,
+  computeBnnAnalysis,
   computeCharaDashas,
   computeCharaKarakas,
   computeFavourableAndGhatak,
+  computeKpChart,
+  computeMicroConditions,
   computeMutualAspects,
   computePanchadhaFriendship,
   computePanchang,
   computePlanetaryAvasthas,
+  computePrecisionTransitEvents,
   computeShadbala,
   computeSpecialLagnas,
   computeSripatiChalit,
@@ -35,6 +39,7 @@ import {
   type AshtakootaResult,
   type AshtakvargaResult,
   type AvakahadaDetails,
+  type BnnAnalysisResult,
   type ChalitChart,
   type CharaDashaTree,
   type CharaKaraka,
@@ -44,8 +49,11 @@ import {
   type FavourableAndGhatakResult,
   type GrahaAvasthas,
   type HouseDossier,
+  type KpChartResult,
+  type MicroConditionsResult,
   type NatalChart,
   type PanchangResult,
+  type PrecisionTransitReport,
   type ShadbalaResult,
   type SpecialLagnaPosition,
   type SudarshanaChakraResult,
@@ -125,6 +133,7 @@ export interface EngineSessionInput {
   dashas?: VimshottariDashaTree | null;
   transits?: TransitOverview | null;
   avasthas?: Record<string, GrahaAvasthas> | null;
+  ephemeris?: EphemerisProvider | null;
   journalEntries?: JournalContextEntry[];
   lifeEvents?: LifeEventContextEntry[];
 }
@@ -153,7 +162,12 @@ export class EngineSession {
   private _upagrahas: UpagrahaPosition[] | null = null;
   private _arudhas: ArudhaPadaItem[] | null = null;
   private _specialLagnas: SpecialLagnaPosition[] | null = null;
+  private _kpChart: KpChartResult | null = null;
+  private _bnn: BnnAnalysisResult | null = null;
+  private _microConditions: MicroConditionsResult | null = null;
   private _varshaphalCache = new Map<number, VarshaphalResult>();
+  private _precisionTransitCache = new Map<string, PrecisionTransitReport>();
+  private _ingressMurthiCache: Partial<Record<PlanetId, { houseFromNatalMoon: number; dateIso?: string }>> | null = null;
   private _muhurtaCache = new Map<string, DayView>();
   private _eph: EphemerisProvider | null = null;
   private _journalEntries: JournalContextEntry[];
@@ -166,6 +180,7 @@ export class EngineSession {
     this._vimshottari = input.dashas ?? null;
     this._transits = input.transits ?? null;
     this._avasthas = input.avasthas ?? null;
+    this._eph = input.ephemeris ?? null;
     this._journalEntries = input.journalEntries ?? [];
     this.lifeEvents = input.lifeEvents ?? [];
   }
@@ -226,6 +241,7 @@ export class EngineSession {
         this.natal.lagna?.signIndex ?? 0,
         this.natal.time.birthLocal,
         this.natal.grahas,
+        2,
       );
     }
     return this._chara;
@@ -342,8 +358,58 @@ export class EngineSession {
   }
 
   getUpagrahas(): UpagrahaPosition[] {
-    if (!this._upagrahas) this._upagrahas = computeUpagrahas(this.natal);
+    if (!this._upagrahas) this._upagrahas = computeUpagrahas(this.natal, this._eph ?? undefined);
     return this._upagrahas;
+  }
+
+  getKpChart(): KpChartResult {
+    if (!this._kpChart) {
+      this._kpChart = computeKpChart(this.natal, this._eph ?? undefined);
+    }
+    return this._kpChart;
+  }
+
+  getBnnAnalysis(): BnnAnalysisResult {
+    if (!this._bnn) {
+      this._bnn = computeBnnAnalysis(this.natal, this._transits);
+    }
+    return this._bnn;
+  }
+
+  getMicroConditions(): MicroConditionsResult {
+    if (!this._microConditions) {
+      this._microConditions = computeMicroConditions(this.natal);
+    }
+    return this._microConditions;
+  }
+
+  async getPrecisionTransitEvents(fromIso: string, toIso: string): Promise<PrecisionTransitReport> {
+    const key = `${fromIso.slice(0, 10)}..${toIso.slice(0, 10)}`;
+    const cached = this._precisionTransitCache.get(key);
+    if (cached) return cached;
+    const eph = await this.ensureEphemeris();
+    const res = computePrecisionTransitEvents(this.natal, eph, fromIso, toIso);
+    this._precisionTransitCache.set(key, res);
+    return res;
+  }
+
+  async getSlowPlanetIngressMurthis(): Promise<
+    Partial<Record<PlanetId, { houseFromNatalMoon: number; dateIso?: string }>>
+  > {
+    if (this._ingressMurthiCache) return this._ingressMurthiCache;
+    const now = new Date();
+    const past = new Date(now.getTime() - 900 * 86400 * 1000); // ~2.5 years lookback captures last Saturn/Jupiter/Rahu/Ketu ingress
+    const rep = await this.getPrecisionTransitEvents(past.toISOString(), now.toISOString());
+    const map: Partial<Record<PlanetId, { houseFromNatalMoon: number; dateIso?: string }>> = {};
+    for (const ing of rep.ingresses) {
+      // Sorted chronologically -> later entries overwrite earlier ones, yielding most recent ingress per planet
+      map[ing.planet as PlanetId] = {
+        houseFromNatalMoon: ing.moonHouseAtIngress,
+        dateIso: ing.dateIso,
+      };
+    }
+    this._ingressMurthiCache = map;
+    return map;
   }
 
   getArudhaPadas(): ArudhaPadaItem[] {
@@ -405,7 +471,7 @@ export class EngineSession {
       return null;
     }
     const jdUt = julianDayUt(parts[0]!, parts[1]!, parts[2]!, 12, 0, 0);
-    const ay = this._eph.ayanamsa(jdUt, 'lahiri');
+    const ay = this._eph.ayanamsa(jdUt, this.natal.ayanamsa.id);
     const bodies = this._eph.bodies(jdUt, ['jupiter', 'saturn']);
     const lagnaIdx = this.natal.lagna?.signIndex ?? 0;
     const moonIdx = this.natal.grahas.moon.signIndex;

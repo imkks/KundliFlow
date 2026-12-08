@@ -1,4 +1,5 @@
 import { norm360, signOf, nakshatraOf } from '../angles.js';
+import type { EphemerisProvider } from '../ephemeris/types.js';
 import type { NatalChart } from './types.js';
 import { houseFromSign } from './positions.js';
 import { calculateSunTimes } from '../timequality/suntimes.js';
@@ -20,11 +21,20 @@ export interface UpagrahaPosition {
 const GULIKA_DAY_PART = [7, 6, 5, 4, 3, 2, 1];   // Sun=7, Mon=6, Tue=5, Wed=4, Thu=3, Fri=2, Sat=1
 const GULIKA_NIGHT_PART = [3, 2, 1, 7, 6, 5, 4]; // Sun=3, Mon=2, Tue=1, Wed=7, Thu=6, Fri=5, Sat=4
 
+// Classical BPHS 30-Ghati offset from sunrise/sunset for Mandi
+const MANDI_DAY_GHATIS = [26, 22, 18, 14, 10, 6, 2];
+const MANDI_NIGHT_GHATIS = [10, 6, 2, 26, 22, 18, 14];
+
+function unixMsToJd(ms: number): number {
+  return ms / 86400000 + 2440587.5;
+}
+
 /**
  * Computes the 5 Solar Aprakasha Upagrahas (Dhuma, Vyatipata, Parivesha, Indrachapa, Upaketu)
  * and authentic Gulika / Mandi longitudes from true sunrise/sunset and Saturn's portion.
+ * When `eph` is supplied, computes true astronomical sidereal Ascendants at Gulika & Mandi moments.
  */
-export function computeUpagrahas(chart: NatalChart): UpagrahaPosition[] {
+export function computeUpagrahas(chart: NatalChart, eph?: EphemerisProvider): UpagrahaPosition[] {
   const sunLon = chart.grahas.sun.lon;
   const lagnaSignIndex = chart.lagna?.signIndex ?? 0;
 
@@ -52,31 +62,48 @@ export function computeUpagrahas(chart: NatalChart): UpagrahaPosition[] {
   }
 
   const part = isDay ? GULIKA_DAY_PART[dow]! : GULIKA_NIGHT_PART[dow]!;
+  const mandiGhati = isDay ? MANDI_DAY_GHATIS[dow]! : MANDI_NIGHT_GHATIS[dow]!;
 
   // Dinamana (day length) / Ratrimana (night length)
   let partDurationMinutes = 90;
   let elapsedMinutesToSaturnStart = 0;
-  let elapsedMinutesToSaturnMid = 0;
+  let elapsedMinutesToMandi = 0;
+  let spanStartDt = isDay ? sunriseDt : isBeforeSunrise ? sunsetDt.minus({ hours: 24 }) : sunsetDt;
 
   if (isDay) {
     const dinamanaMinutes = sunsetDt.diff(sunriseDt, 'minutes').minutes || 720;
     partDurationMinutes = dinamanaMinutes / 8;
     elapsedMinutesToSaturnStart = (part - 1) * partDurationMinutes;
-    elapsedMinutesToSaturnMid = (part - 0.5) * partDurationMinutes;
+    elapsedMinutesToMandi = (mandiGhati / 30) * dinamanaMinutes;
   } else {
-    // Night portion: if born before sunrise, night began at previous sunset (~18:00)
     const ratrimanaMinutes = 1440 - (sunsetDt.diff(sunriseDt, 'minutes').minutes || 720);
     partDurationMinutes = ratrimanaMinutes / 8;
     elapsedMinutesToSaturnStart = (part - 1) * partDurationMinutes;
-    elapsedMinutesToSaturnMid = (part - 0.5) * partDurationMinutes;
+    elapsedMinutesToMandi = (mandiGhati / 30) * ratrimanaMinutes;
   }
 
-  // Ascendant at sunrise is Sun's longitude; earth rotates 360° in 1440 minutes (0.25°/min)
-  // At diurnal birth, Gulika = Ascendant at start of Saturn's portion from sunrise
-  // At nocturnal birth, Gulika = Ascendant at start of Saturn's portion from sunset (Sun + 180°)
   const baseAscendantAtSegmentStart = isDay ? sunLon : norm360(sunLon + 180);
-  const gulikaLon = norm360(baseAscendantAtSegmentStart + elapsedMinutesToSaturnStart * 0.25);
-  const mandiLon = norm360(baseAscendantAtSegmentStart + elapsedMinutesToSaturnMid * 0.25);
+  let gulikaLon = norm360(baseAscendantAtSegmentStart + elapsedMinutesToSaturnStart * 0.25);
+  let mandiLon = norm360(baseAscendantAtSegmentStart + elapsedMinutesToMandi * 0.25);
+
+  // True astronomical sidereal Ascendant calculation when ephemeris provider is available
+  if (
+    eph &&
+    spanStartDt.isValid &&
+    Number.isFinite(chart.place?.lat) &&
+    Number.isFinite(chart.place?.lon)
+  ) {
+    const gulikaDt = spanStartDt.plus({ minutes: elapsedMinutesToSaturnStart });
+    const mandiDt = spanStartDt.plus({ minutes: elapsedMinutesToMandi });
+    const gulikaJd = unixMsToJd(gulikaDt.toMillis());
+    const mandiJd = unixMsToJd(mandiDt.toMillis());
+    const gAy = eph.ayanamsa(gulikaJd, chart.ayanamsa.id);
+    const mAy = eph.ayanamsa(mandiJd, chart.ayanamsa.id);
+    const gAngles = eph.angles(gulikaJd, chart.place.lat, chart.place.lon);
+    const mAngles = eph.angles(mandiJd, chart.place.lat, chart.place.lon);
+    gulikaLon = norm360(gAngles.ascTropical - gAy);
+    mandiLon = norm360(mAngles.ascTropical - mAy);
+  }
 
   const rawList: Array<{ id: UpagrahaPosition['id']; name: string; lon: number; formula: string }> = [
     { id: 'dhuma', name: 'Dhuma', lon: dhuma, formula: 'Sun + 133°20\'' },

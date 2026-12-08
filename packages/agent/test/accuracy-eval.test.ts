@@ -6,7 +6,9 @@ import {
   computePositions,
   computeShadbala,
   computeAshtakvarga,
+  computeTransits,
   computeVimshottariDashas,
+  julianDayUt,
   type EphemerisProvider,
 } from '@astro/engine';
 import { buildChartWorkspace } from '@astro/facts';
@@ -19,6 +21,7 @@ import {
   buildForwardTimeline,
   computeDomainConvergenceMatrix,
   evaluateLifeEventsCalibration,
+  resolveEffectivePlanetHouses,
   type DomainConvergenceReport,
 } from '@astro/tools';
 import {
@@ -830,11 +833,11 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
   // =========================================================================
   // 5. v4.0-CHRONOS: FUTURE TRANSIT INGRESSES, FORWARD TIMELINE & MONTH GROUNDING
   // =========================================================================
-  describe('5. v4.0-chronos: Real Future Transit Ingresses, Forward Timeline & Month Grounding', () => {
+  describe('5. v4.1-precision: Real Future Transit Ingresses, Forward Timeline & Month Grounding', () => {
     it('pinpoints exact future Jupiter/Saturn sign ingresses and builds a strictly chronological 18-month Forward Timeline', async () => {
       const { ws, engineSession } = setupGoldenChart();
       try {
-        expect(PROMPT_VERSION).toBe('v4.0-chronos');
+        expect(PROMPT_VERSION).toBe('v4.1-precision');
 
         // 1. Real future slow-mover ingresses between 2026-12-01 and 2028-06-01
         const ingresses = await engineSession.getSlowTransitIngresses('2026-12-01', '2028-06-01');
@@ -924,6 +927,175 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
         const badCheck = verifyComposedAnswer(hallucinatedMonth, observed, windows, ws, { engineSession });
         expect(badCheck.valid).toBe(false);
         expect(badCheck.errors.some((e) => e.includes('Timeline month'))).toBe(true);
+      } finally {
+        ws.close();
+      }
+    });
+  });
+
+  // =========================================================================
+  // 6. v4.1-PRECISION: KP/BNN/MICRO/PRECISION TOOLS, CEILING & VERIFIER
+  // =========================================================================
+  describe('6. v4.1-precision: Node Agency, Promise Ceiling, Perspective Verifier & New Tools', () => {
+    it('resolves Rahu/Ketu agency + Nakshatra lord houses and enforces Hierarchical Promise Ceiling', async () => {
+      const { ws, engineSession } = setupGoldenChart();
+      try {
+        const kpChart = engineSession.getKpChart();
+        const rahuEff = resolveEffectivePlanetHouses(engineSession.natal, 'rahu', kpChart);
+        expect(rahuEff.primaryHouses.length).toBeGreaterThanOrEqual(2);
+        expect(rahuEff.agencyNote).toContain('rahu acts for');
+
+        const weakTl = await buildForwardTimeline(ws, engineSession, 'career_vocation', {
+          referenceDateIso: '2026-12-03',
+          horizonMonths: 12,
+          natalPromiseScore: 25,
+        });
+        expect(weakTl.promiseCeilingApplied).toBe(true);
+        for (const p of weakTl.phases) {
+          expect(p.score).toBeLessThanOrEqual(58);
+          expect(p.phaseTag).not.toBe('Peak Window');
+          expect(p.conviction).toBe('Conditional');
+        }
+      } finally {
+        ws.close();
+      }
+    });
+
+    it('enforces perspective-scoped D1 verification, active Dasha check, D1 dignity check, and approx birth-time disclosure', () => {
+      const { ws, engineSession } = setupGoldenChart();
+      try {
+        const server = new ToolServer(ws, sharedKb, {}, engineSession);
+        server.seedObservedEvidence(['lagna.sign'], ['Lagna taurus, Sun in leo H4, D9 Sun exalted']);
+        const observed = server.getObservedEvidence();
+
+        // Wrong unqualified D1 house ("Sun is in the 9th house") -> REJECTED!
+        const badD1: ComposedAnswer = {
+          responseType: 'chart_reading',
+          answer: 'For Taurus Lagna, the Sun is in the 9th house.',
+          because: [{ claim: 'Taurus Lagna', evidenceIds: ['lagna.sign'] }],
+          timing: [],
+          uncertainty: '',
+          reflect: '',
+          followUps: [],
+        };
+        const d1Fail = verifyComposedAnswer(badD1, observed, [], ws, { engineSession });
+        expect(d1Fail.valid).toBe(false);
+        expect(d1Fail.errors.some((e) => e.includes('Relational house error (D1)'))).toBe(true);
+
+        // Unqualified wrong D1 dignity ("Saturn is exalted") -> REJECTED! (Saturn is in Aries = debilitated!)
+        const badDignity: ComposedAnswer = {
+          ...badD1,
+          answer: 'In your chart, Saturn is exalted and boosts discipline.',
+        };
+        const digFail = verifyComposedAnswer(badDignity, observed, [], ws, { engineSession });
+        expect(digFail.valid).toBe(false);
+        expect(digFail.errors.some((e) => e.includes('D1 dignity error'))).toBe(true);
+
+        // Wrong active Mahadasha claim -> REJECTED!
+        const mahaVal = String(ws.getFact('dasha.current.maha')?.value ?? 'rahu').toLowerCase();
+        const wrongMd = mahaVal === 'saturn' ? 'jupiter' : 'saturn';
+        const badDash: ComposedAnswer = {
+          ...badD1,
+          answer: `For Taurus Lagna, you are currently in ${wrongMd} mahadasha.`,
+        };
+        const dashFail = verifyComposedAnswer(badDash, observed, [], ws, { engineSession });
+        expect(dashFail.valid).toBe(false);
+        expect(dashFail.errors.some((e) => e.includes('Active Mahadasha error'))).toBe(true);
+
+        // Approx birthTime requires explicit disclosure
+        const approxSession = new EngineSession({
+          natal: {
+            ...engineSession.natal,
+            time: { ...engineSession.natal.time, timeCertainty: 'approx' },
+          },
+        });
+        const cleanReading: ComposedAnswer = {
+          ...badD1,
+          answer: 'For Taurus Lagna, your path reflects steady leadership.',
+        };
+        const approxFail = verifyComposedAnswer(cleanReading, observed, [], ws, {
+          engineSession: approxSession,
+        });
+        expect(approxFail.valid).toBe(false);
+        expect(approxFail.errors.some((e) => e.includes('birth_time_certainty'))).toBe(true);
+      } finally {
+        ws.close();
+      }
+    });
+
+    it('wires BNN, Micro-Conditions, Precision Transits, upgraded KP Chalit, async SBC, and Journal Calibration tools and strips synthesis_plan', async () => {
+      const { ws, findings, engineSession } = setupGoldenChart();
+      try {
+        const journalEntries = Array.from({ length: 6 }, (_, idx) => ({
+          id: `j${idx}`,
+          entryDate: `2026-12-0${idx + 1}`,
+          note: idx % 2 === 0 ? 'Focused productive day' : 'Tired low-focus day',
+          energy: idx % 2 === 0 ? 5 : 2,
+          focus: idx % 2 === 0 ? 5 : 2,
+          mood: idx % 2 === 0 ? 5 : 2,
+          skySnapshot: {
+            horaRuler: idx % 2 === 0 ? 'venus' : 'mars',
+            moonSign: idx % 2 === 0 ? 'taurus' : 'libra',
+            moonNakshatra: idx % 2 === 0 ? 'Rohini' : 'Swati',
+            band: idx % 2 === 0 ? 'flowing' : 'go_gently',
+            score: idx % 2 === 0 ? 4 : -1,
+          },
+        }));
+        const tr = computeTransits(
+          eph,
+          julianDayUt(2026, 12, 8, 10, 0, 0),
+          engineSession.natal.lagna!.signIndex,
+          engineSession.natal.grahas.moon.signIndex,
+          undefined,
+          undefined,
+          { ayanamsa: engineSession.natal.ayanamsa.id, nodeType: 'mean' },
+        );
+        const jSession = new EngineSession({
+          natal: engineSession.natal,
+          transits: tr,
+          ephemeris: eph,
+          journalEntries,
+        });
+        const server = new ToolServer(ws, sharedKb, {}, jSession);
+
+        expect(server.inspect_kp_chalit('career').items.some((i) => i.id === 'kp.domain.career')).toBe(true);
+        expect(server.inspect_bnn('saturn').items.some((i) => i.id === 'bnn.bhrigu_bindu')).toBe(true);
+        expect(server.inspect_micro_conditions().items.some((i) => i.id === 'micro.yogi_avayogi')).toBe(true);
+        const sbc = await server.inspect_sbc();
+        expect(sbc.items.some((i) => i.id === 'sbc.murthi')).toBe(true);
+        const prec = await server.inspect_precision_transits('2026-12-01', '2027-06-01');
+        expect(prec.items.some((i) => i.id === 'precision_transit.summary')).toBe(true);
+        const jOut = server.inspect_journal_insights(6);
+        expect(jOut.items.some((i) => i.id.startsWith('journal.calibration.'))).toBe(true);
+
+        // Verify synthesis_plan is stripped from final AskResult
+        const mockLlm: LlmClient = {
+          async runAgentTurn() {
+            return {
+              text: JSON.stringify({
+                responseType: 'chart_reading',
+                synthesis_plan: 'Internal check: Sun H4 Leo strong, Rahu agency H8',
+                answer: 'For your Taurus Lagna, steady craft drives long-term results.',
+                because: [{ claim: 'Taurus Lagna foundation', evidenceIds: ['lagna.sign'] }],
+                timing: [],
+                uncertainty: '',
+                reflect: 'Which recent turning point stands out to you?',
+                followUps: ['Explore career timing'],
+              }),
+              toolCalls: [],
+            };
+          },
+        };
+        const askRes = await runAgentQuery({
+          question: 'What is my rising sign personality?',
+          ws,
+          kb: sharedKb,
+          findings,
+          llm: mockLlm,
+          engineSession: jSession,
+        });
+        expect(askRes.mode).toBe('level3_verified');
+        expect((askRes.response as any).synthesis_plan).toBeUndefined();
       } finally {
         ws.close();
       }

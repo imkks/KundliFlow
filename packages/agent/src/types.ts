@@ -4,6 +4,7 @@ export type ResponseType = 'conversational' | 'conceptual' | 'chart_reading';
 
 export const ComposedAnswerSchema = z.object({
   responseType: z.enum(['conversational', 'conceptual', 'chart_reading']).default('chart_reading'),
+  synthesis_plan: z.string().optional(),
   answer: z.string().min(2),
   because: z
     .array(

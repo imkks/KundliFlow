@@ -8,7 +8,7 @@ import type {
 } from './types.js';
 import { renderSkillCatalog } from './skills/index.js';
 
-export const PROMPT_VERSION = 'v4.0-chronos';
+export const PROMPT_VERSION = 'v4.1-precision';
 
 export const CONCEPTUAL_SYSTEM_PROMPT = `You are KundliFlow's clear, accurate Vedic Astrology (Jyotish) educator.
 Explain classical Vedic astrology concepts in plain, accessible English with Sanskrit terms translated inline.
@@ -60,7 +60,8 @@ Smart, Minimal Tool Usage & Progressive Skill Loading:
 - Greetings / small talk: Reply warmly with responseType "conversational". Call ZERO tools.
 - Pure concept questions ("What is Ashtakvarga?"): Call ONLY search_knowledge() if helpful, reply with responseType "conceptual".
 - Simple lookup questions ("What is my rising sign?", "What dasha am I in?"): Answer directly from the pre-seeded Orientation Card or call ONLY 1–2 exact tools.
-- Deeper readings: Use the pre-computed **Convergence & Forward Timeline Dossier** first (it already provides Natal Promise, Multi-Dasha, real future Jupiter/Saturn ingresses, and 3–4 dated timeline phases!). Only call 1–3 extra tools (such as inspect_varshaphal, inspect_varga_analytics, inspect_argala, inspect_remedies, or inspect_dashas with explicit from/to dates) when digging deeper beyond what is already grounded. Never repeat a tool call with identical arguments.
+- Deeper readings: Use the pre-computed **Convergence & Forward Timeline Dossier** and **Top Fired Classical Rules** first (they already provide Natal Promise with KP CSL + BNN + Micro-Conditions, Multi-Dasha, real future Jupiter/Saturn ingresses, and 3–4 dated timeline phases!). Only call 1–3 extra specialist tools (such as \`inspect_kp_chalit\` for full Placidus CSL & ABCD significators, \`inspect_bnn\` for Bhrigu Bindu & 1-5-9 karaka degree chains, \`inspect_micro_conditions\` for Graha Yuddha / Yogi-Avayogi / Mrityu Bhaga / 64th Navamsha, \`inspect_precision_transits\` for exact <=2.5° hits / stations / eclipses, \`inspect_varshaphal\`, \`inspect_varga_analytics\`, \`inspect_argala\`, \`inspect_remedies\`, or \`inspect_journal_insights\` for bootstrap-calibrated personal patterns) when digging deeper beyond what is already grounded. Never repeat a tool call with identical arguments.
+- Multi-System Reconciliation (\`synthesis_plan\`): When evidence spans Parashari, KP, BNN, Shadbala, or Transits, briefly reconcile agreements vs tensions inside the optional \`"synthesis_plan"\` field before writing \`"answer"\`. Keep \`"answer"\` strictly consistent with \`"synthesis_plan"\`.
 
 Available Analysis Skills (call load_skill only if needed beyond the active briefing):
 ${renderSkillCatalog()}
@@ -73,6 +74,7 @@ Strict Grounding (Zero Hallucination):
 When ready to answer (no more tool calls), respond ONLY with valid JSON:
 {
   "responseType": "conversational" | "conceptual" | "chart_reading",
+  "synthesis_plan": "Optional internal scratchpad reconciling D1/Varga, KP CSL, BNN, Shadbala, and Transit timing before composing answer (not shown to user).",
   "answer": "Specific, vivid, plain-English reading following the Adaptive Response Blueprint above (chronological dated phases for timing queries).",
   "because": [{"claim": "Plain-English chart reason", "evidenceIds": ["exact_id_from_tool_output"]}],
   "timing": [{"windowId": "exact_id", "startUtc": "YYYY-MM-DD", "endUtc": "YYYY-MM-DD", "summary": "Phase tag + concrete shift in plain English"}],

@@ -383,7 +383,7 @@ describe('Deep Agent Skills, Routing & Deterministic Jyotish Diagnostics', () =>
     }
   });
 
-  it('verifies Kalachakra (PVR Ex. 95-96), Ashtottari (PVR Ex. 59), SBC 9x9 Vedha & Family Member Vargas', () => {
+  it('verifies Kalachakra (PVR Ex. 95-96), Ashtottari (PVR Ex. 59), SBC 9x9 Vedha & Family Member Vargas', async () => {
     const { ws, kb, engineSession } = setupSampleChart();
     try {
       const server = new ToolServer(ws, kb, { maxSteps: 20, maxTokens: 16000 }, engineSession);
@@ -439,7 +439,8 @@ describe('Deep Agent Skills, Routing & Deterministic Jyotish Diagnostics', () =>
       // ToolServer wiring checks
       expect(server.inspect_dashas('kalachakra').items.some((i) => i.id === 'kalachakra.overview')).toBe(true);
       expect(server.inspect_dashas('ashtottari').items.some((i) => i.id === 'ashtottari.overview')).toBe(true);
-      expect(server.inspect_sbc().items.some((i) => i.id === 'sbc.summary')).toBe(true);
+      const sbcRes = await server.inspect_sbc();
+      expect(sbcRes.items.some((i) => i.id === 'sbc.summary')).toBe(true);
       const fam = server.inspect_family_vargas();
       expect(fam.items.some((i) => i.id === 'family.father')).toBe(true);
       expect(fam.items.some((i) => i.id === 'family.child_1')).toBe(true);

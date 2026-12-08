@@ -92,3 +92,5 @@ export const calculateKpPlacement = (lon: number): KpPlacement => {
     subSubLord,
   };
 };
+
+export * from './significators.js';

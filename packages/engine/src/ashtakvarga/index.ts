@@ -1,3 +1,10 @@
+import {
+  performTrikonaShodhana,
+  performEkadhipatyaShodhana,
+  computeShodhyaPinda,
+  RASHI_MULTIPLIERS,
+} from './shodhana.js';
+
 export const ASHTAKVARGA_PLANETS = [
   'sun',
   'moon',
@@ -159,8 +166,8 @@ export const DUAL_OWNERSHIP_PAIRS: readonly (readonly [number, number])[] = [
   [9, 10], // Saturn: Capricorn, Aquarius
 ];
 
-// BPHS Chapter 69 Rashi Gunakara (Aries..Pisces)
-export const RASHI_GUNAKARA: readonly number[] = [7, 10, 8, 4, 10, 6, 7, 8, 9, 5, 11, 12];
+// BPHS Chapter 69 Rashi Gunakara (Aries..Pisces): [7, 10, 8, 4, 10, 5, 7, 8, 9, 5, 11, 12]
+export const RASHI_GUNAKARA: readonly number[] = RASHI_MULTIPLIERS;
 
 // BPHS Chapter 69 Graha Gunakara
 export const GRAHA_GUNAKARA: Record<AshtakvargaPlanet, number> = {
@@ -181,20 +188,9 @@ export const computeTrikonaShodhana = (
   bav: Record<AshtakvargaPlanet, number[]>,
 ): Record<AshtakvargaPlanet, number[]> => {
   const result = {} as Record<AshtakvargaPlanet, number[]>;
-
   for (const planet of ASHTAKVARGA_PLANETS) {
-    const reduced = [...bav[planet]];
-    for (const [s1, s2, s3] of TRIKONA_SIGNS) {
-      const minVal = Math.min(reduced[s1]!, reduced[s2]!, reduced[s3]!);
-      if (minVal > 0) {
-        reduced[s1]! -= minVal;
-        reduced[s2]! -= minVal;
-        reduced[s3]! -= minVal;
-      }
-    }
-    result[planet] = reduced;
+    result[planet] = performTrikonaShodhana(bav[planet]);
   }
-
   return result;
 };
 
@@ -208,66 +204,16 @@ export const computeEkadhipatyaShodhana = (
   signPositions: Record<string, number>,
 ): Record<AshtakvargaPlanet, number[]> => {
   const result = {} as Record<AshtakvargaPlanet, number[]>;
-
-  // Identify signs occupied by the 7 classical planets
-  const occupiedSigns = new Set<number>();
+  const occupiedSigns: number[] = [];
   for (const p of ASHTAKVARGA_PLANETS) {
     const s = signPositions[p];
     if (s !== undefined && s >= 0 && s < 12) {
-      occupiedSigns.add(s);
+      occupiedSigns.push(s);
     }
   }
-
   for (const planet of ASHTAKVARGA_PLANETS) {
-    const reduced = [...shodhitaBav[planet]];
-
-    for (const [s1, s2] of DUAL_OWNERSHIP_PAIRS) {
-      const b1 = reduced[s1]!;
-      const b2 = reduced[s2]!;
-
-      // Exemption: If either sign has 0 bindus, no reduction is done
-      if (b1 === 0 || b2 === 0) continue;
-
-      const occ1 = occupiedSigns.has(s1);
-      const occ2 = occupiedSigns.has(s2);
-
-      // Scenario A: Both signs occupied -> no reduction
-      if (occ1 && occ2) continue;
-
-      // Scenario C: Both signs unoccupied
-      if (!occ1 && !occ2) {
-        if (b1 === b2) {
-          reduced[s1] = 0;
-          reduced[s2] = 0;
-        } else if (b1 > b2) {
-          reduced[s1] = b2;
-        } else {
-          reduced[s2] = b1;
-        }
-        continue;
-      }
-
-      // Scenario B: One sign occupied, one unoccupied
-      if (occ1 && !occ2) {
-        // s1 occupied, s2 unoccupied
-        if (b1 >= b2) {
-          reduced[s2] = 0;
-        } else {
-          reduced[s2] = b1;
-        }
-      } else if (!occ1 && occ2) {
-        // s1 unoccupied, s2 occupied
-        if (b2 >= b1) {
-          reduced[s1] = 0;
-        } else {
-          reduced[s1] = b2;
-        }
-      }
-    }
-
-    result[planet] = reduced;
+    result[planet] = performEkadhipatyaShodhana(shodhitaBav[planet], occupiedSigns);
   }
-
   return result;
 };
 
@@ -279,32 +225,14 @@ export const computeShodhitaPinda = (
   signPositions: Record<string, number>,
 ): Record<AshtakvargaPlanet, AshtakvargaPinda> => {
   const pindas = {} as Record<AshtakvargaPlanet, AshtakvargaPinda>;
-
   for (const planet of ASHTAKVARGA_PLANETS) {
-    const bindus = ekadhipatyaBav[planet];
-
-    // 1. Rashi Pinda: Sum of (Reduced Bindus in Sign * Sign Multiplier)
-    let rashiPinda = 0;
-    for (let s = 0; s < 12; s++) {
-      rashiPinda += (bindus[s] ?? 0) * (RASHI_GUNAKARA[s] ?? 0);
-    }
-
-    // 2. Graha Pinda: For each occupying planet, add (Reduced Bindus of that sign * Planet Multiplier)
-    let grahaPinda = 0;
-    for (const p of ASHTAKVARGA_PLANETS) {
-      const pos = signPositions[p];
-      if (pos !== undefined && pos >= 0 && pos < 12) {
-        grahaPinda += (bindus[pos] ?? 0) * (GRAHA_GUNAKARA[p] ?? 0);
-      }
-    }
-
+    const res = computeShodhyaPinda(ekadhipatyaBav[planet], signPositions);
     pindas[planet] = {
-      rashiPinda,
-      grahaPinda,
-      shodhitaPinda: rashiPinda + grahaPinda,
+      rashiPinda: res.rashiPinda,
+      grahaPinda: res.grahaPinda,
+      shodhitaPinda: res.shodhyaPinda,
     };
   }
-
   return pindas;
 };
 

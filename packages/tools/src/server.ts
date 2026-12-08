@@ -7,7 +7,15 @@ import {
   type HouseNumber,
   type PlanetId,
 } from '@astro/facts';
-import { VARGA_TYPES, type VargaType } from '@astro/engine';
+import {
+  evaluateKpDomainPromise,
+  houseFromSign,
+  runCalibrationAnalysis,
+  VARGA_TYPES,
+  type KpDomain,
+  type SubjectiveLog,
+  type VargaType,
+} from '@astro/engine';
 import type { KbSearchFilters, KnowledgeBase, TopicMap } from '@astro/kb';
 import type { EngineSession } from './engine-session.js';
 import {
@@ -622,19 +630,70 @@ export class ToolServer {
     }
     const items: ToolItem[] = [];
     const kp = this.engineSession.getKpPlacements();
+    const kpChart = this.engineSession.getKpChart();
     const chalit = this.engineSession.getChalit();
-    const targets = target ? [target.toLowerCase()] : ['lagna', ...PLANET_IDS];
+    const cleanTarget = target?.toLowerCase().trim();
+
+    const KP_DOMAINS: readonly KpDomain[] = [
+      'career', 'wealth', 'marriage', 'health', 'education', 'property', 'children', 'foreign', 'spirituality',
+    ];
+    if (cleanTarget && (KP_DOMAINS as readonly string[]).includes(cleanTarget)) {
+      const promise = evaluateKpDomainPromise(kpChart, cleanTarget as KpDomain);
+      items.push({
+        id: `kp.domain.${cleanTarget}`,
+        kind: 'kp',
+        text: capWords(promise.summary, 58),
+        evidence: [`kp.domain.${cleanTarget}`],
+        tokens: 44,
+      });
+    }
+
+    const targets =
+      cleanTarget && !(KP_DOMAINS as readonly string[]).includes(cleanTarget)
+        ? [cleanTarget]
+        : ['lagna', ...PLANET_IDS];
 
     for (const key of targets) {
       const k = kp[key];
       if (!k) continue;
+      const pSig = kpChart.planets[key as keyof typeof kpChart.planets];
+      const sigStr = pSig
+        ? ` | Placidus H${pSig.cuspalHouse}, Signifies H[${pSig.signifiesHouses.join(',')}]${pSig.isUntenanted ? ' [Untenanted Strong]' : ''}`
+        : '';
       const id = `kp.${key}`;
       const text = capWords(
-        `KP ${key}: StarLord=${k.starLord}, SubLord=${k.subLord}, SubSub=${k.subSubLord}.`,
-        42,
+        `KP ${key}: StarLord=${k.starLord}, SubLord=${k.subLord}, SubSub=${k.subSubLord}${sigStr}.`,
+        48,
       );
       items.push({ id, kind: 'kp', text, evidence: [id], tokens: estimateTokens(text) });
     }
+
+    if (!cleanTarget || (KP_DOMAINS as readonly string[]).includes(cleanTarget)) {
+      const cslLine = kpChart.cusps
+        .map((c) => `H${c.house}:${c.subLord}(${c.starLord})`)
+        .join(', ');
+      items.push({
+        id: 'kp.cusps.overview',
+        kind: 'kp',
+        text: capWords(
+          `${kpChart.houseSystem.toUpperCase()} Cuspal Sub-Lords (CSL(Star)): ${cslLine}.`,
+          60,
+        ),
+        evidence: ['kp.cusps.overview'],
+        tokens: 46,
+      });
+      items.push({
+        id: 'kp.node_agency',
+        kind: 'kp',
+        text: capWords(
+          `KP Node Agency — Rahu reps [${kpChart.nodeAgency.rahu.effectiveAgents.join(',')}]; Ketu reps [${kpChart.nodeAgency.ketu.effectiveAgents.join(',')}]. Untenanted: [${kpChart.untenantedPlanets.join(',') || 'none'}].`,
+          52,
+        ),
+        evidence: ['kp.node_agency'],
+        tokens: 38,
+      });
+    }
+
     if (!target && chalit?.bhavas?.length) {
       const b1 = chalit.bhavas[0]!;
       items.push({
@@ -648,7 +707,7 @@ export class ToolServer {
         tokens: 18,
       });
     }
-    return this.paginate(items, 12);
+    return this.paginate(items, 14);
   }
 
   inspect_strengths(
@@ -1900,6 +1959,79 @@ export class ToolServer {
         evidence: ['journal.calibration.summary'],
         tokens: 20,
       },
+    ];
+
+    // Statistical bootstrap calibration when >= 3 entries are available
+    if (entries.length >= 3) {
+      const moonSignIdx = this.engineSession.natal.grahas.moon.signIndex;
+      const moonNakIdx = this.engineSession.natal.grahas.moon.nakshatraIndex;
+      const av = this.engineSession.getAshtakvarga();
+      const NAK_NAMES_27 = [
+        'ashwini', 'bharani', 'krittika', 'rohini', 'mrigashira', 'ardra', 'punarvasu', 'pushya', 'ashlesha',
+        'magha', 'purvaphalguni', 'uttaraphalguni', 'hasta', 'chitra', 'swati', 'vishakha', 'anuradha', 'jyeshtha',
+        'mula', 'purvaashadha', 'uttaraashadha', 'shravana', 'dhanishta', 'shatabhisha', 'purvabhadrapada', 'uttarabhadrapada', 'revati',
+      ];
+      const TARA_NAMES = ['janma', 'sampat', 'vipat', 'kshema', 'pratyari', 'sadhana', 'naidhana', 'mitra', 'parama_mitra'] as const;
+
+      const subjectiveLogs: SubjectiveLog[] = entries.map((e) => {
+        const sLower = (e.skySnapshot?.moonSign ?? '').toLowerCase();
+        const sIdx = SIGN_IDS.findIndex((s) => s === sLower);
+        const chandraBalaHouse = sIdx >= 0 ? houseFromSign(sIdx, moonSignIdx) : undefined;
+        const savBindus = sIdx >= 0 ? av.sarva[sIdx] : undefined;
+        const nClean = (e.skySnapshot?.moonNakshatra ?? '').toLowerCase().replace(/[^a-z]/g, '');
+        const nIdx = nClean ? NAK_NAMES_27.findIndex((n) => n === nClean || n.startsWith(nClean)) : -1;
+        const taraBalaCategory =
+          nIdx >= 0 ? TARA_NAMES[((nIdx - moonNakIdx + 27) % 27) % 9] : undefined;
+
+        const rawBand = (e.skySnapshot?.band ?? '').toLowerCase();
+        const band: SubjectiveLog['snapshot']['band'] =
+          rawBand === 'flowing' || rawBand === 'go_gently' ? rawBand : 'steady';
+
+        return {
+          mood: e.mood,
+          energy: e.energy,
+          atUtc: e.entryDate,
+          snapshot: {
+            score: e.skySnapshot?.score ?? 0,
+            band,
+            horaRuler: e.skySnapshot?.horaRuler ?? '',
+            moonSign: e.skySnapshot?.moonSign ?? '',
+            moonNakshatra: e.skySnapshot?.moonNakshatra ?? '',
+            dasha: '',
+            chandraBalaHouse,
+            taraBalaCategory,
+            savBindus,
+          },
+        };
+      });
+
+      const cal = runCalibrationAnalysis(subjectiveLogs);
+      const ranked = cal.results
+        .filter((r) => r.sampleCount >= 2)
+        .sort((a, b) => {
+          const sigA = a.isMoodSignificant || a.isEnergySignificant ? 1 : 0;
+          const sigB = b.isMoodSignificant || b.isEnergySignificant ? 1 : 0;
+          if (sigA !== sigB) return sigB - sigA;
+          return Math.abs(b.deltaMoodMean) + Math.abs(b.deltaEnergyMean) - (Math.abs(a.deltaMoodMean) + Math.abs(a.deltaEnergyMean));
+        })
+        .slice(0, 4);
+
+      for (const r of ranked) {
+        const id = `journal.calibration.${r.conditionId}`;
+        items.push({
+          id,
+          kind: 'journal',
+          text: capWords(
+            `Calibrated pattern [${r.conditionName}, n=${r.sampleCount}]: Mood ${r.deltaMoodMean >= 0 ? '+' : ''}${r.deltaMoodMean.toFixed(2)} (baseline ${cal.baselineMoodMean.toFixed(2)}), Energy ${r.deltaEnergyMean >= 0 ? '+' : ''}${r.deltaEnergyMean.toFixed(2)}${r.isMoodSignificant || r.isEnergySignificant ? ' [95% CI significant]' : ''}.`,
+            54,
+          ),
+          evidence: [id],
+          tokens: 38,
+        });
+      }
+    }
+
+    items.push(
       ...entries.slice(0, Math.min(10, limit)).map((e) => {
         const id = `journal.entry.${e.id}`;
         const sky = e.skySnapshot
@@ -1909,10 +2041,10 @@ export class ToolServer {
           `${e.entryDate} (E:${e.energy} F:${e.focus} M:${e.mood})${sky}: "${e.note}"`,
           42,
         );
-        return { id, kind: 'journal', text, evidence: [id], tokens: estimateTokens(text) };
+        return { id, kind: 'journal' as const, text, evidence: [id], tokens: estimateTokens(text) };
       }),
-    ];
-    return this.paginate(items, 10);
+    );
+    return this.paginate(items, 12);
   }
 
   private isWaxingMoon(): boolean {
@@ -2317,11 +2449,21 @@ export class ToolServer {
 
   /**
    * Sarvatobhadra Chakra (9x9 Grid 3-Line Vedha on natal stars, Rasis & Special Tithis)
-   * plus Transit Murthis (Swarna/Rajata/Taamra/Loha — PVR Ch. 26.2 & 26.8).
+   * plus Ingress-based Transit Murthis (Swarna/Rajata/Taamra/Loha — PVR Ch. 26.2 & 26.8).
    */
-  inspect_sbc(): ToolResult {
+  async inspect_sbc(): Promise<ToolResult> {
     if (!this.engineSession) return this.paginate([], 8);
-    const rep = computeSbcAndMurthis(this.engineSession.natal, this.engineSession.getTransits());
+    let ingressMurthis: Partial<Record<PlanetId, { houseFromNatalMoon: number; dateIso?: string }>> | undefined;
+    try {
+      ingressMurthis = await this.engineSession.getSlowPlanetIngressMurthis();
+    } catch {
+      ingressMurthis = undefined;
+    }
+    const rep = computeSbcAndMurthis(
+      this.engineSession.natal,
+      this.engineSession.getTransits(),
+      ingressMurthis,
+    );
     const st = rep.specialTithis;
     const items: ToolItem[] = [
       {
@@ -2346,20 +2488,251 @@ export class ToolServer {
     }
 
     if (rep.murthis.length > 0) {
-      const m0 = rep.murthis[0]!;
+      const summaryLine = rep.murthis
+        .map(
+          (m) =>
+            `${m.planet}:${m.murthi.split(' ')[0]}(H${m.houseFromNatalMoon}${m.ingressDateIso ? ` @${m.ingressDateIso}` : ''})`,
+        )
+        .join(', ');
       items.push({
         id: 'sbc.murthi',
         kind: 'sbc',
-        text: capWords(
-          `Active Transit Murthi (Moon H${m0.houseFromNatalMoon} from natal Moon): ${m0.murthi} (${m0.quality}).`,
-          42,
-        ),
+        text: capWords(`Ingress-based Transit Murthis (Moon from natal Moon at Rashi ingress): ${summaryLine}.`, 56),
         evidence: ['sbc.murthi'],
-        tokens: 24,
+        tokens: 34,
       });
     }
 
     return this.paginate(items, 10);
+  }
+
+  /**
+   * Bhrigu Nandi Nadi (BNN): Bhrigu Bindu + degree-ordered 1-5-9 karaka flows + slow transit hits.
+   */
+  inspect_bnn(focus?: string): ToolResult {
+    if (!this.engineSession) return this.paginate([], 8);
+    const bnn = this.engineSession.getBnnAnalysis();
+    const bb = bnn.bhriguBindu;
+    const items: ToolItem[] = [
+      {
+        id: 'bnn.bhrigu_bindu',
+        kind: 'bnn',
+        text: capWords(
+          `Bhrigu Bindu at ${bb.sign} ${bb.degInSign}° (H${bb.houseFromLagna} Lagna, H${bb.houseFromMoon} Moon, ${bb.nakshatra}, Star=${bb.starLord}, Sub=${bb.subLord})${bb.planetsNearBindu.length ? `. Near: ${bb.planetsNearBindu.map((x) => `${x.planet}(${x.orbDeg}°)`).join(', ')}` : ''}.`,
+          56,
+        ),
+        evidence: ['bnn.bhrigu_bindu'],
+        tokens: 40,
+      },
+    ];
+
+    const fLower = focus?.toLowerCase() ?? '';
+    const keys = fLower && bnn.karakaChains[fLower] ? [fLower] : ['jupiter', 'saturn', 'venus', 'mars', 'mercury', 'moon'];
+    for (const k of keys) {
+      const ch = bnn.karakaChains[k];
+      if (!ch) continue;
+      const id = `bnn.karaka.${k}`;
+      items.push({
+        id,
+        kind: 'bnn',
+        text: capWords(`${ch.theme}: ${ch.summary}`, 58),
+        evidence: [id],
+        tokens: 42,
+      });
+    }
+
+    for (const ta of bnn.transitActivations.slice(0, 4)) {
+      const id = `bnn.transit.${ta.transitPlanet}.${ta.target}`;
+      items.push({
+        id,
+        kind: 'bnn',
+        text: capWords(ta.note, 48),
+        evidence: [id],
+        tokens: 28,
+      });
+    }
+
+    return this.paginate(items, 12);
+  }
+
+  /**
+   * Classical Micro-Conditions: Graha Yuddha, Yogi/Avayogi/Dagdha Rashi, Mrityu Bhaga,
+   * 64th Navamsha / 22nd Drekkana, and Shadbala Ishta vs Kashta Phala.
+   */
+  inspect_micro_conditions(): ToolResult {
+    if (!this.engineSession) return this.paginate([], 8);
+    const mc = this.engineSession.getMicroConditions();
+    const sb = this.engineSession.getShadbala();
+    const items: ToolItem[] = [];
+
+    if (mc.planetaryWars.length > 0) {
+      for (const w of mc.planetaryWars) {
+        const id = `micro.war.${w.winner}.${w.loser}`;
+        items.push({
+          id,
+          kind: 'micro_conditions',
+          text: capWords(
+            `Graha Yuddha in ${w.sign} (H${w.houseFromLagna}, ${w.separationDeg}° orb): ${w.winner} defeats ${w.loser} (${w.reason}).`,
+            54,
+          ),
+          evidence: [id],
+          tokens: 34,
+        });
+      }
+    } else {
+      items.push({
+        id: 'micro.war.none',
+        kind: 'micro_conditions',
+        text: 'No planetary wars (Graha Yuddha <= 1°) present in natal chart.',
+        evidence: ['micro.war.none'],
+        tokens: 14,
+      });
+    }
+
+    const ya = mc.yogiAvayogi;
+    items.push({
+      id: 'micro.yogi_avayogi',
+      kind: 'micro_conditions',
+      text: capWords(
+        `Yogi Point (${ya.yogiPointSign}): Yogi=${ya.yogiPlanet}, DuplicateYogi/Sahayogi=${ya.duplicateYogi}, Avayogi=${ya.avayogiPlanet} (sign lord ${ya.avayogiSignLord}). Tithi=${ya.tithiName}; Dagdha Rashi=[${ya.dagdhaRashis.map((d) => `${d.sign}(H${d.houseFromLagna})`).join(', ') || 'none'}]; Planets in Dagdha=[${ya.planetsInDagdhaRashi.join(', ') || 'none'}].`,
+        60,
+      ),
+      evidence: ['micro.yogi_avayogi'],
+      tokens: 46,
+    });
+
+    items.push({
+      id: 'micro.mrityu_bhaga',
+      kind: 'micro_conditions',
+      text: capWords(
+        mc.mrityuBhagaHits.length > 0
+          ? `Mrityu Bhaga hits: ${mc.mrityuBhagaHits.map((m) => `${m.body} @${m.degInSign}° ${m.sign} (H${m.houseFromLagna}, MB=${m.mrityuDeg}°, ${m.severity})`).join('; ')}.`
+          : 'No natal planets or Lagna within Mrityu Bhaga (<= 1.5°).',
+        56,
+      ),
+      evidence: ['micro.mrityu_bhaga'],
+      tokens: 36,
+    });
+
+    const l64 = mc.navamsha64AndDrekkana22.fromLagna;
+    const m64 = mc.navamsha64AndDrekkana22.fromMoon;
+    items.push({
+      id: 'micro.khara_64_22',
+      kind: 'micro_conditions',
+      text: capWords(
+        `64th Navamsha: Lagna->${l64.navamsha64Sign} (Khara ${l64.khara64Lord}, natal=[${l64.natalPlanetsIn64th.join(',') || 'none'}]), Moon->${m64.navamsha64Sign} (${m64.khara64Lord}). 22nd Drekkana: Lagna->${l64.drekkana22Sign} (${l64.khara22Lord}, natal=[${l64.natalPlanetsIn22nd.join(',') || 'none'}]).`,
+        60,
+      ),
+      evidence: ['micro.khara_64_22'],
+      tokens: 44,
+    });
+
+    const ishtaEntries = Object.entries(sb.planets)
+      .filter(([, p]) => p.ishtaPhala !== undefined && p.kashtaPhala !== undefined)
+      .map(([name, p]) => ({ name, ishta: p.ishtaPhala!, kashta: p.kashtaPhala! }))
+      .sort((a, b) => (b.ishta - b.kashta) - (a.ishta - a.kashta));
+    if (ishtaEntries.length > 0) {
+      items.push({
+        id: 'micro.ishta_kashta',
+        kind: 'micro_conditions',
+        text: capWords(
+          `Ishta vs Kashta Phala balance: ${ishtaEntries.map((x) => `${x.name}(I:${x.ishta.toFixed(0)}/K:${x.kashta.toFixed(0)})`).join(', ')}.`,
+          56,
+        ),
+        evidence: ['micro.ishta_kashta'],
+        tokens: 38,
+      });
+    }
+
+    return this.paginate(items, 10);
+  }
+
+  /**
+   * Exact Degree Precision Transit Scanner: ingresses w/ Moon Murthi house, Rx/D stations,
+   * exact <=2.5° degree hits to natal points + Bhrigu Bindu, and eclipses.
+   */
+  async inspect_precision_transits(fromIso?: string, toIso?: string): Promise<ToolResult> {
+    if (!this.engineSession) return this.paginate([], 8);
+    const now = new Date();
+    const start = fromIso ? fromIso : now.toISOString().slice(0, 10);
+    const end = toIso
+      ? toIso
+      : new Date(now.getTime() + 540 * 86400 * 1000).toISOString().slice(0, 10);
+
+    const rep = await this.engineSession.getPrecisionTransitEvents(start, end);
+    const items: ToolItem[] = [
+      {
+        id: 'precision_transit.summary',
+        kind: 'precision_transits',
+        text: capWords(
+          `Precision Transit Scan (${rep.fromIso}..${rep.toIso}): ${rep.ingresses.length} ingress(es), ${rep.exactHits.length} exact degree hit(s) <=2.5°, ${rep.stations.length} station(s), ${rep.eclipses.length} eclipse(s).`,
+          52,
+        ),
+        evidence: ['precision_transit.summary'],
+        tokens: 34,
+      },
+    ];
+
+    for (const ing of rep.ingresses.slice(0, 6)) {
+      const id = `precision_transit.ingress.${ing.planet}.${ing.dateIso}`;
+      items.push({
+        id,
+        kind: 'precision_transits',
+        text: capWords(
+          `INGRESS ${ing.dateIso}: ${ing.planet.toUpperCase()} ${ing.fromSign} -> ${ing.toSign} (Moon in H${ing.moonHouseAtIngress} from natal Moon)${ing.retrogradeIngress ? ' [Rx]' : ''}.`,
+          48,
+        ),
+        evidence: [id],
+        tokens: 30,
+      });
+    }
+
+    for (const hit of rep.exactHits.slice(0, 8)) {
+      const id = `precision_transit.hit.${hit.transitPlanet}.${hit.targetPoint}.${hit.exactDateIso}`;
+      items.push({
+        id,
+        kind: 'precision_transits',
+        text: capWords(
+          `EXACT HIT ${hit.exactDateIso} (${hit.windowStartIso}..${hit.windowEndIso}): Transit ${hit.transitPlanet} in ${hit.transitSign} (H${hit.houseFromLagna} Lagna) ${hit.aspect} natal ${hit.targetPoint} (min orb ${hit.minOrbDeg}°).`,
+          54,
+        ),
+        evidence: [id],
+        tokens: 38,
+      });
+    }
+
+    for (const st of rep.stations.slice(0, 4)) {
+      const id = `precision_transit.station.${st.planet}.${st.dateIso}`;
+      items.push({
+        id,
+        kind: 'precision_transits',
+        text: capWords(
+          `STATION ${st.dateIso}: ${st.planet} ${st.type === 'station_rx' ? 'turns Retrograde' : 'turns Direct'} at ${st.sign} ${st.degInSign}°.`,
+          42,
+        ),
+        evidence: [id],
+        tokens: 26,
+      });
+    }
+
+    for (const ecl of rep.eclipses.slice(0, 4)) {
+      const id = `precision_transit.eclipse.${ecl.dateIso}`;
+      const hitsStr = ecl.natalPointsWithinOrb.length
+        ? ` — activates [${ecl.natalPointsWithinOrb.map((n) => `${n.point}(${n.orbDeg}°)`).join(', ')}]`
+        : '';
+      items.push({
+        id,
+        kind: 'precision_transits',
+        text: capWords(
+          `${ecl.type === 'solar_eclipse' ? 'SOLAR ECLIPSE' : 'LUNAR ECLIPSE'} ${ecl.dateIso} at ${ecl.sign} ${ecl.degInSign}° (H${ecl.houseFromLagna} Lagna, H${ecl.houseFromMoon} Moon)${hitsStr}.`,
+          52,
+        ),
+        evidence: [id],
+        tokens: 34,
+      });
+    }
+
+    return this.paginate(items, 16);
   }
 
   /**
