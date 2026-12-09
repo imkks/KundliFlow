@@ -263,11 +263,13 @@ describe('DA-M4: DeepAgent parallel tool_use, RAG & automatic observed evidence 
     const { ws, kb, findings, engineSession } = setupSampleChart();
     try {
       const seenToolsPerTurn: number[] = [];
+      const seenToolChoices: Array<'auto' | 'none' | undefined> = [];
       const turnToolCounts: number[] = [];
       let idx = 0;
       const loopMock: LlmClient = {
         async runAgentTurn(ctx) {
           seenToolsPerTurn.push(ctx.tools.length);
+          seenToolChoices.push(ctx.toolChoice);
           turnToolCounts.push(idx);
           const cur = idx++;
           if (cur === 0) {
@@ -320,10 +322,11 @@ describe('DA-M4: DeepAgent parallel tool_use, RAG & automatic observed evidence 
       });
 
       expect(result.mode).toBe('level3_verified');
-      // Turn 0 scoped tools should be meaningfully smaller than all 29 tools
+      // Turn 0 scoped tools should be meaningfully smaller than all 34 tools and stay frozen across turns (KV cache invariant)
       expect(seenToolsPerTurn[0]).toBeLessThan(DEEP_AGENT_TOOLS.length);
-      // Last turn must have had tools: [] forced by Loop Guard
-      expect(seenToolsPerTurn[seenToolsPerTurn.length - 1]).toBe(0);
+      expect(seenToolsPerTurn.every((len) => len === seenToolsPerTurn[0])).toBe(true);
+      // Last turn must have had toolChoice: 'none' forced by Loop Guard (keeps KV prefix cache hot)
+      expect(seenToolChoices[seenToolChoices.length - 1]).toBe('none');
       expect(result.metrics?.forcedSynthesisUsed).toBe(true);
       expect(result.metrics?.dedupedCalls).toBeGreaterThanOrEqual(3);
       expect(result.metrics?.inputTokens).toBeGreaterThan(1000);

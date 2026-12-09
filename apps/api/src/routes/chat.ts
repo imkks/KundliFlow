@@ -1,9 +1,10 @@
 import crypto from 'node:crypto';
 import { computeTransits, julianDayUt } from '@astro/engine';
-import { buildChartWorkspace } from '@astro/facts';
-import { evaluateRules } from '@astro/rules';
+import { buildChartWorkspace, type ChartWorkspace } from '@astro/facts';
+import { evaluateRules, type Finding } from '@astro/rules';
 import { EngineSession } from '@astro/tools';
 import {
+  refineRouteWithLlmPlanner,
   routeLayer0,
   runAgentQuery,
   type AskResult,
@@ -12,11 +13,19 @@ import {
 } from '@astro/agent';
 import type { AppRouter } from '../router/router.js';
 import type { ServerContext } from '../types.js';
+import { schedulePostTurnMemoryExtraction } from '../memoryWorker.js';
 
 const MAX_QUESTION_CHARS = 2000;
 const RATE_WINDOW_MS = 60_000;
 const MAX_REQUESTS_PER_WINDOW = 20;
 const MAX_CONCURRENT_PER_CLIENT = 3;
+const TRANSIT_BUCKET_MS = 15 * 60_000;
+const MAX_WORKSPACE_LRU = 100;
+
+interface CachedWorkspaceEntry {
+  ws: ChartWorkspace;
+  findings: Finding[];
+}
 
 function normalizeConceptualQuery(q: string): string {
   return q
@@ -28,16 +37,6 @@ function normalizeConceptualQuery(q: string): string {
 
 function hashConceptualQuery(q: string): string {
   return crypto.createHash('sha256').update(normalizeConceptualQuery(q)).digest('hex');
-}
-
-function extractFirstSentenceOrSlice(text: string, maxChars: number = 240): string {
-  const clean = text.replace(/\s+/g, ' ').trim();
-  if (clean.length <= maxChars) return clean;
-  const sentenceEnd = clean.search(/[.!?]\s/);
-  if (sentenceEnd >= 40 && sentenceEnd < maxChars) {
-    return clean.slice(0, sentenceEnd + 1);
-  }
-  return `${clean.slice(0, maxChars - 1).trimEnd()}…`;
 }
 
 /**
@@ -107,14 +106,76 @@ function formatSessionSummaryForPrompt(summary: Record<string, any> | null | und
 export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
   const { appDb, rules, rulesVersion, strengthConfig, kb, getLlmClient, getStrongLlmClient, canAccessProfile } = ctx;
 
-  // Per-user/IP sliding-window rate limiter & in-flight concurrency guard
+  // Per-user/IP sliding-window rate limiter, in-flight guard, 15-min transit cache & Profile LRU cache
   const rateBuckets = new Map<string, number[]>();
   const activeInFlight = new Map<string, number>();
+  const transitBucketCache = new Map<string, any>();
+  const workspaceLru = new Map<string, CachedWorkspaceEntry>();
+
+  const getCachedWorkspace = (key: string): CachedWorkspaceEntry | undefined => {
+    const hit = workspaceLru.get(key);
+    if (!hit) return undefined;
+    // Refresh LRU order
+    workspaceLru.delete(key);
+    workspaceLru.set(key, hit);
+    return hit;
+  };
+
+  const setCachedWorkspace = (key: string, entry: CachedWorkspaceEntry) => {
+    if (workspaceLru.has(key)) {
+      const old = workspaceLru.get(key)!;
+      workspaceLru.delete(key);
+      if (old.ws !== entry.ws) {
+        try { old.ws.close(); } catch { /* ignore */ }
+      }
+    } else if (workspaceLru.size >= MAX_WORKSPACE_LRU) {
+      const oldestKey = workspaceLru.keys().next().value;
+      if (oldestKey !== undefined) {
+        const evicted = workspaceLru.get(oldestKey);
+        workspaceLru.delete(oldestKey);
+        if (evicted) {
+          try { evicted.ws.close(); } catch { /* ignore */ }
+        }
+      }
+    }
+    workspaceLru.set(key, entry);
+  };
 
   const getClientKey = (c: { authUser: { sub: string } | null; req: { socket?: { remoteAddress?: string } } }) =>
     c.authUser?.sub ? `user:${c.authUser.sub}` : `ip:${c.req.socket?.remoteAddress || 'local'}`;
 
-  // --- Q&A History ---
+  // --- Threads & Q&A History (Backward-Compatible) ---
+  router.get('/api/threads/:profileId', (c) => {
+    const profileId = c.params.profileId;
+    const profile = appDb.getProfile(profileId);
+    if (!profile) {
+      c.error('Profile not found', 404);
+      return;
+    }
+    if (!canAccessProfile(profile, c.authUser)) {
+      c.error('Forbidden', 403);
+      return;
+    }
+    appDb.getOrCreateDefaultThread(profileId);
+    c.json({ threads: appDb.listThreads(profileId) });
+  });
+
+  router.post('/api/threads/:profileId', (c) => {
+    const profileId = c.params.profileId;
+    const profile = appDb.getProfile(profileId);
+    if (!profile) {
+      c.error('Profile not found', 404);
+      return;
+    }
+    if (!canAccessProfile(profile, c.authUser)) {
+      c.error('Forbidden', 403);
+      return;
+    }
+    const title = String(c.body?.title ?? 'New Topic').trim() || 'New Topic';
+    const thread = appDb.createThread(profileId, title);
+    c.json({ thread }, 201);
+  });
+
   router.get('/api/conversations/:id', (c) => {
     const profileId = c.params.id;
     const profile = appDb.getProfile(profileId);
@@ -122,7 +183,8 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
       c.error('Forbidden', 403);
       return;
     }
-    c.json({ messages: appDb.getQaMessages(profileId) });
+    const threadId = c.query?.threadId ? String(c.query.threadId) : undefined;
+    c.json({ messages: appDb.getQaMessages(profileId, 40, threadId) });
   });
 
   router.delete('/api/conversations/:id', (c) => {
@@ -136,13 +198,19 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
       c.error('Forbidden', 403);
       return;
     }
-    const deletedCount = appDb.clearQaMessages(profileId);
-    // Reset rolling episodic summary so stale thread context does not leak into a fresh conversation
-    appDb.saveSessionMemory(profileId, {});
+    const threadId = c.query?.threadId ? String(c.query.threadId) : undefined;
+    const deletedCount = appDb.clearQaMessages(profileId, threadId);
+    if (threadId) {
+      appDb.saveThreadSummary(threadId, {});
+    } else {
+      const def = appDb.getOrCreateDefaultThread(profileId);
+      appDb.saveThreadSummary(def.id, {});
+      appDb.saveSessionMemory(profileId, {});
+    }
     c.json({ ok: true, deletedCount });
   });
 
-  // --- Enterprise 4-Tier Memory Governance CRUD ---
+  // --- Enterprise 5-Tier Memory Governance CRUD ---
   router.get('/api/memory/:profileId', (c) => {
     const profileId = c.params.profileId;
     const profile = appDb.getProfile(profileId);
@@ -156,10 +224,46 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
     }
     c.json({
       sessionMemory: appDb.getSessionMemory(profileId),
-      analyticalConclusions: appDb.getAnalyticalConclusions(profileId, 15),
+      threads: appDb.listThreads(profileId),
+      analyticalConclusions: appDb.getAnalyticalConclusions(profileId, 15, {
+        bundleVersion: profile.bundleVersion ?? 1,
+      }),
       userFacts: appDb.getUserMemoryFacts(profileId),
-      lifeEventsCount: appDb.getLifeEventsSince(profileId).length,
+      lifeEventsCount: appDb.getConfirmedLifeEvents(profileId).length,
+      pendingLifeEvents: appDb.getPendingLifeEventCandidates(profileId),
     });
+  });
+
+  router.post('/api/memory/:profileId/events/:eventId/confirm', (c) => {
+    const { profileId, eventId } = c.params;
+    const profile = appDb.getProfile(profileId);
+    if (!profile) {
+      c.error('Profile not found', 404);
+      return;
+    }
+    if (!canAccessProfile(profile, c.authUser)) {
+      c.error('Forbidden', 403);
+      return;
+    }
+    const confirmed = appDb.confirmLifeEvent(profileId, eventId);
+    c.json({ ok: confirmed, confirmedEvents: appDb.getConfirmedLifeEvents(profileId) });
+  });
+
+  router.delete('/api/memory/:profileId/events/:eventId', (c) => {
+    const { profileId, eventId } = c.params;
+    const profile = appDb.getProfile(profileId);
+    if (!profile) {
+      c.error('Profile not found', 404);
+      return;
+    }
+    if (!canAccessProfile(profile, c.authUser)) {
+      c.error('Forbidden', 403);
+      return;
+    }
+    const info = appDb.db
+      .prepare('UPDATE life_events SET deleted = 1, updated_at = ? WHERE id = ? AND profile_id = ?')
+      .run(new Date().toISOString(), eventId, profileId);
+    c.json({ ok: info.changes > 0 });
   });
 
   router.put('/api/memory/:profileId', (c) => {
@@ -277,14 +381,19 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
 
       try {
         const profileId = body.profileId ? String(body.profileId) : null;
+        let profileBundleVersion = 1;
+        let profileExists = false;
         if (profileId) {
           const prof = appDb.getProfile(profileId);
           if (prof && !canAccessProfile(prof, c.authUser)) {
             c.error('Forbidden: profile belongs to another account', 403);
             return;
           }
+          profileExists = Boolean(prof);
+          profileBundleVersion = prof?.bundleVersion ?? 1;
         }
-        const snap = profileId ? appDb.getSnapshot(profileId) : null;
+        const persistProfileId = profileId && profileExists ? profileId : null;
+        const snap = persistProfileId ? appDb.getSnapshot(persistProfileId) : null;
 
         const level1Data = snap?.level1 ?? {
           natal: body.natal,
@@ -295,25 +404,40 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
           avasthas: body.avasthas ?? null,
         };
 
-        if (!level1Data?.natal) {
-          c.error('Missing chart data (pass profileId or natal)', 400);
-          return;
+        // Backward-compatible thread resolution (defaults to profile's main thread if omitted)
+        const requestedThreadId = body.threadId ? String(body.threadId) : null;
+        let activeThread = null as ReturnType<typeof appDb.getThread>;
+        if (persistProfileId) {
+          if (requestedThreadId) {
+            const candidateThread = appDb.getThread(requestedThreadId);
+            if (candidateThread && candidateThread.profileId === persistProfileId) {
+              activeThread = candidateThread;
+            }
+          }
+          if (!activeThread) {
+            activeThread = appDb.getOrCreateDefaultThread(persistProfileId);
+          }
         }
+        const activeThreadId = activeThread?.id ?? null;
 
-        // Load lightweight SQLite session memory for Layer-0 follow-up thread resolution
-        const sessionMem = profileId ? appDb.getSessionMemory(profileId) : null;
-        const storedHistory = profileId ? appDb.getQaMessages(profileId, 16) : [];
+        // Load lightweight SQLite thread/session memory for Layer-0 follow-up resolution
+        const sessionMem = persistProfileId ? appDb.getSessionMemory(persistProfileId) : null;
+        const activeSummary =
+          activeThread && Object.keys(activeThread.summary ?? {}).length > 0
+            ? activeThread.summary
+            : sessionMem?.summary;
+        const storedHistory = persistProfileId ? appDb.getQaMessages(persistProfileId, 16, activeThreadId) : [];
 
-        // Build ThreadWorkingMemory from session summary (falling back to most recent assistant turn)
+        // Build ThreadWorkingMemory from active thread summary (falling back to most recent assistant turn)
         let threadMemory: ThreadWorkingMemory | undefined;
-        if (sessionMem?.summary && (sessionMem.summary.lastTopicId || sessionMem.summary.lastActiveSkills?.length)) {
+        if (activeSummary && (activeSummary.lastTopicId || activeSummary.lastActiveSkills?.length)) {
           threadMemory = {
-            lastTopicId: sessionMem.summary.lastTopicId,
-            lastActiveSkills: Array.isArray(sessionMem.summary.lastActiveSkills)
-              ? (sessionMem.summary.lastActiveSkills as SkillId[])
+            lastTopicId: activeSummary.lastTopicId,
+            lastActiveSkills: Array.isArray(activeSummary.lastActiveSkills)
+              ? (activeSummary.lastActiveSkills as SkillId[])
               : undefined,
-            lastTimeframe: sessionMem.summary.lastTimeframe,
-            lastTargetYear: typeof sessionMem.summary.lastTargetYear === 'number' ? sessionMem.summary.lastTargetYear : undefined,
+            lastTimeframe: activeSummary.lastTimeframe,
+            lastTargetYear: typeof activeSummary.lastTargetYear === 'number' ? activeSummary.lastTargetYear : undefined,
           };
         } else {
           for (let i = storedHistory.length - 1; i >= 0; i--) {
@@ -327,8 +451,129 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
           }
         }
 
+        const abortController = new AbortController();
+        const onSocketClose = () => {
+          if (!c.res.writableEnded) abortController.abort(new Error('Client closed connection'));
+        };
+        c.res.on('close', onSocketClose);
+
+        let ws: ChartWorkspace = null as any;
+        let wsFromCache = false;
+        let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+
+        try {
+          const primaryLlm = getLlmClient();
+
+        // Fast-path 0: Exact SQLite Conceptual Cache Check BEFORE spending tokens on Flash router!
+        const earlyConceptualHash = hashConceptualQuery(question);
+        const earlyCachedConceptual = appDb.getConceptualCache(earlyConceptualHash) as AskResult | null;
+        if (earlyCachedConceptual && earlyCachedConceptual.response?.answer) {
+          c.res.off('close', onSocketClose);
+          const cachedResult: AskResult = {
+            ...earlyCachedConceptual,
+            trace: [...(earlyCachedConceptual.trace ?? []), 'Served from SQLite conceptual cache'],
+            metrics: {
+              ...(earlyCachedConceptual.metrics ?? {
+                turns: 0,
+                toolCalls: 0,
+                dedupedCalls: 0,
+                verifierRetries: 0,
+                forcedSynthesisUsed: false,
+                toolsExposedCount: 0,
+                inputTokens: 0,
+                outputTokens: 0,
+                cacheReadTokens: 0,
+                cacheCreationTokens: 0,
+                durationMs: 0,
+              }),
+              requestId,
+              lane: 'conceptual_cached',
+              routeConfidence: 1.0,
+              turns: 0,
+              inputTokens: 0,
+              outputTokens: 0,
+              durationMs: Date.now() - reqStartedAt,
+            },
+          };
+          if (wantsSse) {
+            c.res.writeHead(200, {
+              'Content-Type': 'text/event-stream',
+              'Cache-Control': 'no-cache',
+              Connection: 'keep-alive',
+              'Access-Control-Allow-Origin': '*',
+              'Access-Control-Allow-Headers': 'Content-Type, Accept, Authorization',
+            });
+            c.res.write(
+              `event: trace\ndata: ${JSON.stringify({ type: 'trace', message: 'Served verified conceptual explanation from SQLite cache' })}\n\n`,
+            );
+          }
+          if (persistProfileId) {
+            appDb.appendQaMessage({
+              id: `msg_u_${crypto.randomUUID()}`,
+              profileId: persistProfileId,
+              threadId: activeThreadId,
+              role: 'user',
+              content: question,
+              evidenceIds: [],
+            });
+            appDb.appendQaMessage({
+              id: `msg_a_${crypto.randomUUID()}`,
+              profileId: persistProfileId,
+              threadId: activeThreadId,
+              role: 'assistant',
+              content: cachedResult.response.answer,
+              responseType: cachedResult.response.responseType,
+              evidenceIds: cachedResult.observedEvidenceIds ?? [],
+              structured: cachedResult,
+            });
+          }
+          appDb.recordAgentRun({
+            id: requestId,
+            profileId: persistProfileId,
+            userId: c.authUser?.sub ?? null,
+            question,
+            mode: cachedResult.mode,
+            promptVersion: cachedResult.metrics?.promptVersion,
+            lane: 'conceptual_cached',
+            routeConfidence: 1.0,
+            durationMs: Date.now() - reqStartedAt,
+          });
+          if (wantsSse) {
+            c.res.write(`event: result\ndata: ${JSON.stringify({ ...cachedResult, threadId: activeThreadId })}\n\n`);
+            c.res.end();
+          } else {
+            c.json({ ...cachedResult, threadId: activeThreadId });
+          }
+          return;
+        }
+
         // Layer-0 Confidence-Gated Routing BEFORE building SQLite ChartWorkspace or running 537 YAML rules
-        const preRoute = routeLayer0(question, kb, threadMemory);
+        let preRoute = routeLayer0(question, kb, threadMemory);
+
+        // Sequential Flash Intent Router & Query Rewriter for non-greeting/non-guardrail/non-obvious-conceptual queries
+        // Runs BEFORE ephemeris, ChartWorkspace, or 537 YAML rules so conceptual questions incur 0ms chart CPU!
+        let routerUsageTokens: { inputTokens: number; outputTokens: number } | undefined;
+        if (
+          preRoute.lane !== 'greeting' &&
+          preRoute.lane !== 'guardrail' &&
+          !preRoute.declineMessage &&
+          preRoute.lane !== 'conceptual'
+        ) {
+          const historySnippet = storedHistory
+            .slice(-4)
+            .map((m) => `${m.role === 'user' ? 'U' : 'A'}: ${m.content.slice(0, 140)}`)
+            .join('\n');
+          const refined = await refineRouteWithLlmPlanner(
+            question,
+            preRoute,
+            primaryLlm,
+            abortController.signal,
+            { historySnippet: historySnippet || undefined, timeoutMs: 1200 },
+          );
+          if (abortController.signal.aborted) return;
+          preRoute = refined.decision;
+          routerUsageTokens = refined.usage;
+        }
 
         // Fast-path 1: Greeting or Guardrail
         if (preRoute.lane === 'greeting' || preRoute.lane === 'guardrail' || preRoute.declineMessage) {
@@ -346,7 +591,7 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
             ws: null as any,
             kb,
             findings: [],
-            llm: getLlmClient(),
+            llm: primaryLlm,
             requestId,
             threadMemory,
             onTrace: (ev) => {
@@ -355,17 +600,19 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
               }
             },
           });
-          if (profileId) {
+          if (persistProfileId) {
             appDb.appendQaMessage({
               id: `msg_u_${crypto.randomUUID()}`,
-              profileId,
+              profileId: persistProfileId,
+              threadId: activeThreadId,
               role: 'user',
               content: question,
               evidenceIds: [],
             });
             appDb.appendQaMessage({
               id: `msg_a_${crypto.randomUUID()}`,
-              profileId,
+              profileId: persistProfileId,
+              threadId: activeThreadId,
               role: 'assistant',
               content: fastResult.response.answer,
               responseType: fastResult.response.responseType,
@@ -375,7 +622,7 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
           }
           appDb.recordAgentRun({
             id: requestId,
-            profileId,
+            profileId: persistProfileId,
             userId: c.authUser?.sub ?? null,
             question,
             mode: fastResult.mode,
@@ -385,16 +632,17 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
             durationMs: fastResult.metrics?.durationMs ?? Date.now() - reqStartedAt,
           });
           if (wantsSse) {
-            c.res.write(`event: result\ndata: ${JSON.stringify(fastResult)}\n\n`);
+            c.res.write(`event: result\ndata: ${JSON.stringify({ ...fastResult, threadId: activeThreadId })}\n\n`);
             c.res.end();
           } else {
-            c.json(fastResult);
+            c.json({ ...fastResult, threadId: activeThreadId });
           }
           return;
         }
 
         // Fast-path 2: Pure Conceptual Query SQLite Cache Hit ($0, <2ms, 0 RAM bloat)
-        const conceptualHash = preRoute.lane === 'conceptual' ? hashConceptualQuery(question) : null;
+        const conceptualLookupText = preRoute.rewrittenQuery ?? question;
+        const conceptualHash = preRoute.lane === 'conceptual' ? hashConceptualQuery(conceptualLookupText) : null;
         if (conceptualHash) {
           const cachedConceptual = appDb.getConceptualCache(conceptualHash) as AskResult | null;
           if (cachedConceptual && cachedConceptual.response?.answer) {
@@ -436,17 +684,19 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
                 durationMs: Date.now() - reqStartedAt,
               },
             };
-            if (profileId) {
+            if (persistProfileId) {
               appDb.appendQaMessage({
                 id: `msg_u_${crypto.randomUUID()}`,
-                profileId,
+                profileId: persistProfileId,
+                threadId: activeThreadId,
                 role: 'user',
                 content: question,
                 evidenceIds: [],
               });
               appDb.appendQaMessage({
                 id: `msg_a_${crypto.randomUUID()}`,
-                profileId,
+                profileId: persistProfileId,
+                threadId: activeThreadId,
                 role: 'assistant',
                 content: cachedResult.response.answer,
                 responseType: cachedResult.response.responseType,
@@ -456,7 +706,7 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
             }
             appDb.recordAgentRun({
               id: requestId,
-              profileId,
+              profileId: persistProfileId,
               userId: c.authUser?.sub ?? null,
               question,
               mode: cachedResult.mode,
@@ -466,10 +716,10 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
               durationMs: Date.now() - reqStartedAt,
             });
             if (wantsSse) {
-              c.res.write(`event: result\ndata: ${JSON.stringify(cachedResult)}\n\n`);
+              c.res.write(`event: result\ndata: ${JSON.stringify({ ...cachedResult, threadId: activeThreadId })}\n\n`);
               c.res.end();
             } else {
-              c.json(cachedResult);
+              c.json({ ...cachedResult, threadId: activeThreadId });
             }
             return;
           }
@@ -484,112 +734,150 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
           timing: Array.isArray(m.structured?.response?.timing) ? m.structured.response.timing : undefined,
         }));
 
-        // Load SQLite 4-tier analytical & autobiographical memory (zero persistent RAM overhead)
-        const analyticalConclusions = profileId
-          ? appDb
-              .getAnalyticalConclusions(profileId, 6)
-              .map((r) => `[${r.topic} | ${r.confidence}] ${r.verdict} (IDs: ${r.evidenceIds.join(', ')})`)
-          : [];
-        const userMemoryFacts = profileId ? appDb.getUserMemoryFacts(profileId) : [];
-        const sessionSummary = formatSessionSummaryForPrompt(sessionMem?.summary);
-
-        // Always recompute live transits for current UTC instant (never trust stale snapshot transits)
-        let liveEphemeris: Awaited<ReturnType<typeof ctx.getServerEphemeris>> | undefined;
-        let liveTransits = level1Data.transits ?? null;
-        try {
-          liveEphemeris = await ctx.getServerEphemeris();
-          const nowUtc = new Date();
-          const nowJd = julianDayUt(
-            nowUtc.getUTCFullYear(),
-            nowUtc.getUTCMonth() + 1,
-            nowUtc.getUTCDate(),
-            nowUtc.getUTCHours(),
-            nowUtc.getUTCMinutes(),
-            nowUtc.getUTCSeconds(),
-          );
-          liveTransits = computeTransits(
-            liveEphemeris,
-            nowJd,
-            level1Data.natal.lagna?.signIndex ?? 0,
-            level1Data.natal.grahas.moon.signIndex,
-            level1Data.ashtakvarga?.bhinna,
-            level1Data.ashtakvarga?.prastara,
-            { ayanamsa: level1Data.natal.ayanamsa?.id ?? 'lahiri' },
-          );
-        } catch {
-          // Fallback to snapshot transits only if ephemeris fails
+        // Skip analytical memory & chart compute completely on pure conceptual lane!
+        const isConceptualLane = preRoute.lane === 'conceptual';
+        if (!isConceptualLane && !level1Data?.natal) {
+          c.error('Missing chart data (pass profileId or natal)', 400);
+          return;
         }
+        // Hybrid FTS5 + Domain + Recency memory retrieval (versioned by bundleVersion & TTL-filtered, <=450 tokens)
+        const retrievedMemory =
+          !isConceptualLane && persistProfileId
+            ? appDb.retrieveRelevantMemory(persistProfileId, preRoute.rewrittenQuery ?? question, {
+                topic: preRoute.topicId,
+                bundleVersion: profileBundleVersion,
+                maxTokens: 450,
+              })
+            : { conclusions: [], userFacts: [], usedTokens: 0 };
+        const analyticalConclusions = retrievedMemory.conclusions.map(
+          (r) => `[${r.topic} | ${r.confidence}] ${r.verdict} (IDs: ${r.evidenceIds.join(', ')})`,
+        );
+        const userMemoryFacts = retrievedMemory.userFacts;
+        const sessionSummary = !isConceptualLane ? formatSessionSummaryForPrompt(activeSummary) : undefined;
 
-        const ws = buildChartWorkspace({
-          natal: level1Data.natal,
-          shadbala: level1Data.shadbala ?? null,
-          ashtakvarga: level1Data.ashtakvarga ?? null,
-          dashas: level1Data.dashas ?? null,
-          transits: liveTransits,
-          avasthas: level1Data.avasthas ?? null,
-        });
+        let liveEphemeris: Awaited<ReturnType<typeof ctx.getServerEphemeris>> | undefined;
+        let findings: Finding[] = [];
+        let engineSession: EngineSession | undefined;
 
-        const journalEntries = profileId ? appDb.getJournalEntries(profileId) : [];
-        const lifeEvents = profileId ? appDb.getLifeEventsSince(profileId) : [];
-
-        const engineSession = new EngineSession({
-          natal: level1Data.natal,
-          shadbala: level1Data.shadbala ?? null,
-          ashtakvarga: level1Data.ashtakvarga ?? null,
-          dashas: level1Data.dashas ?? null,
-          transits: liveTransits,
-          avasthas: level1Data.avasthas ?? null,
-          ephemeris: liveEphemeris,
-          journalEntries,
-          lifeEvents,
-        });
-
-        const abortController = new AbortController();
-        const onSocketClose = () => {
-          if (!c.res.writableEnded) abortController.abort(new Error('Client closed connection'));
-        };
-        c.res.on('close', onSocketClose);
-
-        let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
-
-        try {
-          const findings = evaluateRules(ws, rules, {
-            strengthConfig,
-            contentVersion: rulesVersion,
-            persistToDb: true,
-          });
-
-          if (wantsSse) {
-            c.res.writeHead(200, {
-              'Content-Type': 'text/event-stream',
-              'Cache-Control': 'no-cache',
-              Connection: 'keep-alive',
-              'Access-Control-Allow-Origin': '*',
-              'Access-Control-Allow-Headers': 'Content-Type, Accept, Authorization',
-            });
-            heartbeatTimer = setInterval(() => {
-              if (!c.res.writableEnded) {
-                c.res.write(': ping\n\n');
+        if (!isConceptualLane) {
+          // 15-minute Profile-Scoped Live Transit Bucket Cache (never mixes houseFromLagna/Moon/BAV across profiles!)
+          const ayanamsaId = level1Data.natal.ayanamsa?.id ?? 'lahiri';
+          const lagnaIdx = level1Data.natal.lagna?.signIndex ?? 0;
+          const moonIdx = level1Data.natal.grahas.moon.signIndex;
+          const transitBucket = Math.floor(Date.now() / TRANSIT_BUCKET_MS);
+          const transitCacheKey = persistProfileId
+            ? `${persistProfileId}:${profileBundleVersion}:${lagnaIdx}:${moonIdx}:${ayanamsaId}:${transitBucket}`
+            : null;
+          let liveTransits = level1Data.transits ?? null;
+          try {
+            liveEphemeris = await ctx.getServerEphemeris();
+            const cachedTr = transitCacheKey ? transitBucketCache.get(transitCacheKey) : undefined;
+            if (cachedTr) {
+              liveTransits = cachedTr;
+            } else {
+              const nowUtc = new Date();
+              const nowJd = julianDayUt(
+                nowUtc.getUTCFullYear(),
+                nowUtc.getUTCMonth() + 1,
+                nowUtc.getUTCDate(),
+                nowUtc.getUTCHours(),
+                nowUtc.getUTCMinutes(),
+                nowUtc.getUTCSeconds(),
+              );
+              liveTransits = computeTransits(
+                liveEphemeris,
+                nowJd,
+                lagnaIdx,
+                moonIdx,
+                level1Data.ashtakvarga?.bhinna,
+                level1Data.ashtakvarga?.prastara,
+                { ayanamsa: ayanamsaId },
+              );
+              if (transitCacheKey) {
+                if (transitBucketCache.size >= MAX_WORKSPACE_LRU) transitBucketCache.clear();
+                transitBucketCache.set(transitCacheKey, liveTransits);
               }
-            }, 15_000);
+            }
+          } catch {
+            // Fallback to snapshot transits only if ephemeris fails
           }
 
-          const result: AskResult = await runAgentQuery({
+          // Profile LRU Cache keyed by (persistProfileId, bundleVersion, transitBucket)
+          const wsCacheKey = persistProfileId ? `${persistProfileId}:${profileBundleVersion}:${transitBucket}` : null;
+          const cachedWs = wsCacheKey ? getCachedWorkspace(wsCacheKey) : undefined;
+          if (cachedWs) {
+            ws = cachedWs.ws;
+            findings = cachedWs.findings;
+            wsFromCache = true;
+          } else {
+            ws = buildChartWorkspace({
+              natal: level1Data.natal,
+              shadbala: level1Data.shadbala ?? null,
+              ashtakvarga: level1Data.ashtakvarga ?? null,
+              dashas: level1Data.dashas ?? null,
+              transits: liveTransits,
+              avasthas: level1Data.avasthas ?? null,
+            });
+            findings = evaluateRules(ws, rules, {
+              strengthConfig,
+              contentVersion: rulesVersion,
+              persistToDb: true,
+            });
+            if (wsCacheKey) {
+              setCachedWorkspace(wsCacheKey, { ws, findings });
+              wsFromCache = true;
+            }
+          }
+
+          const journalEntries = persistProfileId ? appDb.getJournalEntries(persistProfileId) : [];
+          // Only feed confirmed life events (confirmed=1) into K.N. Rao calibration
+          const lifeEvents = persistProfileId ? appDb.getConfirmedLifeEvents(persistProfileId) : [];
+
+          engineSession = new EngineSession({
+            natal: level1Data.natal,
+            shadbala: level1Data.shadbala ?? null,
+            ashtakvarga: level1Data.ashtakvarga ?? null,
+            dashas: level1Data.dashas ?? null,
+            transits: liveTransits,
+            avasthas: level1Data.avasthas ?? null,
+            ephemeris: liveEphemeris,
+            journalEntries,
+            lifeEvents,
+          });
+        }
+
+        if (wantsSse) {
+          c.res.writeHead(200, {
+            'Content-Type': 'text/event-stream',
+            'Cache-Control': 'no-cache',
+            Connection: 'keep-alive',
+            'Access-Control-Allow-Origin': '*',
+            'Access-Control-Allow-Headers': 'Content-Type, Accept, Authorization',
+          });
+          heartbeatTimer = setInterval(() => {
+            if (!c.res.writableEnded) {
+              c.res.write(': ping\n\n');
+            }
+          }, 15_000);
+        }
+
+        const result: AskResult = await runAgentQuery({
             question,
             history,
             threadMemory,
+            precomputedRoute: preRoute,
             sessionSummary,
             analyticalConclusions,
             userMemoryFacts,
             ws,
             kb,
             findings,
-            llm: getLlmClient(),
+            llm: primaryLlm,
             strongLlm: getStrongLlmClient?.(),
             engineSession,
             deep: Boolean(body.deep ?? body.deepMode),
             enablePrefetch: true,
-            enablePlanner: true,
+            enablePlanner: false,
             enableCritic: true,
             signal: abortController.signal,
             requestId,
@@ -600,21 +888,31 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
             },
           });
 
+          if (routerUsageTokens && result.metrics) {
+            result.metrics.inputTokens += routerUsageTokens.inputTokens || 0;
+            result.metrics.outputTokens += routerUsageTokens.outputTokens || 0;
+          }
+
           if (abortController.signal.aborted) {
             return;
           }
 
-          if (profileId) {
+          let assistantMsgId: string | null = null;
+          if (persistProfileId) {
+            const userMsgId = `msg_u_${crypto.randomUUID()}`;
+            assistantMsgId = `msg_a_${crypto.randomUUID()}`;
             appDb.appendQaMessage({
-              id: `msg_u_${crypto.randomUUID()}`,
-              profileId,
+              id: userMsgId,
+              profileId: persistProfileId,
+              threadId: activeThreadId,
               role: 'user',
               content: question,
               evidenceIds: [],
             });
             appDb.appendQaMessage({
-              id: `msg_a_${crypto.randomUUID()}`,
-              profileId,
+              id: assistantMsgId,
+              profileId: persistProfileId,
+              threadId: activeThreadId,
               role: 'assistant',
               content: result.response.answer,
               responseType: result.response.responseType,
@@ -622,11 +920,12 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
               structured: result,
             });
 
-            // Persist compact Episodic Working/Session Memory in SQLite (optimistic versioning)
-            const prevSummary = sessionMem?.summary ?? {};
+            // Persist compact Episodic Working/Thread Memory in SQLite (ignore self-downgraded conceptual turns)
+            const wasConceptual = preRoute.lane === 'conceptual' || result.mode === 'conceptual';
+            const prevSummary = activeSummary ?? {};
             const discussedSet = new Set<string>(Array.isArray(prevSummary.discussedTopics) ? prevSummary.discussedTopics : []);
             const activeTopic = result.activeSkills?.[0] ?? preRoute.topicId;
-            if (activeTopic && activeTopic !== 'conceptual') {
+            if (!wasConceptual && activeTopic && activeTopic !== 'conceptual') {
               discussedSet.add(activeTopic);
             }
             const userGoals: string[] = Array.isArray(prevSummary.userGoals) ? [...prevSummary.userGoals] : [];
@@ -636,35 +935,67 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
             }
 
             const nextSessionSummary = {
-              lastTopicId: preRoute.lane === 'conceptual' ? prevSummary.lastTopicId : preRoute.topicId,
+              lastTopicId: wasConceptual ? prevSummary.lastTopicId : preRoute.topicId,
               lastActiveSkills:
-                preRoute.lane === 'conceptual'
+                wasConceptual
                   ? prevSummary.lastActiveSkills
                   : result.activeSkills ?? [preRoute.primarySkill.id],
-              lastTimeframe: preRoute.lane === 'conceptual' ? prevSummary.lastTimeframe : preRoute.timeframe,
+              lastTimeframe: wasConceptual ? prevSummary.lastTimeframe : preRoute.timeframe,
               lastTargetYear:
                 preRoute.entities.years[0] ??
-                (preRoute.lane === 'conceptual' ? prevSummary.lastTargetYear : threadMemory?.lastTargetYear),
+                (wasConceptual ? prevSummary.lastTargetYear : threadMemory?.lastTargetYear),
               discussedTopics: Array.from(discussedSet).slice(-10),
               userGoals: userGoals.slice(-6),
               turnCount: Number(prevSummary.turnCount ?? 0) + 1,
             };
-            appDb.saveSessionMemory(profileId, nextSessionSummary, sessionMem?.version);
+            if (activeThreadId) {
+              appDb.saveThreadSummary(activeThreadId, nextSessionSummary, activeThread?.version);
+            }
+            if (!activeThread || activeThread.isDefault) {
+              appDb.saveSessionMemory(persistProfileId, nextSessionSummary, sessionMem?.version);
+            }
 
-            // Persist verified analytical conclusions (prevents cross-turn self-contradiction)
+            // Persist STRICTLY STRUCTURED analytical verdicts (never raw LLM prose!) with bundle_version + TTL
             if (result.mode === 'level3_verified' && result.observedEvidenceIds.length > 0) {
-              const confidenceLabel = result.metrics?.criticRevised
-                ? 'High (Critic-Audited)'
-                : result.response.because.length >= 2
-                  ? 'High'
-                  : 'Moderate';
+              const isTimingScope =
+                preRoute.intent === 'timing_prediction' ||
+                preRoute.intent === 'decision' ||
+                result.response.timing.length > 0;
+              const latestWindowEnd = result.response.timing
+                .map((t) => t.endUtc.slice(0, 10))
+                .sort()
+                .pop();
+              const defaultTimingExpiry = new Date(Date.now() + 30 * 86400 * 1000).toISOString().slice(0, 10);
+              const validUntil = isTimingScope ? latestWindowEnd || defaultTimingExpiry : null;
+              const verdictLabel = result.response.verdict?.label || preRoute.primarySkill.title;
+              const confidenceLabel =
+                result.response.verdict?.confidence ||
+                (result.metrics?.criticRevised ? 'High' : result.response.because.length >= 2 ? 'High' : 'Moderate');
+              const structuredConclusion = {
+                skillId: activeTopic,
+                intent: preRoute.intent,
+                verdictLabel,
+                tone: result.response.verdict?.tone ?? 'neutral',
+                confidence: confidenceLabel,
+                timingWindowIds: result.response.timing.map((t) => t.windowId).slice(0, 4),
+                evidenceIds: result.observedEvidenceIds.slice(0, 8),
+              };
+              const structuredVerdictLine = `${preRoute.primarySkill.title}: ${verdictLabel} (${confidenceLabel})${
+                structuredConclusion.timingWindowIds.length
+                  ? ` | Windows: ${structuredConclusion.timingWindowIds.join(', ')}`
+                  : ''
+              }`;
               appDb.appendAnalyticalConclusion({
                 id: `conc_${crypto.randomUUID()}`,
-                profileId,
+                profileId: persistProfileId,
                 topic: activeTopic,
-                verdict: extractFirstSentenceOrSlice(result.response.answer, 260),
+                verdict: structuredVerdictLine,
                 confidence: confidenceLabel,
-                evidenceIds: result.observedEvidenceIds.slice(0, 6),
+                evidenceIds: result.observedEvidenceIds.slice(0, 8),
+                bundleVersion: profileBundleVersion,
+                scope: isTimingScope ? 'timing' : 'natal',
+                validUntil,
+                structured: structuredConclusion,
               });
             }
 
@@ -672,27 +1003,37 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
             for (const pref of extractExplicitUserPreferences(question)) {
               appDb.upsertUserMemoryFact({
                 id: `pref_${crypto.randomUUID()}`,
-                profileId,
+                profileId: persistProfileId,
                 category: pref.category,
                 key: pref.key,
                 value: pref.value,
+                sourceMessageId: userMsgId,
+                confirmed: true,
               });
             }
           }
 
-          // Cache verified conceptual definitions in SQLite for instant $0 repeat lookups
-          if (conceptualHash && result.mode === 'conceptual' && result.response?.answer) {
-            appDb.setConceptualCache(conceptualHash, question, result, 7);
+          // Cache verified conceptual definitions (including clean self-downgrades!) in SQLite for $0 repeat lookups
+          if (result.mode === 'conceptual' && result.response?.answer) {
+            appDb.setConceptualCache(earlyConceptualHash, question, result, 7);
+            if (conceptualHash && conceptualHash !== earlyConceptualHash) {
+              appDb.setConceptualCache(conceptualHash, conceptualLookupText, result, 7);
+            } else if (!conceptualHash && preRoute.rewrittenQuery) {
+              const rewHash = hashConceptualQuery(preRoute.rewrittenQuery);
+              if (rewHash !== earlyConceptualHash) {
+                appDb.setConceptualCache(rewHash, preRoute.rewrittenQuery, result, 7);
+              }
+            }
           }
 
           appDb.recordAgentRun({
             id: requestId,
-            profileId,
+            profileId: persistProfileId,
             userId: c.authUser?.sub ?? null,
             question,
             mode: result.mode,
             promptVersion: result.metrics?.promptVersion,
-            lane: result.metrics?.lane ?? preRoute.lane,
+            lane: result.metrics?.routerMiss ? 'router_miss->conceptual' : (result.metrics?.lane ?? preRoute.lane),
             routeConfidence: result.metrics?.routeConfidence ?? preRoute.confidence,
             plannerUsed: result.metrics?.plannerUsed,
             criticTriggered: result.metrics?.criticTriggered,
@@ -713,16 +1054,29 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
 
           if (wantsSse) {
             if (!c.res.writableEnded) {
-              c.res.write(`event: result\ndata: ${JSON.stringify(result)}\n\n`);
+              c.res.write(`event: result\ndata: ${JSON.stringify({ ...result, threadId: activeThreadId })}\n\n`);
               c.res.end();
             }
           } else {
-            c.json(result);
+            c.json({ ...result, threadId: activeThreadId });
+          }
+
+          // Detached post-turn Flash memory extraction (0ms user latency)
+          if (persistProfileId && assistantMsgId) {
+            schedulePostTurnMemoryExtraction({
+              appDb,
+              llm: primaryLlm,
+              profileId: persistProfileId,
+              userId: c.authUser?.sub ?? null,
+              messageId: assistantMsgId,
+              question,
+              mode: result.mode,
+            });
           }
         } finally {
           if (heartbeatTimer) clearInterval(heartbeatTimer);
           c.res.off('close', onSocketClose);
-          ws.close();
+          if (ws && !wsFromCache) ws.close();
         }
       } finally {
         const cur = activeInFlight.get(clientKey) ?? 1;

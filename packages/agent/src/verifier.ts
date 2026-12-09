@@ -18,7 +18,14 @@ export interface VerifierOptions {
   engineSession?: EngineSession;
   userQuestion?: string;
   convergenceReports?: DomainConvergenceReport[];
+  originalLane?: string;
 }
+
+const PERSONAL_CHART_REF_RE =
+  /\b(your\s+(?:birth\s+)?(?:chart|kundli|lagna|ascendant|rashi|moon|sun|dasha|mahadasha|antardasha|navamsha|d9|d10|yogakaraka|\d+(?:st|nd|rd|th)\s+(?:house|lord))|in\s+your\s+chart|for\s+your\s+lagna)\b/i;
+
+const EXPLICIT_PERSONAL_QUERY_RE =
+  /\b(my\s+(?:birth\s+)?(?:chart|kundli|lagna|ascendant|dasha|mahadasha|antardasha|marriage|career|job|horoscope|planets?|house)|in\s+my\s+chart|am\s+i\s+in)\b/i;
 
 // Keep strict evidence grounding while allowing candid, high-precision analytical phrasing
 // (block only abusive fatalistic language).
@@ -95,7 +102,7 @@ function buildRelationalGroundTruth(
     validHouseLords.set(h, new Set());
   }
 
-  const lagnaFact = ws.getFact('lagna.sign');
+  const lagnaFact = ws?.getFact?.('lagna.sign');
   const lagnaIndex = Number(lagnaFact?.args.signIndex ?? engineSession?.natal.lagna?.signIndex ?? 0);
 
   // 1. D1 whole-sign house lords (including co-lords Ketu/Scorpio, Rahu/Aquarius)
@@ -111,7 +118,7 @@ function buildRelationalGroundTruth(
 
   // 2. D1 natal & transit placements from ws
   for (const p of PLANET_IDS) {
-    const pl = ws.getFact(`placement.${p}`);
+    const pl = ws?.getFact?.(`placement.${p}`);
     if (pl) {
       if (pl.args.sign) {
         const sLower = String(pl.args.sign).toLowerCase();
@@ -124,7 +131,7 @@ function buildRelationalGroundTruth(
         d1StrictPlanetHouses.set(p, hNum);
       }
     }
-    const tr = ws.getFact(`transit.${p}`);
+    const tr = ws?.getFact?.(`transit.${p}`);
     if (tr) {
       if (tr.args.sign) validPlanetSigns.get(p)!.add(String(tr.args.sign).toLowerCase());
       if (tr.args.houseFromLagna) validPlanetHouses.get(p)!.add(Number(tr.args.houseFromLagna));
@@ -230,18 +237,47 @@ export function verifyComposedAnswer(
     return { valid: false, errors };
   }
 
-  const lowerAnswer = answer.answer.toLowerCase();
+  const cardExtras = [
+    answer.headline ?? '',
+    answer.highlights?.engine ?? '',
+    answer.highlights?.brake ?? '',
+    answer.highlights?.nextMove ?? '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const narrativeText = `${answer.answer}${cardExtras ? ` ${cardExtras}` : ''}`;
+
+  const lowerAnswer = narrativeText.toLowerCase();
   for (const banned of BANNED_ANSWER_PHRASES) {
     if (lowerAnswer.includes(banned)) {
       errors.push(`Answer contains banned certainty/fatalistic phrase "${banned}".`);
     }
   }
 
-  if (answer.responseType === 'conversational' || answer.responseType === 'conceptual') {
+  if (answer.responseType === 'conversational') {
+    return { valid: errors.length === 0, errors };
+  }
+
+  if (answer.responseType === 'conceptual') {
+    if (options.originalLane && options.originalLane !== 'conceptual') {
+      if (answer.because.length > 0 || answer.timing.length > 0) {
+        errors.push('Conceptual self-downgrade cannot include personal chart receipts (because) or timing windows.');
+      }
+      if (PERSONAL_CHART_REF_RE.test(narrativeText)) {
+        errors.push('Conceptual self-downgrade cannot reference "your chart/Lagna/Dasha".');
+      }
+      if (options.userQuestion && EXPLICIT_PERSONAL_QUERY_RE.test(options.userQuestion)) {
+        errors.push('Query explicitly asks about user personal chart; cannot downgrade to conceptual.');
+      }
+    }
     return { valid: errors.length === 0, errors };
   }
 
   // Strict grounding checks for chart_reading
+  if (!ws) {
+    errors.push('chart_reading requires an active chart workspace; use responseType "conceptual" for general questions.');
+    return { valid: false, errors };
+  }
   if (answer.because.length === 0) {
     errors.push('chart_reading must include at least one grounded claim in "because".');
   }
@@ -377,16 +413,16 @@ export function verifyComposedAnswer(
     }
   }
 
-  // 4. Negation-aware planet & sign grounding checks
+  // 4. Negation-aware planet & sign grounding checks across answer, headline, and highlights
   for (const planet of PLANET_IDS) {
     const re = new RegExp(`\\b${planet}\\b`, 'gi');
-    const matches = Array.from(answer.answer.matchAll(re));
+    const matches = Array.from(narrativeText.matchAll(re));
     if (matches.length === 0) continue;
     if (fullCorpus.includes(planet)) continue;
 
     // Allow mentioning a planet asked in userQuestion ONLY if every mention in answer is explicitly negated
     const askedByUser = new RegExp(`\\b${planet}\\b`, 'i').test(lowerQuestion);
-    const allNegated = askedByUser && matches.every((m) => isNegatedContext(answer.answer, m.index ?? 0, m[0].length));
+    const allNegated = askedByUser && matches.every((m) => isNegatedContext(narrativeText, m.index ?? 0, m[0].length));
     if (!allNegated) {
       errors.push(`Planet "${planet}" mentioned in answer was not observed in tool outputs.`);
     }
@@ -394,12 +430,12 @@ export function verifyComposedAnswer(
 
   for (const sign of SIGN_IDS) {
     const re = new RegExp(`\\b${sign}\\b`, 'gi');
-    const matches = Array.from(answer.answer.matchAll(re));
+    const matches = Array.from(narrativeText.matchAll(re));
     if (matches.length === 0) continue;
     if (fullCorpus.includes(sign)) continue;
 
     const askedByUser = new RegExp(`\\b${sign}\\b`, 'i').test(lowerQuestion);
-    const allNegated = askedByUser && matches.every((m) => isNegatedContext(answer.answer, m.index ?? 0, m[0].length));
+    const allNegated = askedByUser && matches.every((m) => isNegatedContext(narrativeText, m.index ?? 0, m[0].length));
     if (!allNegated) {
       errors.push(`Sign "${sign}" mentioned in answer was not observed in tool outputs.`);
     }
@@ -407,7 +443,62 @@ export function verifyComposedAnswer(
 
   // 5. Relational Tuple Verification (Catches "Mars in Aries" even when "Mars" and "Aries" both appear separately!)
   const truth = buildRelationalGroundTruth(ws, observed.ids, options.engineSession);
-  const textToValidate = `${answer.answer} ${answer.because.map((b) => b.claim).join(' ')}`;
+
+  // 5.0 Exact verification of structured because[].facts[] tuples (zero regex ambiguity)
+  for (const b of answer.because) {
+    if (!b.facts || b.facts.length === 0) continue;
+    for (const f of b.facts) {
+      const vt = (f.varga ?? 'D1').toUpperCase() as VargaType;
+      const pLower = f.planet?.toLowerCase() as PlanetId | undefined;
+      const sLower = f.sign?.toLowerCase();
+
+      if (f.lordOfHouse !== undefined && pLower && PLANET_IDS.includes(pLower)) {
+        if (vt === 'D1') {
+          const allowed = truth.validHouseLords.get(f.lordOfHouse);
+          if (allowed && allowed.size > 0 && !allowed.has(pLower)) {
+            errors.push(`Structured tuple error: D1 H${f.lordOfHouse} lord is not ${pLower}.`);
+          }
+        } else if (options.engineSession && (VARGA_TYPES as readonly string[]).includes(vt)) {
+          const vc = options.engineSession.getVargaChart(vt);
+          const sIdx = (vc.lagnaSignIndex + f.lordOfHouse - 1) % 12;
+          const expectedLord = SIGN_LORDS[sIdx]!;
+          const coLord = sIdx === 7 ? 'ketu' : sIdx === 10 ? 'rahu' : null;
+          if (pLower !== expectedLord && pLower !== coLord) {
+            errors.push(`Structured tuple error: ${vt} H${f.lordOfHouse} lord is ${expectedLord}, not ${pLower}.`);
+          }
+        }
+      }
+
+      if (pLower && PLANET_IDS.includes(pLower) && (sLower || f.house !== undefined)) {
+        if (vt === 'D1') {
+          const actualSign = truth.d1StrictPlanetSigns.get(pLower);
+          const actualHouse = truth.d1StrictPlanetHouses.get(pLower);
+          if (sLower && actualSign && sLower !== actualSign) {
+            errors.push(`Structured tuple error: D1 ${pLower} is in ${actualSign}, not ${sLower}.`);
+          }
+          if (f.house !== undefined && actualHouse !== undefined && f.house !== actualHouse) {
+            const validH = truth.validPlanetHouses.get(pLower);
+            if (!validH?.has(f.house)) {
+              errors.push(`Structured tuple error: D1 ${pLower} is in H${actualHouse}, not H${f.house}.`);
+            }
+          }
+        } else if (options.engineSession && (VARGA_TYPES as readonly string[]).includes(vt)) {
+          const vc = options.engineSession.getVargaChart(vt);
+          const pos = vc.placements.find((pl) => pl.planet === pLower);
+          if (pos) {
+            if (sLower && pos.sign.toLowerCase() !== sLower) {
+              errors.push(`Structured tuple error: ${vt} ${pLower} is in ${pos.sign}, not ${sLower}.`);
+            }
+            if (f.house !== undefined && pos.house !== f.house) {
+              errors.push(`Structured tuple error: ${vt} ${pLower} is in H${pos.house}, not H${f.house}.`);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  const textToValidate = `${narrativeText} ${answer.because.map((b) => b.claim).join(' ')}`;
 
   // 5a. "<Planet> [is] [placed|sits|positioned|transiting] in <Sign>" (perspective-scoped D1 vs D9/Transit)
   const planetInSignRe =
@@ -559,7 +650,7 @@ export function verifyComposedAnswer(
   }
 
   // 6c. Mandatory Critical MUST_DISCLOSE Gate (Bhanga cancellation, Subordination Law, Dwi-Janma, Shoola shields, Birth Time Certainty)
-  const combinedDisclosureText = `${answer.answer} ${answer.uncertainty}`.toLowerCase();
+  const combinedDisclosureText = `${narrativeText} ${answer.uncertainty}`.toLowerCase();
   for (const rep of options.convergenceReports ?? []) {
     for (const item of rep.mustDisclose) {
       if (item.severity !== 'critical') continue;
@@ -582,10 +673,135 @@ export function verifyComposedAnswer(
     }
   }
 
+  // 6d. Convergence-to-Verdict Calibration Gate
+  if (answer.verdict?.confidence === 'High' && options.convergenceReports?.some((r) => r.confidenceGrade === 'Conditional')) {
+    errors.push(
+      'Confidence calibration error: verdict.confidence cannot be "High" when deterministic Convergence Matrix is Conditional.',
+    );
+  }
+
   const valid = errors.length === 0;
   return {
     valid,
     errors,
     ...(valid && hadPrunableStrayId ? { repairedAnswer: { ...answer, because: repairedBecause } } : {}),
   };
+}
+
+/**
+ * Deterministic $0 auto-repair applied in loop.ts ONLY when verifyComposedAnswer fails.
+ * Mechanically fixes stray evidence IDs, snapped timing window dates, overclaimed confidence,
+ * and missing critical disclosures before escalating to an LLM JSON-patch retry.
+ */
+export function autoRepairComposedAnswer(
+  answer: ComposedAnswer,
+  observed: { ids: Set<string>; corpus: string },
+  scannedWindows: TimingWindow[],
+  ws: ChartWorkspace,
+  options: VerifierOptions = {},
+): { repaired: ComposedAnswer; changed: boolean } {
+  if (answer.responseType !== 'chart_reading') {
+    return { repaired: answer, changed: false };
+  }
+
+  let changed = false;
+  const repaired: ComposedAnswer = {
+    ...answer,
+    because: answer.because.map((b) => ({
+      ...b,
+      evidenceIds: [...b.evidenceIds],
+      ...(b.facts ? { facts: [...b.facts] } : {}),
+    })),
+    timing: answer.timing.map((t) => ({ ...t })),
+    ...(answer.verdict ? { verdict: { ...answer.verdict } } : {}),
+  };
+
+  // 1. Prune invalid evidenceIds and drop completely ungrounded claims if >=1 valid claim remains
+  const keptBecause: ComposedAnswer['because'] = [];
+  for (const b of repaired.because) {
+    const validIds = b.evidenceIds.filter((eid) => {
+      if (observed.ids.has(eid)) return true;
+      if (ws?.getFact?.(eid)) return true;
+      if (ws?.db?.prepare('SELECT id FROM finding WHERE id = ? OR rule_id = ?').get(eid, eid)) return true;
+      if (ws?.db?.prepare('SELECT id FROM period WHERE id = ?').get(eid)) return true;
+      return false;
+    });
+    if (validIds.length !== b.evidenceIds.length) {
+      changed = true;
+    }
+    if (validIds.length > 0) {
+      keptBecause.push({ ...b, evidenceIds: validIds });
+    }
+  }
+  if (keptBecause.length > 0 && keptBecause.length !== repaired.because.length) {
+    repaired.because = keptBecause;
+    changed = true;
+  } else if (keptBecause.length > 0) {
+    repaired.because = keptBecause;
+  }
+
+  // 2. Snap timing dates to scannedWindows or drop non-existent timing windows
+  let timingChanged = false;
+  const keptTiming: ComposedAnswer['timing'] = [];
+  for (const tw of repaired.timing) {
+    const match = scannedWindows.find((w) => w.id === tw.windowId);
+    if (!match) {
+      timingChanged = true;
+      changed = true;
+      continue;
+    }
+    const mStart = match.startUtc.slice(0, 10);
+    const mEnd = match.endUtc.slice(0, 10);
+    if (tw.startUtc.slice(0, 10) !== mStart || tw.endUtc.slice(0, 10) !== mEnd) {
+      timingChanged = true;
+      changed = true;
+      keptTiming.push({ ...tw, startUtc: mStart, endUtc: mEnd });
+    } else {
+      keptTiming.push(tw);
+    }
+  }
+  if (timingChanged) {
+    repaired.timing = keptTiming;
+  }
+
+  // 3. Clamp verdict.confidence to match deterministic ConvergenceReport ceiling
+  if (repaired.verdict && options.convergenceReports && options.convergenceReports.length > 0) {
+    const hasCond = options.convergenceReports.some((r) => r.confidenceGrade === 'Conditional');
+    const hasMod = options.convergenceReports.some((r) => r.confidenceGrade === 'Moderate');
+    if (hasCond && repaired.verdict.confidence !== 'Conditional') {
+      repaired.verdict.confidence = 'Conditional';
+      changed = true;
+    } else if (hasMod && repaired.verdict.confidence === 'High') {
+      repaired.verdict.confidence = 'Moderate';
+      changed = true;
+    }
+  }
+
+  // 4. Deterministically inject missing critical disclosures / birth-time certainty into uncertainty
+  const combinedText = `${repaired.answer} ${repaired.headline ?? ''} ${repaired.uncertainty}`.toLowerCase();
+  const appendedDisclosures: string[] = [];
+  for (const rep of options.convergenceReports ?? []) {
+    for (const item of rep.mustDisclose) {
+      if (item.severity !== 'critical') continue;
+      if (!item.keywords.some((kw) => combinedText.includes(kw.toLowerCase()))) {
+        appendedDisclosures.push(item.summary);
+      }
+    }
+  }
+  const timeCert = options.engineSession?.natal.time.timeCertainty;
+  if (
+    (timeCert === 'approx' || timeCert === 'unknown') &&
+    !/\b(approximate|approx|uncertain|birth\s*time|exact\s*time|rectif|minute|cusp)\b/i.test(combinedText)
+  ) {
+    appendedDisclosures.push(
+      `Birth time is marked ${timeCert}; cusp-sensitive divisional houses depend on exact birth time.`,
+    );
+  }
+  if (appendedDisclosures.length > 0) {
+    const addition = appendedDisclosures.join(' ');
+    repaired.uncertainty = repaired.uncertainty ? `${repaired.uncertainty} ${addition}` : addition;
+    changed = true;
+  }
+
+  return { repaired, changed };
 }

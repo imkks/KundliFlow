@@ -2886,12 +2886,14 @@ export class ToolServer {
     targetYear?: number,
     includeAnnual?: boolean,
     referenceDateIso?: string,
+    mode: 'natal_only' | 'full' = 'full',
   ): Promise<ToolResult> {
     if (!this.engineSession) return this.paginate([], 8);
     const report = await computeDomainConvergenceMatrix(this.ws, this.engineSession, domainSkillId, {
       targetYear,
       includeAnnual,
       referenceDateIso,
+      mode,
     });
     this.convergenceReports.push(report);
 
@@ -2927,20 +2929,24 @@ export class ToolServer {
         evidence: [`${prefix}.natal_promise`],
         tokens: 46,
       },
-      {
-        id: `${prefix}.dasha_convergence`,
-        kind: 'convergence',
-        text: capWords(report.dashaConvergence.summary, 64),
-        evidence: [`${prefix}.dasha_convergence`],
-        tokens: 46,
-      },
-      {
-        id: `${prefix}.transit_gate`,
-        kind: 'convergence',
-        text: capWords(report.transitGate.summary, 52),
-        evidence: [`${prefix}.transit_gate`],
-        tokens: 36,
-      },
+      ...(mode === 'natal_only'
+        ? []
+        : [
+            {
+              id: `${prefix}.dasha_convergence`,
+              kind: 'convergence' as const,
+              text: capWords(report.dashaConvergence.summary, 64),
+              evidence: [`${prefix}.dasha_convergence`],
+              tokens: 46,
+            },
+            {
+              id: `${prefix}.transit_gate`,
+              kind: 'convergence' as const,
+              text: capWords(report.transitGate.summary, 52),
+              evidence: [`${prefix}.transit_gate`],
+              tokens: 36,
+            },
+          ]),
       ...(report.annualConfirmation
         ? [
             {

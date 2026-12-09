@@ -89,6 +89,11 @@ export const AskCopilotDrawer: React.FC<AskCopilotDrawerProps> = ({
   const [deepMode, setDeepMode] = useState(false);
   const [sending, setSending] = useState(false);
   const [liveSteps, setLiveSteps] = useState<Array<{ id: string; text: string; kind: string }>>([]);
+  const [streamingPreview, setStreamingPreview] = useState<{
+    headline?: string;
+    verdict?: { label: string; tone?: string; confidence?: string };
+    answer?: string;
+  } | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
 
   // Guided Life Event Prompt Builder state
@@ -242,6 +247,8 @@ export const AskCopilotDrawer: React.FC<AskCopilotDrawerProps> = ({
                 const payload = JSON.parse(jsonStr);
                 if (currentEvent === 'result') {
                   finalData = payload;
+                } else if (currentEvent === 'partial' && payload?.data) {
+                  setStreamingPreview(payload.data);
                 } else if (currentEvent === 'error') {
                   throw new Error(payload?.error || 'Stream error');
                 } else if (payload?.message) {
@@ -298,6 +305,7 @@ export const AskCopilotDrawer: React.FC<AskCopilotDrawerProps> = ({
     } finally {
       setSending(false);
       setLiveSteps([]);
+      setStreamingPreview(null);
     }
   };
 
@@ -343,7 +351,7 @@ export const AskCopilotDrawer: React.FC<AskCopilotDrawerProps> = ({
         onClick={(e) => e.stopPropagation()}
         style={{
           width: 'min(540px, 100vw)',
-          height: '100vh',
+          height: '100dvh',
           background: '#141129',
           borderLeft: '1px solid var(--border)',
           display: 'flex',
@@ -470,6 +478,7 @@ export const AskCopilotDrawer: React.FC<AskCopilotDrawerProps> = ({
         <div
           style={{
             flex: 1,
+            minHeight: 0,
             overflowY: 'auto',
             padding: 16,
             display: 'flex',
@@ -661,8 +670,18 @@ export const AskCopilotDrawer: React.FC<AskCopilotDrawerProps> = ({
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 7, color: 'var(--teal)', fontWeight: 700, fontSize: 11.5 }}>
                 <Loader2 size={13} className="spin" />
-                <span>Thinking &amp; checking your chart…</span>
+                <span>{streamingPreview?.answer ? 'Streaming & verifying…' : 'Thinking & checking your chart…'}</span>
               </div>
+              {streamingPreview?.headline && (
+                <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-main)' }}>
+                  {streamingPreview.headline}
+                </div>
+              )}
+              {streamingPreview?.answer && (
+                <div style={{ fontSize: 12.5, lineHeight: 1.5, color: 'var(--text-secondary)', whiteSpace: 'pre-wrap' }}>
+                  {streamingPreview.answer}
+                </div>
+              )}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4, paddingLeft: 4 }}>
                 {liveSteps.slice(-6).map((step, idx, arr) => {
                   const isLatest = idx === arr.length - 1;
@@ -713,6 +732,7 @@ export const AskCopilotDrawer: React.FC<AskCopilotDrawerProps> = ({
             placeholder="Ask about a life event, career, love, dashas…"
             style={{
               flex: 1,
+              minWidth: 0,
               padding: '10px 12px',
               borderRadius: 10,
               background: 'var(--surface-alt)',

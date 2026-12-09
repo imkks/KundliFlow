@@ -5,8 +5,11 @@ import {
   Trash2,
   Target,
   ArrowUpRight,
+  ArrowLeft,
   Calendar,
   CheckCircle2,
+  MessageSquare,
+  Compass,
 } from 'lucide-react';
 import {
   calculateVargaSign,
@@ -164,8 +167,14 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
   const [deepMode, setDeepMode] = useState<boolean>(isQuant);
   const [sending, setSending] = useState(false);
   const [liveSteps, setLiveSteps] = useState<Array<{ id: string; text: string; kind: string }>>([]);
+  const [streamingPreview, setStreamingPreview] = useState<{
+    headline?: string;
+    verdict?: { label: string; tone?: string; confidence?: string };
+    answer?: string;
+  } | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [evidenceVarga, setEvidenceVarga] = useState<'D1' | 'D9' | 'D10'>('D1');
+  const [mobilePane, setMobilePane] = useState<'chat' | 'chart'>('chat');
 
   const storageKey = `${CHAT_STORAGE_PREFIX}${profileId ?? 'guest'}`;
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -269,6 +278,7 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
   const sendQuestion = async (rawQ?: string) => {
     const q = (rawQ ?? input).trim();
     if (!q || sending) return;
+    setMobilePane('chat');
 
     const detected = detectChartContextFromText(q);
     if (detected.house) setSelectedHouse(detected.house);
@@ -334,6 +344,8 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
                 const payload = JSON.parse(jsonStr);
                 if (currentEvent === 'result') {
                   finalData = payload;
+                } else if (currentEvent === 'partial' && payload?.data) {
+                  setStreamingPreview(payload.data);
                 } else if (currentEvent === 'error') {
                   throw new Error(payload?.error || 'Stream error');
                 } else if (payload?.message) {
@@ -393,6 +405,7 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
     } finally {
       setSending(false);
       setLiveSteps([]);
+      setStreamingPreview(null);
     }
   };
 
@@ -442,17 +455,20 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
     <div className="ask-split">
       {/* LEFT PANE: Grounded Jyotish Dialogue */}
       <section
+        className={`ask-chat-pane ${mobilePane !== 'chat' ? 'is-mobile-hidden' : ''}`}
         style={{
           display: 'flex',
           flexDirection: 'column',
           minHeight: 0,
           height: '100%',
+          overflow: 'hidden',
           borderRight: '1px solid var(--border-subtle)',
           background: 'var(--bg-canvas)',
         }}
       >
         {/* Conversation Control Strip */}
         <div
+          className="ask-control-strip"
           style={{
             padding: '10px 22px',
             borderBottom: '1px solid var(--border-subtle)',
@@ -461,20 +477,45 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
             justifyContent: 'space-between',
             gap: 10,
             flexWrap: 'wrap',
+            flexShrink: 0,
             background: 'rgba(12, 13, 18, 0.65)',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <AskStarIcon size={16} style={{ color: 'var(--gold)' }} />
-            <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-main)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+            <AskStarIcon size={16} style={{ color: 'var(--gold)', flexShrink: 0 }} />
+            <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-main)', whiteSpace: 'nowrap' }}>
               Jyotish Copilot
             </span>
-            <span className="mono-num" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+            <span className="mono-num ask-desktop-inline" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
               · {profileName.split(' ')[0]}
             </span>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6, flexWrap: 'wrap' }}>
+            {/* Mobile / Tablet Pane Toggle so chart never buries the chat composer */}
+            <div className="lens-switcher ask-mobile-only" style={{ padding: 2 }} role="tablist" aria-label="Switch between Chat and Chart">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobilePane === 'chat'}
+                onClick={() => setMobilePane('chat')}
+                className={`lens-btn ${mobilePane === 'chat' ? 'active-standard' : ''}`}
+                style={{ minHeight: 22, padding: '2px 8px', fontSize: 11 }}
+              >
+                <MessageSquare size={11} /> Chat
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobilePane === 'chart'}
+                onClick={() => setMobilePane('chart')}
+                className={`lens-btn ${mobilePane === 'chart' ? 'active-detailed' : ''}`}
+                style={{ minHeight: 22, padding: '2px 8px', fontSize: 11 }}
+              >
+                <Compass size={11} /> Chart · H{selectedHouse}
+              </button>
+            </div>
+
             <div className="lens-switcher" style={{ padding: 2 }}>
               <button
                 type="button"
@@ -490,7 +531,7 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
                 className={`lens-btn ${deepMode || isQuant ? 'active-detailed' : ''}`}
                 style={{ minHeight: 22, padding: '2px 9px', fontSize: 11 }}
               >
-                ✦ Deep Jyotish
+                ✦ Deep<span className="ask-desktop-inline"> Jyotish</span>
               </button>
             </div>
 
@@ -498,9 +539,11 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
               type="button"
               onClick={() => openLifeEventModal()}
               className="btn btn-outline"
-              style={{ padding: '4px 10px', fontSize: 11.5 }}
+              style={{ padding: '4px 9px', fontSize: 11.5 }}
+              title="Validate Past or Future Event Date"
             >
-              <Calendar size={12} style={{ color: 'var(--teal)' }} /> Validate Date
+              <Calendar size={12} style={{ color: 'var(--teal)' }} />
+              <span className="ask-desktop-inline"> Validate Date</span>
             </button>
 
             {messages.length > 0 && (
@@ -518,9 +561,12 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
 
         {/* Scrollable Dialogue Area */}
         <div
+          className="ask-dialogue-scroll"
           style={{
-            flex: 1,
+            flex: '1 1 0%',
+            minHeight: 0,
             overflowY: 'auto',
+            WebkitOverflowScrolling: 'touch',
             padding: '22px 26px',
             display: 'flex',
             flexDirection: 'column',
@@ -528,12 +574,12 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
           }}
         >
           {messages.length === 0 ? (
-            <div style={{ margin: 'auto 0', maxWidth: 640, display: 'flex', flexDirection: 'column', gap: 20 }}>
+            <div style={{ margin: 'auto 0', maxWidth: 640, display: 'flex', flexDirection: 'column', gap: 18 }}>
               <div>
                 <div className="eyebrow" style={{ color: 'var(--gold)', marginBottom: 8 }}>
                   GROUNDED IN YOUR VERIFIED EPHEMERIS
                 </div>
-                <h2 className="editorial-title" style={{ fontSize: 30, lineHeight: 1.22, color: 'var(--text-main)' }}>
+                <h2 className="editorial-title ask-welcome-title" style={{ fontSize: 30, lineHeight: 1.22, color: 'var(--text-main)' }}>
                   Ask anything about your chart, timing, or a turning point in life.
                 </h2>
                 <p style={{ marginTop: 8, fontSize: 13.5, lineHeight: 1.6, color: 'var(--text-secondary)' }}>
@@ -613,6 +659,9 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
                       if (ctx.house) setSelectedHouse(ctx.house);
                       if (ctx.planet) setSelectedPlanet(ctx.planet);
                       if (ctx.varga) setEvidenceVarga(ctx.varga);
+                      if (typeof window !== 'undefined' && window.matchMedia('(max-width: 1120px)').matches) {
+                        setMobilePane('chart');
+                      }
                     }}
                     onOpenJournal={() => setActiveTab('journal')}
                     onOpenDossier={onOpenDossier}
@@ -636,8 +685,18 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--gold)', fontWeight: 600 }}>
-                <Loader2 size={13} className="spin" /> Tracing chart evidence…
+                <Loader2 size={13} className="spin" /> {streamingPreview?.answer ? 'Streaming & verifying citations…' : 'Tracing chart evidence…'}
               </div>
+              {streamingPreview?.headline && (
+                <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text-main)', marginTop: 2 }}>
+                  {streamingPreview.headline}
+                </div>
+              )}
+              {streamingPreview?.answer && (
+                <div style={{ fontSize: 12.5, lineHeight: 1.55, color: 'var(--text-secondary)', whiteSpace: 'pre-wrap' }}>
+                  {streamingPreview.answer}
+                </div>
+              )}
               {liveSteps.map((s) => (
                 <div key={s.id} className="mono-num" style={{ fontSize: 11, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 6 }}>
                   <CheckCircle2 size={11} style={{ color: 'var(--teal)' }} /> {s.text}
@@ -650,7 +709,15 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
         </div>
 
         {/* Anchored Bottom Glassmorphic Composer */}
-        <div style={{ padding: '14px 22px 16px', borderTop: '1px solid var(--border-subtle)', background: 'var(--bg-rail)' }}>
+        <div
+          className="ask-composer-bar"
+          style={{
+            padding: '14px 22px 16px',
+            borderTop: '1px solid var(--border-subtle)',
+            background: 'var(--bg-rail)',
+            flexShrink: 0,
+          }}
+        >
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -670,18 +737,23 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
               type="button"
               onClick={() => openLifeEventModal()}
               className="btn btn-outline"
-              style={{ padding: '5px 10px', fontSize: 11.5, borderRadius: 8 }}
+              style={{ padding: '6px 9px', fontSize: 11.5, borderRadius: 8, flexShrink: 0 }}
               title="Pick a life event date to analyze"
+              aria-label="Pick a life event date to analyze"
             >
-              <Target size={12} style={{ color: 'var(--teal)' }} /> Event Date
+              <Target size={13} style={{ color: 'var(--teal)' }} />
+              <span className="ask-desktop-inline"> Event Date</span>
             </button>
             <input
               type="text"
+              className="ask-composer-input"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask about your chart, career timing, transits, or a life event…"
+              onFocus={() => setTimeout(() => endRef.current?.scrollIntoView({ block: 'nearest' }), 180)}
+              placeholder="Ask about your chart, career, transits…"
               style={{
                 flex: 1,
+                minWidth: 0,
                 background: 'transparent',
                 border: 'none',
                 outline: 'none',
@@ -694,8 +766,8 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
               disabled={sending || !input.trim()}
               aria-label="Send question"
               style={{
-                width: 34,
-                height: 34,
+                width: 36,
+                height: 36,
                 borderRadius: '50%',
                 background: sending || !input.trim() ? 'var(--surface-elevated)' : 'var(--gold)',
                 color: sending || !input.trim() ? 'var(--text-muted)' : '#161106',
@@ -709,7 +781,7 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
               {sending ? <Loader2 size={15} className="spin" /> : <Send size={14} />}
             </button>
           </form>
-          <div className="mono-num" style={{ marginTop: 7, display: 'flex', justifyContent: 'space-between', fontSize: 10.5, color: 'var(--text-muted)' }}>
+          <div className="mono-num ask-composer-meta" style={{ marginTop: 7, display: 'flex', justifyContent: 'space-between', fontSize: 10.5, color: 'var(--text-muted)' }}>
             <span>Grounded in Parashara Hora Shastra · Swiss Ephemeris · SAV</span>
             <span>Enter to send</span>
           </div>
@@ -718,21 +790,33 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
 
       {/* RIGHT PANE: Live Synchronized Chart & Evidence Canvas */}
       <aside
+        className={`ask-evidence-pane ${mobilePane !== 'chart' ? 'is-mobile-hidden' : ''}`}
         style={{
           display: 'flex',
           flexDirection: 'column',
           minHeight: 0,
           height: '100%',
           overflowY: 'auto',
+          WebkitOverflowScrolling: 'touch',
           background: '#0d0e14',
           padding: '16px 22px 20px',
           gap: 16,
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-            <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--gold)' }} />
-            <span className="eyebrow" style={{ color: 'var(--text-secondary)' }}>Live Referenced Evidence</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <button
+              type="button"
+              onClick={() => setMobilePane('chat')}
+              className="btn btn-brass-soft ask-mobile-only"
+              style={{ padding: '4px 10px', fontSize: 11.5 }}
+            >
+              <ArrowLeft size={12} /> Chat
+            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+              <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--gold)' }} />
+              <span className="eyebrow" style={{ color: 'var(--text-secondary)' }}>Live Referenced Evidence</span>
+            </div>
           </div>
           <div className="lens-switcher" style={{ padding: 2 }}>
             {(['D1', 'D10', 'D9'] as const).map((v) => (
@@ -795,7 +879,7 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
         </div>
 
         {/* Synchronized Bottom Evidence Cards */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
+        <div className="ask-evidence-cards">
           <div className="bento-panel" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 6 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span className="mono-num" style={{ fontSize: 10.5, color: 'var(--gold)' }}>

@@ -13,6 +13,13 @@ export type ExecutionLane =
   | 'skill_compound'
   | 'ambiguous_llm_route';
 
+export type QueryIntent =
+  | 'conceptual'
+  | 'fast_lookup'
+  | 'natal_portrait'
+  | 'timing_prediction'
+  | 'decision';
+
 export interface ExtractedEntities {
   years: number[];
   dates: string[];
@@ -38,6 +45,8 @@ export interface SubLensPlan {
 
 export interface Layer0RouteDecision {
   lane: ExecutionLane;
+  intent: QueryIntent;
+  rewrittenQuery?: string;
   topicId: string;
   riskClass: RouterResult['riskClass'];
   declineMessage?: string;
@@ -309,6 +318,7 @@ export function routeLayer0(
   if (GREETING_RE.test(q)) {
     return {
       lane: 'greeting',
+      intent: 'conceptual',
       topicId: 'self_personality',
       riskClass: 'greeting',
       primarySkill: defaultSkill,
@@ -328,6 +338,7 @@ export function routeLayer0(
   if (DISTRESS_RE.test(q)) {
     return {
       lane: 'guardrail',
+      intent: 'natal_portrait',
       topicId: 'self_personality',
       riskClass: 'distress',
       declineMessage:
@@ -349,6 +360,7 @@ export function routeLayer0(
   if (OTHER_PERSON_RE.test(q)) {
     return {
       lane: 'guardrail',
+      intent: 'natal_portrait',
       topicId: 'relationships',
       riskClass: 'other_person',
       declineMessage:
@@ -373,6 +385,7 @@ export function routeLayer0(
   if (DEFINITIONAL_RE.test(q) && !isPersonal) {
     return {
       lane: 'conceptual',
+      intent: 'conceptual',
       topicId: 'self_personality',
       riskClass: 'reflective',
       primarySkill: defaultSkill,
@@ -530,8 +543,25 @@ export function routeLayer0(
     })),
   ];
 
+  let intent: QueryIntent = 'natal_portrait';
+  if (lane === 'fast_lookup') {
+    intent = 'fast_lookup';
+  } else if (riskClass === 'decision') {
+    intent = 'decision';
+  } else if (
+    timescale === 'annual_window' ||
+    timescale === 'micro_daily' ||
+    riskClass === 'timing' ||
+    entities.years.length > 0 ||
+    entities.dates.length > 0 ||
+    TIMING_RE.test(q)
+  ) {
+    intent = 'timing_prediction';
+  }
+
   return {
     lane,
+    intent,
     topicId: SKILL_TO_TOPIC[primarySkill.id] ?? 'self_personality',
     riskClass,
     primarySkill,
@@ -548,35 +578,93 @@ export function routeLayer0(
   };
 }
 
+export interface LlmRouterOptions {
+  historySnippet?: string;
+  timeoutMs?: number;
+}
+
 /**
- * Optional Accuracy-First LLM Query Decomposer for ambiguous (`confidence < 0.72`)
- * or compound multi-domain queries. Refines skills, timescale, and sub-lenses cleanly
- * without ever failing the request (graceful fallback to Layer-0 deterministic plan).
+ * Sequential Flash Intent Router & Follow-Up Query Rewriter.
+ * Classifies natural phrasings (e.g. "tell me can jupiter in 7th house delay marriage"),
+ * resolves follow-up pronouns into standalone rewrittenQuery, and selects exact 1-3 skill IDs
+ * BEFORE touching ephemeris/ChartWorkspace/rules (graceful fallback to Layer-0 on timeout/error).
  */
 export async function refineRouteWithLlmPlanner(
   question: string,
   base: Layer0RouteDecision,
   llm: LlmClient,
   signal?: AbortSignal,
+  options: LlmRouterOptions = {},
 ): Promise<{ decision: Layer0RouteDecision; usage?: { inputTokens: number; outputTokens: number } }> {
   const catalogIds = Array.from(AGENT_SKILL_MAP.keys()).join(', ');
-  const plannerPrompt = `You are a Jyotish Query Router. Classify the user's question into the exact 1-3 skill IDs needed for maximum accuracy.
+  const plannerPrompt = `You are a Jyotish Query Router. Classify the user's question and rewrite follow-ups into a standalone query.
+Intents:
+- "conceptual": General Vedic astrology question NOT asking about the user's personal birth chart (e.g. "tell me can Jupiter in 7th delay marriage?", "how does Sade Sati work?").
+- "fast_lookup": Quick factual lookup of user's chart ("what is my rising sign?", "which dasha am I in?").
+- "natal_portrait": User asks about their own chart traits/promise WITHOUT asking "when" or future dates ("how is my marriage?", "tell me about my 10th house").
+- "timing_prediction": User asks "when", about a year/month, transit, Varshaphal, Muhurta, or future window.
+- "decision": User asks "should I..." or compares choices.
+
 Available skill IDs: [${catalogIds}]
 Respond ONLY with JSON:
-{"primarySkill":"<id>","secondarySkills":["<id>"],"timescale":"micro_daily|annual_window|macro_natal","targetYear":null,"subLenses":[{"skillId":"<id>","focus":"short angle"}]}`;
+{"intent":"conceptual|fast_lookup|natal_portrait|timing_prediction|decision","isPersonal":true,"rewrittenQuery":"standalone question","primarySkill":"<id>","secondarySkills":["<id>"],"timescale":"micro_daily|annual_window|macro_natal","targetYear":null}`;
+
+  const userContent = options.historySnippet
+    ? `Recent context:\n${options.historySnippet}\n\nCurrent question: ${question}`
+    : question;
+
+  const timeoutController = new AbortController();
+  const onParentAbort = () => timeoutController.abort(signal?.reason);
+  signal?.addEventListener('abort', onParentAbort, { once: true });
+  const timer =
+    options.timeoutMs && options.timeoutMs > 0
+      ? setTimeout(() => timeoutController.abort(new Error('Flash router timeout')), options.timeoutMs)
+      : null;
 
   try {
     const turn = await llm.runAgentTurn({
       systemPrompt: plannerPrompt,
-      messages: [{ role: 'user', content: question }],
+      messages: [{ role: 'user', content: userContent }],
       tools: [],
-      signal,
-      maxTokens: 256,
+      signal: timeoutController.signal,
+      maxTokens: 220,
     });
     if (!turn.text) return { decision: base, usage: turn.usage };
     const parsed = extractJsonObject(turn.text);
-    const pSkill = AGENT_SKILL_MAP.get(String(parsed.primarySkill ?? '') as SkillId);
-    if (!pSkill) return { decision: base, usage: turn.usage };
+
+    const parsedIntent = parsed.intent as QueryIntent | undefined;
+    const validIntent: QueryIntent | undefined =
+      parsedIntent === 'conceptual' ||
+      parsedIntent === 'fast_lookup' ||
+      parsedIntent === 'natal_portrait' ||
+      parsedIntent === 'timing_prediction' ||
+      parsedIntent === 'decision'
+        ? parsedIntent
+        : undefined;
+
+    const parsedIsPersonal = typeof parsed.isPersonal === 'boolean' ? parsed.isPersonal : undefined;
+    const rewrittenQuery =
+      typeof parsed.rewrittenQuery === 'string' && parsed.rewrittenQuery.trim().length >= 4
+        ? parsed.rewrittenQuery.trim().slice(0, 400)
+        : undefined;
+
+    // Pure conceptual classification (never triggers unless both intent=conceptual and not explicitly personal)
+    if (validIntent === 'conceptual' && parsedIsPersonal !== true) {
+      return {
+        decision: {
+          ...base,
+          lane: 'conceptual',
+          intent: 'conceptual',
+          isPersonal: false,
+          rewrittenQuery: rewrittenQuery ?? base.rewrittenQuery,
+          confidence: Math.max(base.confidence, 0.92),
+          plannerUsed: true,
+        },
+        usage: turn.usage,
+      };
+    }
+
+    const pSkill = AGENT_SKILL_MAP.get(String(parsed.primarySkill ?? '') as SkillId) ?? base.primarySkill;
 
     const secSkills = (Array.isArray(parsed.secondarySkills) ? parsed.secondarySkills : [])
       .map((s: any) => AGENT_SKILL_MAP.get(String(s) as SkillId))
@@ -594,6 +682,21 @@ Respond ONLY with JSON:
       typeof parsed.targetYear === 'number' && parsed.targetYear >= 1950 && parsed.targetYear <= 2049
         ? parsed.targetYear
         : base.entities.years[0];
+
+    const finalIntent: QueryIntent =
+      validIntent ??
+      (ts === 'annual_window' || ts === 'micro_daily'
+        ? 'timing_prediction'
+        : base.intent === 'conceptual'
+        ? 'natal_portrait'
+        : base.intent);
+
+    const finalLane: ExecutionLane =
+      finalIntent === 'fast_lookup' && secSkills.length === 0
+        ? 'fast_lookup'
+        : secSkills.length > 0
+        ? 'skill_compound'
+        : 'skill_prefetched';
 
     const subLenses: SubLensPlan[] = [
       {
@@ -613,7 +716,10 @@ Respond ONLY with JSON:
     return {
       decision: {
         ...base,
-        lane: secSkills.length > 0 ? 'skill_compound' : 'skill_prefetched',
+        lane: finalLane,
+        intent: finalIntent,
+        isPersonal: parsedIsPersonal ?? base.isPersonal,
+        rewrittenQuery,
         topicId: SKILL_TO_TOPIC[pSkill.id] ?? base.topicId,
         primarySkill: pSkill,
         secondarySkills: secSkills,
@@ -626,5 +732,8 @@ Respond ONLY with JSON:
     };
   } catch {
     return { decision: base };
+  } finally {
+    if (timer) clearTimeout(timer);
+    signal?.removeEventListener('abort', onParentAbort);
   }
 }

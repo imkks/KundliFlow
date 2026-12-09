@@ -2,14 +2,40 @@ import { z } from 'zod';
 
 export type ResponseType = 'conversational' | 'conceptual' | 'chart_reading';
 
+export const StructuredClaimFactSchema = z.object({
+  planet: z.string().optional(),
+  varga: z.string().optional(),
+  sign: z.string().optional(),
+  house: z.number().int().min(1).max(12).optional(),
+  lordOfHouse: z.number().int().min(1).max(12).optional(),
+});
+
+export type StructuredClaimFact = z.infer<typeof StructuredClaimFactSchema>;
+
 export const ComposedAnswerSchema = z.object({
   responseType: z.enum(['conversational', 'conceptual', 'chart_reading']).default('chart_reading'),
   synthesis_plan: z.string().optional(),
+  headline: z.string().optional(),
+  verdict: z
+    .object({
+      label: z.string(),
+      tone: z.enum(['positive', 'mixed', 'caution', 'neutral']).default('neutral'),
+      confidence: z.enum(['High', 'Moderate', 'Conditional']).optional(),
+    })
+    .optional(),
+  highlights: z
+    .object({
+      engine: z.string().optional(),
+      brake: z.string().optional(),
+      nextMove: z.string().optional(),
+    })
+    .optional(),
   answer: z.string().min(2),
   because: z
     .array(
       z.object({
         claim: z.string().min(3),
+        facts: z.array(StructuredClaimFactSchema).optional(),
         evidenceIds: z.array(z.string()),
       }),
     )
@@ -68,9 +94,12 @@ export interface LlmClient {
   runAgentTurn(context: {
     systemPrompt: string;
     staticSystemPrompt?: string;
+    profileSystemContext?: string;
     dynamicSystemContext?: string;
     messages: AgentMessage[];
     tools: ToolDefinition[];
+    toolChoice?: 'auto' | 'none';
+    onTextDelta?: (accumulatedText: string, delta: string) => void;
     signal?: AbortSignal;
     maxTokens?: number;
   }): Promise<AgentTurnResult>;
@@ -80,10 +109,13 @@ export interface AgentRunMetrics {
   requestId?: string;
   promptVersion?: string;
   lane?: string;
+  intent?: string;
   routeConfidence?: number;
   plannerUsed?: boolean;
   criticTriggered?: boolean;
   criticRevised?: boolean;
+  routerMiss?: boolean;
+  autoRepaired?: boolean;
   prefetchedTools?: string[];
   turns: number;
   toolCalls: number;
@@ -99,7 +131,7 @@ export interface AgentRunMetrics {
 }
 
 export interface AgentTraceEvent {
-  type: 'trace' | 'tool_call' | 'answer' | 'fallback';
+  type: 'trace' | 'tool_call' | 'partial' | 'answer' | 'fallback';
   message: string;
   step?: number;
   data?: unknown;

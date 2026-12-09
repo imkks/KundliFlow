@@ -30,6 +30,8 @@ export interface AgentSkill {
   /** Explicit keyword triggers (for secondary/overlay skill matching or overrides). */
   triggerPatterns: RegExp[];
   timescale: SkillTimescale;
+  /** Declarative convergence prefetch mode for Two-Stage Guard. */
+  preflightMode?: 'none' | 'natal_only' | 'adaptive' | 'full';
   primaryVargas: string[];
   primaryHouses: number[];
   keyArudhas: string[];

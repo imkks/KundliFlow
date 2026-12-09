@@ -26,10 +26,16 @@ import {
 } from '@astro/tools';
 import {
   PROMPT_VERSION,
+  autoRepairComposedAnswer,
+  createAnthropicCompatibleLlmClient,
+  createOpenAiCompatibleLlmClient,
   extractJsonObject,
+  extractStreamingAnswerFields,
+  refineRouteWithLlmPlanner,
   routeLayer0,
   runAgentQuery,
   verifyComposedAnswer,
+  type AgentTraceEvent,
   type ComposedAnswer,
   type LlmClient,
   type ThreadWorkingMemory,
@@ -725,11 +731,13 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
       const { ws, findings, engineSession } = setupGoldenChart();
       try {
         const capturedStatic: string[] = [];
+        const capturedProfile: string[] = [];
         const capturedDynamic: string[] = [];
 
         const mockLlm: LlmClient = {
-          async runAgentTurn({ staticSystemPrompt, dynamicSystemContext }) {
+          async runAgentTurn({ staticSystemPrompt, profileSystemContext, dynamicSystemContext }) {
             if (staticSystemPrompt) capturedStatic.push(staticSystemPrompt);
+            if (profileSystemContext) capturedProfile.push(profileSystemContext);
             if (dynamicSystemContext) capturedDynamic.push(dynamicSystemContext);
             return {
               text: JSON.stringify({
@@ -796,8 +804,9 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
           kb: sharedKb,
           findings,
           llm: {
-            async runAgentTurn({ staticSystemPrompt, dynamicSystemContext }) {
+            async runAgentTurn({ staticSystemPrompt, profileSystemContext, dynamicSystemContext }) {
               if (staticSystemPrompt) capturedStatic.push(staticSystemPrompt);
+              if (profileSystemContext) capturedProfile.push(profileSystemContext);
               if (dynamicSystemContext) capturedDynamic.push(dynamicSystemContext);
               return {
                 text: JSON.stringify({
@@ -818,8 +827,10 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
         });
 
         expect(capturedStatic.length).toBe(2);
-        // Byte-0 prefix caching invariant: staticSystemPrompt is 100% byte-identical!
+        // Byte-0 prefix caching invariant: staticSystemPrompt & immutable profileSystemContext are 100% byte-identical!
         expect(capturedStatic[0]).toBe(capturedStatic[1]);
+        expect(capturedProfile.length).toBe(2);
+        expect(capturedProfile[0]).toBe(capturedProfile[1]);
         // Dynamic per-session context differs cleanly
         expect(capturedDynamic[0]).not.toBe(capturedDynamic[1]);
         expect(capturedDynamic[0]).toContain('evaluating job switch');
@@ -837,7 +848,7 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
     it('pinpoints exact future Jupiter/Saturn sign ingresses and builds a strictly chronological 18-month Forward Timeline', async () => {
       const { ws, engineSession } = setupGoldenChart();
       try {
-        expect(PROMPT_VERSION).toBe('v4.1-precision');
+        expect(PROMPT_VERSION).toBe('v5.0-core');
 
         // 1. Real future slow-mover ingresses between 2026-12-01 and 2028-06-01
         const ingresses = await engineSession.getSlowTransitIngresses('2026-12-01', '2028-06-01');
@@ -1096,6 +1107,617 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
         });
         expect(askRes.mode).toBe('level3_verified');
         expect((askRes.response as any).synthesis_plan).toBeUndefined();
+      } finally {
+        ws.close();
+      }
+    });
+
+    it('supports scan-first Neuro-UX headline/verdict/highlights card fields in schema, verifier, and runAgentQuery', async () => {
+      const { ws, findings, engineSession } = setupGoldenChart();
+      try {
+        const server = new ToolServer(ws, sharedKb, {}, engineSession);
+        server.seedObservedEvidence(['lagna.sign', 'placement.sun'], ['Lagna taurus, Sun in leo H4']);
+        const observed = server.getObservedEvidence();
+
+        // Hallucinated placement inside headline or highlights -> REJECTED!
+        const badHeadline: ComposedAnswer = {
+          responseType: 'chart_reading',
+          headline: 'With Sun in Capricorn, discipline builds slow authority',
+          verdict: { label: 'Quiet Build', tone: 'neutral', confidence: 'Moderate' },
+          highlights: {
+            engine: 'Strong focus',
+            brake: 'Sun in Capricorn slows visibility',
+            nextMove: 'Keep shipping steady work',
+          },
+          answer: 'For your Taurus Lagna, steady craft pays off over time.',
+          because: [{ claim: 'Taurus Lagna foundation', evidenceIds: ['lagna.sign'] }],
+          timing: [],
+          uncertainty: '',
+          reflect: 'Does recognition tend to lag behind effort?',
+          followUps: ['What unlocks next?'],
+        };
+        const badCheck = verifyComposedAnswer(badHeadline, observed, [], ws, { engineSession });
+        expect(badCheck.valid).toBe(false);
+        expect(badCheck.errors.some((e) => e.includes('Relational placement error') || e.includes('Sign "capricorn"'))).toBe(true);
+
+        // Clean plain-English headline/verdict/highlights preserved intact while stripping synthesis_plan
+        const mockLlm: LlmClient = {
+          async runAgentTurn() {
+            return {
+              text: JSON.stringify({
+                responseType: 'chart_reading',
+                synthesis_plan: 'Private scratchpad',
+                headline: 'Steady craftsmanship outpaces noisy shortcuts right now',
+                verdict: { label: 'Quiet Build', tone: 'positive', confidence: 'Moderate' },
+                highlights: {
+                  engine: 'Strong creative confidence backs your quiet preparation',
+                  brake: 'Recognition arrives later than your actual output',
+                  nextMove: 'Lock in one flagship deliverable this month',
+                },
+                answer: 'For your Taurus Lagna, your best growth comes from patient depth rather than flashy pivots.',
+                because: [{ claim: 'Taurus Lagna grounded foundation', evidenceIds: ['lagna.sign'] }],
+                timing: [],
+                uncertainty: '',
+                reflect: 'Have you felt momentum building behind the scenes?',
+                followUps: ['When does recognition catch up?'],
+              }),
+              toolCalls: [],
+            };
+          },
+        };
+        const askRes = await runAgentQuery({
+          question: 'What is my rising sign personality?',
+          ws,
+          kb: sharedKb,
+          findings,
+          llm: mockLlm,
+          engineSession,
+        });
+        expect(askRes.mode).toBe('level3_verified');
+        expect(askRes.response.headline).toBe('Steady craftsmanship outpaces noisy shortcuts right now');
+        expect(askRes.response.verdict?.label).toBe('Quiet Build');
+        expect(askRes.response.highlights?.engine).toContain('Strong creative confidence');
+        expect((askRes.response as any).synthesis_plan).toBeUndefined();
+      } finally {
+        ws.close();
+      }
+    });
+  });
+
+  // =========================================================================
+  // 7. v5.0-CORE: FLASH ROUTER, TWO-STAGE GUARD, SELF-DOWNGRADE & AUTO-REPAIR
+  // =========================================================================
+  describe('7. v5.0-core: Two-Stage Guard, Conceptual Self-Downgrade, Auto-Repair & Risk-Gated Critic', () => {
+    it('reclassifies tricky conceptual phrasing via Flash router and falls back cleanly on timeout', async () => {
+      const base = routeLayer0('tell me can jupiter in 7th house delay marriage', sharedKb);
+      const flashLlm: LlmClient = {
+        async runAgentTurn() {
+          return {
+            text: JSON.stringify({
+              intent: 'conceptual',
+              isPersonal: false,
+              rewrittenQuery: 'Can Jupiter in the 7th house delay marriage in Vedic astrology?',
+              primarySkill: 'marriage_relationships',
+              secondarySkills: [],
+              timescale: 'macro_natal',
+              targetYear: null,
+            }),
+            usage: { inputTokens: 90, outputTokens: 45 },
+          };
+        },
+      };
+      const refined = await refineRouteWithLlmPlanner(
+        'tell me can jupiter in 7th house delay marriage',
+        base,
+        flashLlm,
+        undefined,
+        { timeoutMs: 1000 },
+      );
+      expect(refined.decision.lane).toBe('conceptual');
+      expect(refined.decision.intent).toBe('conceptual');
+      expect(refined.decision.isPersonal).toBe(false);
+      expect(refined.decision.rewrittenQuery).toContain('7th house delay marriage');
+
+      // Slow router times out -> falls back cleanly to Layer-0 without throwing
+      const slowLlm: LlmClient = {
+        async runAgentTurn({ signal }) {
+          return new Promise((_, reject) => {
+            signal?.addEventListener('abort', () => reject(new Error('Aborted')), { once: true });
+          });
+        },
+      };
+      const timedOut = await refineRouteWithLlmPlanner('How is my career?', base, slowLlm, undefined, {
+        timeoutMs: 15,
+      });
+      expect(timedOut.decision.lane).toBe(base.lane);
+    });
+
+    it('applies Two-Stage Guard: natal_only prefetch for natal_portrait, full for timing, zero for fast_lookup', async () => {
+      const { ws, findings, engineSession } = setupGoldenChart();
+      try {
+        const makeCleanLlm = (): LlmClient => ({
+          async runAgentTurn({ systemPrompt }) {
+            if (systemPrompt.includes('Senior Jyotish Accuracy Auditor')) {
+              return { text: JSON.stringify({ approved: true, flaws: [] }) };
+            }
+            return {
+              text: JSON.stringify({
+                responseType: 'chart_reading',
+                answer: 'Your Taurus Lagna with Yogakaraka Saturn shows steady career depth.',
+                because: [
+                  {
+                    claim: 'Sun occupies Leo in H4 for Taurus Lagna',
+                    facts: [{ planet: 'sun', varga: 'D1', sign: 'leo', house: 4 }],
+                    evidenceIds: ['lagna.sign', 'func.summary'],
+                  },
+                ],
+                timing: [],
+                uncertainty: '',
+                reflect: 'Where do you build quiet authority?',
+                followUps: ['When does career momentum peak?'],
+              }),
+            };
+          },
+        });
+
+        // 1. Natal portrait -> natal_only prefetch (no TIMELINE PHASE / dasha convergence) & skips Critic on High/no-critical!
+        const natalRes = await runAgentQuery({
+          question: 'How is my career foundation?',
+          ws,
+          kb: sharedKb,
+          findings,
+          llm: makeCleanLlm(),
+          engineSession,
+          enablePrefetch: true,
+          enableCritic: true,
+          referenceDateIso: '2026-11-18',
+        });
+        expect(natalRes.mode).toBe('level3_verified');
+        expect(natalRes.metrics?.intent).toBe('natal_portrait');
+        expect(natalRes.metrics?.prefetchedTools).toContain('inspect_convergence(career_vocation:natal_only)');
+        expect(natalRes.metrics?.criticTriggered).toBe(false);
+
+        // 2. Timing prediction -> full convergence prefetch
+        const timingRes = await runAgentQuery({
+          question: 'When will I get a promotion in 2027?',
+          ws,
+          kb: sharedKb,
+          findings,
+          llm: makeCleanLlm(),
+          engineSession,
+          enablePrefetch: true,
+          enableCritic: true,
+          referenceDateIso: '2026-11-18',
+        });
+        expect(timingRes.mode).toBe('level3_verified');
+        expect(timingRes.metrics?.intent).toBe('timing_prediction');
+        expect(timingRes.metrics?.prefetchedTools).toContain('inspect_convergence(career_vocation:full)');
+
+        // 3. Fast lookup -> zero convergence prefetch
+        const fastRes = await runAgentQuery({
+          question: 'What is my rising sign?',
+          ws,
+          kb: sharedKb,
+          findings,
+          llm: makeCleanLlm(),
+          engineSession,
+          enablePrefetch: true,
+          referenceDateIso: '2026-11-18',
+        });
+        expect(fastRes.mode).toBe('level3_verified');
+        expect(fastRes.metrics?.intent).toBe('fast_lookup');
+        expect(fastRes.metrics?.prefetchedTools).toBeUndefined();
+      } finally {
+        ws.close();
+      }
+    });
+
+    it('enforces Guarded Conceptual Self-Downgrade and rejects false downgrades', async () => {
+      const { ws, findings, engineSession } = setupGoldenChart();
+      try {
+        // Clean self-downgrade for general astrology question that tripped Layer-0 "me"
+        const downgradeLlm: LlmClient = {
+          async runAgentTurn() {
+            return {
+              text: JSON.stringify({
+                responseType: 'conceptual',
+                answer:
+                  'In Vedic astrology, Jupiter in the 7th house generally delays marriage slightly to favor maturity and dharmic alignment rather than denying partnership.',
+                because: [],
+                timing: [],
+                uncertainty: '',
+                reflect: 'Are you curious about how Jupiter interacts with Venus?',
+                followUps: ['What about Jupiter in 7th of Navamsha?'],
+              }),
+            };
+          },
+        };
+        const okDowngrade = await runAgentQuery({
+          question: 'tell me can jupiter in 7th house delay marriage',
+          ws,
+          kb: sharedKb,
+          findings,
+          llm: downgradeLlm,
+          engineSession,
+        });
+        expect(okDowngrade.mode).toBe('conceptual');
+        expect(okDowngrade.metrics?.routerMiss).toBe(true);
+
+        // False downgrade on explicit personal question -> rejected by Verifier Guard!
+        const badDowngrade = verifyComposedAnswer(
+          {
+            responseType: 'conceptual',
+            answer: 'In your chart, Jupiter sits in the 11th house.',
+            because: [],
+            timing: [],
+            uncertainty: '',
+            reflect: '',
+            followUps: [],
+          },
+          { ids: new Set(), corpus: '' },
+          [],
+          ws,
+          { engineSession, userQuestion: 'How is my marriage?', originalLane: 'skill_prefetched' },
+        );
+        expect(badDowngrade.valid).toBe(false);
+        expect(badDowngrade.errors.length).toBeGreaterThanOrEqual(2);
+      } finally {
+        ws.close();
+      }
+    });
+
+    it('verifies structured facts tuples, auto-repairs at $0, supports JSON-patch retries, and logs real catch errors', async () => {
+      const { ws, findings, engineSession } = setupGoldenChart();
+      try {
+        const server = new ToolServer(ws, sharedKb, {}, engineSession);
+        server.seedObservedEvidence(['lagna.sign', 'func.summary'], ['Lagna taurus, Sun in leo H4']);
+        server.seedScannedWindows([
+          {
+            id: 'win.2027',
+            startUtc: '2027-03-01',
+            endUtc: '2027-09-30',
+            lord: 'saturn',
+            level: 2,
+            score: 78,
+            activatedHouses: [10],
+            reason: 'Career window',
+          },
+        ]);
+
+        // 1. Structured tuple error check
+        const badTuple = verifyComposedAnswer(
+          {
+            responseType: 'chart_reading',
+            answer: 'Your Taurus Lagna emphasizes steady discipline.',
+            because: [
+              {
+                claim: 'Sun sits in Aries',
+                facts: [{ planet: 'sun', varga: 'D1', sign: 'aries', house: 4 }],
+                evidenceIds: ['lagna.sign'],
+              },
+            ],
+            timing: [],
+            uncertainty: '',
+            reflect: '',
+            followUps: [],
+          },
+          server.getObservedEvidence(),
+          server.getScannedWindows(),
+          ws,
+          { engineSession },
+        );
+        expect(badTuple.valid).toBe(false);
+        expect(badTuple.errors.some((e) => e.includes('Structured tuple error'))).toBe(true);
+
+        // 2. $0 Auto-repair snaps timing dates, prunes stray IDs, and injects birth-time disclosure
+        const approxSession = new EngineSession({
+          natal: {
+            ...engineSession.natal,
+            time: { ...engineSession.natal.time, timeCertainty: 'approx' },
+          },
+        });
+        const draftWithFixableIssues: ComposedAnswer = {
+          responseType: 'chart_reading',
+          answer: 'Your Taurus Lagna brings steady career momentum in 2027.',
+          verdict: { label: 'Strong Build', tone: 'positive', confidence: 'High' },
+          because: [{ claim: 'Taurus Lagna career focus', evidenceIds: ['lagna.sign', 'nonexistent.id'] }],
+          timing: [{ windowId: 'win.2027', startUtc: '2027-03-05', endUtc: '2027-09-20', summary: 'Peak window' }],
+          uncertainty: '',
+          reflect: '',
+          followUps: [],
+        };
+        const auto = autoRepairComposedAnswer(
+          draftWithFixableIssues,
+          server.getObservedEvidence(),
+          server.getScannedWindows(),
+          ws,
+          { engineSession: approxSession },
+        );
+        expect(auto.changed).toBe(true);
+        expect(auto.repaired.because[0]!.evidenceIds).toEqual(['lagna.sign']);
+        expect(auto.repaired.timing[0]!.startUtc).toBe('2027-03-01');
+        expect(auto.repaired.uncertainty).toContain('approx');
+        const postRepairCheck = verifyComposedAnswer(
+          auto.repaired,
+          server.getObservedEvidence(),
+          server.getScannedWindows(),
+          ws,
+          { engineSession: approxSession },
+        );
+        expect(postRepairCheck.valid).toBe(true);
+
+        // 3. Targeted JSON-patch retry merges partial keys cleanly
+        let callCount = 0;
+        const patchLlm: LlmClient = {
+          async runAgentTurn(ctx) {
+            callCount++;
+            if (callCount === 1) {
+              return {
+                text: JSON.stringify({
+                  responseType: 'chart_reading',
+                  answer: 'In your chart, Saturn is exalted and boosts your career.',
+                  because: [{ claim: 'Taurus Lagna Yogakaraka', evidenceIds: ['lagna.sign'] }],
+                  timing: [],
+                  uncertainty: '',
+                  reflect: 'How do you pace long-term goals?',
+                  followUps: ['What about 2027?'],
+                }),
+              };
+            }
+            if (ctx.systemPrompt.includes('Senior Jyotish Accuracy Auditor')) {
+              return { text: JSON.stringify({ approved: true, flaws: [] }) };
+            }
+            // Partial JSON patch fixing ONLY "answer"!
+            expect(ctx.toolChoice).toBe('none');
+            return {
+              text: JSON.stringify({
+                answer: 'For your Taurus Lagna, Yogakaraka Saturn brings disciplined long-term career authority.',
+              }),
+            };
+          },
+        };
+        const patchRes = await runAgentQuery({
+          question: 'How is my career foundation?',
+          ws,
+          kb: sharedKb,
+          findings,
+          llm: patchLlm,
+          engineSession,
+          enableCritic: false,
+        });
+        expect(patchRes.mode).toBe('level3_verified');
+        expect(patchRes.metrics?.verifierRetries).toBe(1);
+        expect(patchRes.response.answer).toContain('Yogakaraka Saturn');
+
+        // 4. Catch block records error message in verifierErrors (for agent_runs.error observability)
+        const failingLlm: LlmClient = {
+          async runAgentTurn() {
+            throw new Error('Upstream gateway 503');
+          },
+        };
+        const failRes = await runAgentQuery({
+          question: 'How is my career?',
+          ws,
+          kb: sharedKb,
+          findings,
+          llm: failingLlm,
+          engineSession,
+        });
+        expect(failRes.mode).toBe('level2_fallback');
+        expect(failRes.verifierErrors).toEqual(['Upstream gateway 503']);
+
+        // 5. Conditional skill chaining (birthtime_sensitivity) + Confidence calibration clamp
+        const condReport = await server.inspect_convergence('career_vocation', undefined, false, '2026-11-18', 'natal_only');
+        expect(condReport.items.some((i) => i.id.endsWith('.natal_promise'))).toBe(true);
+        const approxRes = await runAgentQuery({
+          question: 'How is my career?',
+          ws,
+          kb: sharedKb,
+          findings,
+          llm: {
+            async runAgentTurn() {
+              return {
+                text: JSON.stringify({
+                  responseType: 'chart_reading',
+                  verdict: { label: 'Steady Path', tone: 'positive', confidence: 'High' },
+                  answer: 'Your Taurus Lagna supports patient career growth.',
+                  because: [{ claim: 'Taurus Lagna foundation', evidenceIds: ['lagna.sign'] }],
+                  timing: [],
+                  uncertainty: '',
+                  reflect: '',
+                  followUps: [],
+                }),
+              };
+            },
+          },
+          engineSession: approxSession,
+          enablePrefetch: true,
+          enableCritic: false,
+        });
+        expect(approxRes.mode).toBe('level3_verified');
+        expect(approxRes.activeSkills).toContain('birthtime_sensitivity');
+        expect(approxRes.metrics?.autoRepaired).toBe(true);
+        expect(approxRes.response.uncertainty).toContain('approx');
+      } finally {
+        ws.close();
+      }
+    });
+
+    it('streams incremental partial headline/answer previews over onTextDelta and parses Anthropic/OpenAI SSE streams', async () => {
+      const { ws, findings, engineSession } = setupGoldenChart();
+      try {
+        // 1. Incremental JSON partial extractor handles incomplete escaped strings & ignores nested/string fake keys
+        const midJson =
+          '{"responseType":"chart_reading","synthesis_plan":"Discuss \\"headline\\": fake and {\\"answer\\":\\"nested\\"}","headline":"Steady authority builds quietly","answer":"Your Taurus Lagna\\nfocuses on \\"patient\\" craft\\';
+        const preview = extractStreamingAnswerFields(midJson);
+        expect(preview?.headline).toBe('Steady authority builds quietly');
+        expect(preview?.answer).toBe('Your Taurus Lagna\nfocuses on "patient" craft');
+
+        // 1b. Conceptual lane (ws=null) handles LLM outage and bad chart_reading cleanly without crashing
+        const nullWsCheck = verifyComposedAnswer(
+          {
+            responseType: 'chart_reading',
+            answer: 'Test',
+            because: [{ claim: 'Test', evidenceIds: ['lagna.sign'] }],
+            timing: [],
+            uncertainty: '',
+            reflect: '',
+            followUps: [],
+          },
+          { ids: new Set(), corpus: '' },
+          [],
+          null as any,
+        );
+        expect(nullWsCheck.valid).toBe(false);
+
+        const conceptualOutage = await runAgentQuery({
+          question: 'What is Ashtakavarga?',
+          ws: null as any,
+          kb: sharedKb,
+          findings: [],
+          llm: {
+            async runAgentTurn() {
+              throw new Error('Network offline');
+            },
+          },
+        });
+        expect(conceptualOutage.mode).toBe('level2_fallback');
+        expect(conceptualOutage.response.responseType).toBe('conceptual');
+        expect(conceptualOutage.verifierErrors).toEqual(['Network offline']);
+
+        // 2. runAgentQuery emits 'partial' events without polluting trace[]
+        const partials: AgentTraceEvent[] = [];
+        const streamingMock: LlmClient = {
+          async runAgentTurn({ onTextDelta }) {
+            const fullJson = JSON.stringify({
+              responseType: 'chart_reading',
+              headline: 'Steady craftsmanship builds lasting career momentum',
+              verdict: { label: 'Strong Build', tone: 'positive', confidence: 'Moderate' },
+              answer:
+                'For your Taurus Lagna, patient execution and Yogakaraka Saturn discipline steadily convert quiet preparation into recognized authority.',
+              because: [{ claim: 'Taurus Lagna Yogakaraka foundation', evidenceIds: ['lagna.sign', 'func.summary'] }],
+              timing: [],
+              uncertainty: '',
+              reflect: 'Where has steady focus paid off recently?',
+              followUps: ['When does recognition peak?'],
+            });
+            for (let i = 0; i < fullJson.length; i += 35) {
+              onTextDelta?.(fullJson.slice(0, i + 35), fullJson.slice(i, i + 35));
+            }
+            return { text: fullJson };
+          },
+        };
+
+        const streamRes = await runAgentQuery({
+          question: 'How is my career foundation?',
+          ws,
+          kb: sharedKb,
+          findings,
+          llm: streamingMock,
+          engineSession,
+          enableCritic: false,
+          onTrace: (ev) => {
+            if (ev.type === 'partial') partials.push(ev);
+          },
+        });
+        expect(streamRes.mode).toBe('level3_verified');
+        expect(partials.length).toBeGreaterThanOrEqual(2);
+        expect((partials[partials.length - 1]!.data as any).headline).toBe(
+          'Steady craftsmanship builds lasting career momentum',
+        );
+        expect((partials[partials.length - 1]!.data as any).answer).toContain('Yogakaraka Saturn');
+
+        // 3. Verify Anthropic & OpenAI SSE stream decoders
+        const origFetch = globalThis.fetch;
+        try {
+          const enc = new TextEncoder();
+          globalThis.fetch = (async () =>
+            new Response(
+              new ReadableStream({
+                start(controller) {
+                  controller.enqueue(
+                    enc.encode(
+                      'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":120,"cache_read_input_tokens":80}}}\n\n',
+                    ),
+                  );
+                  controller.enqueue(
+                    enc.encode(
+                      'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}\n\n',
+                    ),
+                  );
+                  controller.enqueue(
+                    enc.encode(
+                      'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"{\\"answer\\":\\"Hello"}}\n\n',
+                    ),
+                  );
+                  controller.enqueue(
+                    enc.encode(
+                      'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" world\\"}"}}\n\n',
+                    ),
+                  );
+                  controller.enqueue(
+                    enc.encode('event: message_delta\ndata: {"type":"message_delta","usage":{"output_tokens":18}}\n\n'),
+                  );
+                  controller.close();
+                },
+              }),
+              { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
+            )) as any;
+
+          const anthropicClient = createAnthropicCompatibleLlmClient({
+            baseUrl: 'https://example.invalid',
+            authToken: 'test',
+            model: 'claude-test',
+          });
+          const seenDeltas: string[] = [];
+          const anthOut = await anthropicClient.runAgentTurn({
+            systemPrompt: 'sys',
+            messages: [{ role: 'user', content: 'hi' }],
+            tools: [],
+            onTextDelta: (_acc, delta) => seenDeltas.push(delta),
+          });
+          expect(anthOut.text).toBe('{"answer":"Hello world"}');
+          expect(seenDeltas.join('')).toBe('{"answer":"Hello world"}');
+          expect(anthOut.usage?.cacheReadTokens).toBe(80);
+          expect(anthOut.usage?.outputTokens).toBe(18);
+
+          globalThis.fetch = (async () =>
+            new Response(
+              new ReadableStream({
+                start(controller) {
+                  controller.enqueue(
+                    enc.encode('data: {"choices":[{"delta":{"content":"{\\"ok\\":true"}}]}\n\n'),
+                  );
+                  controller.enqueue(
+                    enc.encode(
+                      'data: {"choices":[{"delta":{"content":"}"}}],"usage":{"prompt_tokens":90,"completion_tokens":12,"prompt_tokens_details":{"cached_tokens":50}}}\n\n',
+                    ),
+                  );
+                  controller.enqueue(enc.encode('data: [DONE]\n\n'));
+                  controller.close();
+                },
+              }),
+              { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
+            )) as any;
+
+          const oaiClient = createOpenAiCompatibleLlmClient({
+            baseUrl: 'https://example.invalid',
+            apiKey: 'test',
+            model: 'gpt-test',
+          });
+          const oaiDeltas: string[] = [];
+          const oaiOut = await oaiClient.runAgentTurn({
+            systemPrompt: 'sys',
+            messages: [{ role: 'user', content: 'hi' }],
+            tools: [],
+            onTextDelta: (_acc, delta) => oaiDeltas.push(delta),
+          });
+          expect(oaiOut.text).toBe('{"ok":true}');
+          expect(oaiDeltas.join('')).toBe('{"ok":true}');
+          expect(oaiOut.usage?.cacheReadTokens).toBe(50);
+        } finally {
+          globalThis.fetch = origFetch;
+        }
       } finally {
         ws.close();
       }
