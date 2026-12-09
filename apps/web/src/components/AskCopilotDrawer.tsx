@@ -6,14 +6,11 @@ import {
   Send,
   Loader2,
   Trash2,
-  PenLine,
-  CheckCircle2,
-  Clock,
   Target,
-  RefreshCw,
 } from 'lucide-react';
 import type { NatalChart } from '@astro/engine';
 import { useReading, type MainTab } from '../context/ReadingContext.tsx';
+import { AiReadingCard, type AiChatMessage } from './AiReadingCard.tsx';
 import { API_BASE_URL } from '../config.ts';
 import { authHeaders } from '../services/apiClient.ts';
 
@@ -50,20 +47,7 @@ const LIFE_EVENT_WINDOWS = [
   { id: 'next_year', label: 'Next 12 Months' },
 ] as const;
 
-interface ChatMessage {
-  id: string;
-  role: 'user' | 'assistant';
-  text: string;
-  timestamp: string;
-  retryQuestion?: string;
-  mode?: string;
-  because?: { claim: string; evidenceIds: string[] }[];
-  timing?: { windowId: string; startUtc: string; endUtc: string; summary: string }[];
-  reflect?: string;
-  followUps?: string[];
-  steps?: string[];
-  error?: boolean;
-}
+type ChatMessage = AiChatMessage;
 
 const CHAT_STORAGE_PREFIX = 'astro_copilot_chat_v2_';
 
@@ -105,8 +89,6 @@ export const AskCopilotDrawer: React.FC<AskCopilotDrawerProps> = ({
   const [deepMode, setDeepMode] = useState(false);
   const [sending, setSending] = useState(false);
   const [liveSteps, setLiveSteps] = useState<Array<{ id: string; text: string; kind: string }>>([]);
-  const [expandedStepsId, setExpandedStepsId] = useState<string | null>(null);
-  const [expandedEvidenceId, setExpandedEvidenceId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
 
   // Guided Life Event Prompt Builder state
@@ -140,12 +122,24 @@ export const AskCopilotDrawer: React.FC<AskCopilotDrawerProps> = ({
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {
           if (cancelled || !data || !Array.isArray(data.messages) || data.messages.length === 0) return;
-          const serverMsgs: ChatMessage[] = data.messages.map((m: any, idx: number) => ({
-            id: m.id ?? `srv-${idx}`,
-            role: m.role === 'user' ? 'user' : 'assistant',
-            text: m.content ?? '',
-            timestamp: m.createdAt ? new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
-          }));
+          const serverMsgs: ChatMessage[] = data.messages.map((m: any, idx: number) => {
+            const resp = m.structured?.response;
+            return {
+              id: m.id ?? `srv-${idx}`,
+              role: m.role === 'user' ? 'user' : 'assistant',
+              text: m.content ?? '',
+              timestamp: m.createdAt ? new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
+              mode: m.structured?.mode,
+              headline: typeof resp?.headline === 'string' && resp.headline.trim() ? resp.headline : undefined,
+              verdict: resp?.verdict,
+              highlights: resp?.highlights,
+              because: Array.isArray(resp?.because) ? resp.because : undefined,
+              timing: Array.isArray(resp?.timing) ? resp.timing : undefined,
+              uncertainty: typeof resp?.uncertainty === 'string' && resp.uncertainty.trim() ? resp.uncertainty : undefined,
+              reflect: typeof resp?.reflect === 'string' && resp.reflect.trim() ? resp.reflect : undefined,
+              followUps: Array.isArray(resp?.followUps) ? resp.followUps : undefined,
+            };
+          });
           setMessages(serverMsgs);
         })
         .catch(() => {});
@@ -278,8 +272,12 @@ export const AskCopilotDrawer: React.FC<AskCopilotDrawerProps> = ({
         text: resp.answer || 'No response received.',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         mode: data.mode,
+        headline: typeof resp.headline === 'string' && resp.headline.trim() ? resp.headline : undefined,
+        verdict: resp.verdict,
+        highlights: resp.highlights,
         because: resp.because,
         timing: resp.timing,
+        uncertainty: typeof resp.uncertainty === 'string' && resp.uncertainty.trim() ? resp.uncertainty : undefined,
         reflect: resp.reflect,
         followUps: resp.followUps,
         steps: collectedToolSteps.length > 0 ? collectedToolSteps : undefined,
@@ -587,9 +585,7 @@ export const AskCopilotDrawer: React.FC<AskCopilotDrawerProps> = ({
             </div>
           )}
 
-          {messages.map((m) => {
-            const showEvidenceExpanded = !isGuided || expandedEvidenceId === m.id;
-            return (
+          {messages.map((m) => (
               <div
                 key={m.id}
                 style={{
@@ -599,169 +595,54 @@ export const AskCopilotDrawer: React.FC<AskCopilotDrawerProps> = ({
                   gap: 6,
                 }}
               >
-                <div
-                  style={{
-                    maxWidth: '92%',
-                    padding: '11px 14px',
-                    borderRadius: m.role === 'user' ? '14px 14px 4px 14px' : '14px 14px 14px 4px',
-                    background:
-                      m.role === 'user'
-                        ? 'linear-gradient(135deg, rgba(95, 194, 179, 0.25), rgba(95, 194, 179, 0.14))'
-                        : m.error
-                        ? 'rgba(217, 119, 54, 0.15)'
-                        : 'var(--surface)',
-                    border:
-                      m.role === 'user'
-                        ? '1px solid rgba(95, 194, 179, 0.45)'
-                        : m.error
-                        ? '1px solid var(--amber)'
-                        : '1px solid var(--border-subtle)',
-                    fontSize: 13,
-                    lineHeight: 1.6,
-                    color: 'var(--text-main)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 10,
-                  }}
-                >
-                  {m.role === 'assistant' && m.mode && (
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 10.5, color: 'var(--teal)', fontWeight: 700 }}>
-                      <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                        <CheckCircle2 size={11} /> {m.mode.replace(/_/g, ' ').toUpperCase()}
-                      </span>
-                      <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>{m.timestamp}</span>
-                    </div>
-                  )}
-
-                  <div style={{ whiteSpace: 'pre-wrap' }}>{m.text}</div>
-
-                  {m.error && (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                      {m.retryQuestion && (
-                        <button
-                          type="button"
-                          onClick={() => sendQuestion(m.retryQuestion)}
-                          className="btn btn-outline"
-                          style={{ fontSize: 11.5 }}
-                        >
-                          <RefreshCw size={12} /> Retry Question
-                        </button>
-                      )}
-                      {onOpenDossier && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAskOpen(false);
-                            onOpenDossier();
-                          }}
-                          className="btn btn-outline"
-                          style={{ fontSize: 11.5 }}
-                        >
-                          Copy AI Dossier Instead
-                        </button>
-                      )}
-                    </div>
-                  )}
-
-                  {m.because && m.because.length > 0 && (
-                    isGuided && !showEvidenceExpanded ? (
-                      <button
-                        type="button"
-                        onClick={() => setExpandedEvidenceId(m.id)}
-                        style={{ alignSelf: 'flex-start', fontSize: 11, fontWeight: 600, color: 'var(--gold)' }}
-                      >
-                        See why in your chart ({m.because.length}) ▾
-                      </button>
-                    ) : (
-                      <div style={{ padding: '8px 10px', borderRadius: 8, background: 'var(--surface-alt)', fontSize: 11.5, display: 'flex', flexDirection: 'column', gap: 5 }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <span style={{ fontWeight: 700, color: 'var(--gold)', fontSize: 10.5, textTransform: 'uppercase' }}>
-                            Chart Evidence
-                          </span>
-                          {isGuided && (
-                            <button type="button" onClick={() => setExpandedEvidenceId(null)} style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                              Hide ▴
-                            </button>
-                          )}
-                        </div>
-                        {m.because.slice(0, isQuant ? 5 : 3).map((b, idx) => (
-                          <div key={idx} style={{ color: 'var(--text-muted)', lineHeight: 1.45 }}>
-                            • {b.claim}
-                          </div>
-                        ))}
-                      </div>
-                    )
-                  )}
-
-                  {m.timing && m.timing.length > 0 && (
-                    <div style={{ fontSize: 11.5, color: 'var(--teal)', display: 'flex', alignItems: 'center', gap: 5 }}>
-                      <Clock size={12} /> {m.timing[0]!.summary}
-                    </div>
-                  )}
-
-                  {m.steps && m.steps.length > 0 && (
-                    <div style={{ marginTop: 2 }}>
-                      <button
-                        type="button"
-                        onClick={() => setExpandedStepsId(expandedStepsId === m.id ? null : m.id)}
-                        style={{
-                          fontSize: 11,
-                          color: 'var(--teal)',
-                          fontWeight: 600,
-                        }}
-                      >
-                        ✓ Checked {m.steps.length} chart source{m.steps.length === 1 ? '' : 's'} {expandedStepsId === m.id ? '▴' : '▾'}
-                      </button>
-                      {expandedStepsId === m.id && (
-                        <div style={{ marginTop: 5, padding: '6px 9px', borderRadius: 7, background: 'rgba(95, 194, 179, 0.07)', border: '1px solid rgba(95, 194, 179, 0.2)', display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11, color: 'var(--text-muted)' }}>
-                          {m.steps.map((st, sIdx) => (
-                            <div key={sIdx}>✓ {st}</div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {m.reflect && (
-                    <div style={{ padding: '8px 10px', borderRadius: 8, background: 'rgba(227, 173, 70, 0.08)', border: '1px solid rgba(227, 173, 70, 0.25)', fontSize: 11.5, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                      <span><strong style={{ color: 'var(--gold)' }}>Reflect:</strong> {m.reflect}</span>
-                      <button
-                        type="button"
-                        onClick={() => { setAskOpen(false); setActiveTab('journal'); }}
-                        className="btn btn-outline"
-                        style={{ fontSize: 10.5, padding: '4px 8px', whiteSpace: 'nowrap' }}
-                      >
-                        <PenLine size={11} /> Log
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {m.followUps && m.followUps.length > 0 && (
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, maxWidth: '92%' }}>
-                    {m.followUps.slice(0, 3).map((fq) => (
-                      <button
-                        key={fq}
-                        type="button"
-                        onClick={() => sendQuestion(fq)}
-                        style={{
-                          fontSize: 11.5,
-                          padding: '5px 10px',
-                          borderRadius: 12,
-                          background: 'var(--surface-alt)',
-                          border: '1px solid var(--border)',
-                          color: 'var(--gold)',
-                          textAlign: 'left',
-                        }}
-                      >
-                        {fq}
-                      </button>
-                    ))}
+                {m.role === 'user' ? (
+                  <div
+                    style={{
+                      maxWidth: '88%',
+                      padding: '9px 13px',
+                      borderRadius: '14px 14px 4px 14px',
+                      background: 'linear-gradient(135deg, rgba(95, 194, 179, 0.25), rgba(95, 194, 179, 0.14))',
+                      border: '1px solid rgba(95, 194, 179, 0.45)',
+                      fontSize: 13,
+                      lineHeight: 1.55,
+                      color: 'var(--text-main)',
+                    }}
+                  >
+                    {m.text}
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      width: '100%',
+                      padding: '12px 14px',
+                      borderRadius: '14px 14px 14px 4px',
+                      background: m.error ? 'rgba(217, 119, 54, 0.15)' : 'var(--surface)',
+                      border: m.error ? '1px solid var(--amber)' : '1px solid var(--border-subtle)',
+                      color: 'var(--text-main)',
+                    }}
+                  >
+                    <AiReadingCard
+                      msg={m}
+                      compact
+                      isQuant={isQuant}
+                      onSendFollowUp={(q) => sendQuestion(q)}
+                      onOpenJournal={() => {
+                        setAskOpen(false);
+                        setActiveTab('journal');
+                      }}
+                      onOpenDossier={
+                        onOpenDossier
+                          ? () => {
+                              setAskOpen(false);
+                              onOpenDossier();
+                            }
+                          : undefined
+                      }
+                    />
                   </div>
                 )}
               </div>
-            );
-          })}
+          ))}
 
           {sending && (
             <div

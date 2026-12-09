@@ -4,12 +4,9 @@ import {
   Loader2,
   Trash2,
   Target,
-  RefreshCw,
   ArrowUpRight,
   Calendar,
   CheckCircle2,
-  Sparkles,
-  BookOpen,
 } from 'lucide-react';
 import {
   calculateVargaSign,
@@ -21,120 +18,13 @@ import {
 } from '@astro/engine';
 import { NorthIndianChart, type ChartPlacement } from '../components/NorthIndianChart.tsx';
 import { SouthIndianChart } from '../components/SouthIndianChart.tsx';
+import { AiReadingCard, type AiChatMessage } from '../components/AiReadingCard.tsx';
 import { AskStarIcon, getPlanetGlyph } from '../components/StudioIcons.tsx';
 import { useReading } from '../context/ReadingContext.tsx';
 import { API_BASE_URL } from '../config.ts';
 import { authHeaders } from '../services/apiClient.ts';
 
-interface ChatMessage {
-  id: string;
-  role: 'user' | 'assistant';
-  text: string;
-  timestamp: string;
-  retryQuestion?: string;
-  mode?: string;
-  because?: { claim: string; evidenceIds: string[] }[];
-  timing?: { windowId: string; startUtc: string; endUtc: string; summary: string }[];
-  uncertainty?: string;
-  reflect?: string;
-  followUps?: string[];
-  steps?: string[];
-  error?: boolean;
-}
-
-/**
- * Lightweight, XSS-safe inline formatter for paragraphs, `- ` bullets, and `**bold**` spans.
- */
-function renderInlineBold(text: string): React.ReactNode {
-  const parts = text.split(/(\*\*[^*]+\*\*)/g);
-  return parts.map((part, idx) => {
-    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
-      return (
-        <strong key={idx} style={{ color: 'var(--text-main)', fontWeight: 600 }}>
-          {part.slice(2, -2)}
-        </strong>
-      );
-    }
-    return <React.Fragment key={idx}>{part}</React.Fragment>;
-  });
-}
-
-function renderFormattedProse(text: string): React.ReactNode {
-  const lines = text.split('\n');
-  const blocks: React.ReactNode[] = [];
-  let bulletGroup: string[] = [];
-
-  const flushBullets = (keyPrefix: string) => {
-    if (bulletGroup.length === 0) return;
-    blocks.push(
-      <ul
-        key={`ul-${keyPrefix}`}
-        style={{
-          margin: '6px 0 8px 0',
-          padding: 0,
-          listStyle: 'none',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 7,
-        }}
-      >
-        {bulletGroup.map((item, idx) => (
-          <li
-            key={idx}
-            style={{
-              display: 'grid',
-              gridTemplateColumns: '12px minmax(0, 1fr)',
-              gap: 8,
-              alignItems: 'start',
-              padding: '7px 11px',
-              borderRadius: 8,
-              background: 'var(--surface-panel)',
-              border: '1px solid var(--border-subtle)',
-            }}
-          >
-            <span style={{ color: 'var(--gold)', fontWeight: 700, lineHeight: 1.55 }}>•</span>
-            <span style={{ lineHeight: 1.6 }}>{renderInlineBold(item)}</span>
-          </li>
-        ))}
-      </ul>,
-    );
-    bulletGroup = [];
-  };
-
-  lines.forEach((rawLine, i) => {
-    const trimmed = rawLine.trim();
-    if (!trimmed) {
-      flushBullets(`empty-${i}`);
-      return;
-    }
-    if (/^[-•*]\s+/.test(trimmed)) {
-      bulletGroup.push(trimmed.replace(/^[-•*]\s+/, ''));
-      return;
-    }
-    flushBullets(`p-${i}`);
-    blocks.push(
-      <p key={`p-${i}`} style={{ margin: '0 0 8px 0', lineHeight: 1.68 }}>
-        {renderInlineBold(trimmed)}
-      </p>,
-    );
-  });
-  flushBullets('end');
-  return blocks;
-}
-
-function getTimingBadgeStyle(summary: string): { label: string; color: string; bg: string } {
-  const s = summary.toLowerCase();
-  if (s.includes('peak') || s.includes('breakthrough') || s.includes('double transit')) {
-    return { label: 'PEAK', color: 'var(--teal)', bg: 'rgba(45, 212, 191, 0.12)' };
-  }
-  if (s.includes('caution') || s.includes('consolidat') || s.includes('brake') || s.includes('6/8')) {
-    return { label: 'CAUTION', color: 'var(--amber)', bg: 'rgba(245, 158, 11, 0.12)' };
-  }
-  if (s.includes('inflection') || s.includes('ingress') || s.includes('shift') || s.includes('transition')) {
-    return { label: 'INFLECTION', color: 'var(--gold)', bg: 'rgba(212, 175, 55, 0.12)' };
-  }
-  return { label: 'PHASE', color: 'var(--periwinkle)', bg: 'rgba(148, 163, 255, 0.12)' };
-}
+type ChatMessage = AiChatMessage;
 
 const CHAT_STORAGE_PREFIX = 'astro_copilot_chat_v2_';
 
@@ -316,6 +206,9 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
               text: m.content ?? '',
               timestamp: m.createdAt ? new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
               mode: m.structured?.mode,
+              headline: typeof resp?.headline === 'string' && resp.headline.trim() ? resp.headline : undefined,
+              verdict: resp?.verdict,
+              highlights: resp?.highlights,
               because: Array.isArray(resp?.because) ? resp.because : undefined,
               timing: Array.isArray(resp?.timing) ? resp.timing : undefined,
               uncertainty: typeof resp?.uncertainty === 'string' && resp.uncertainty.trim() ? resp.uncertainty : undefined,
@@ -474,6 +367,9 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
         text: answerText,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         mode: data.mode,
+        headline: typeof resp.headline === 'string' && resp.headline.trim() ? resp.headline : undefined,
+        verdict: resp.verdict,
+        highlights: resp.highlights,
         because: resp.because,
         timing: resp.timing,
         uncertainty: typeof resp.uncertainty === 'string' && resp.uncertainty.trim() ? resp.uncertainty : undefined,
@@ -708,184 +604,19 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
                     <div style={{ fontSize: 14, lineHeight: 1.55, color: 'var(--text-main)' }}>{msg.text}</div>
                   </div>
                 ) : (
-                  <article style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 12 }}>
-                    {/* Monospace verification trace */}
-                    {msg.steps && msg.steps.length > 0 && (
-                      <div
-                        className="mono-num"
-                        style={{
-                          padding: '7px 12px',
-                          borderRadius: 8,
-                          background: 'var(--surface-panel)',
-                          border: '1px solid var(--border-subtle)',
-                          fontSize: 11,
-                          color: 'var(--teal)',
-                          display: 'flex',
-                          flexWrap: 'wrap',
-                          gap: '6px 14px',
-                        }}
-                      >
-                        {msg.steps.slice(0, 4).map((s, idx) => (
-                          <span key={idx}>✓ {s}</span>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* Main editorial prose (formatted paragraphs, timeline bullets & bold emphasis) */}
-                    <div
-                      style={{
-                        fontSize: 14.5,
-                        lineHeight: 1.68,
-                        color: msg.error ? 'var(--amber)' : 'var(--text-main)',
-                      }}
-                    >
-                      {msg.error ? msg.text : renderFormattedProse(msg.text)}
-                    </div>
-
-                    {/* Structured Synthesis Card (CHART BASIS / TIMING / NUANCE / REFLECT) */}
-                    {(msg.because?.length || msg.timing?.length || msg.uncertainty || msg.reflect) && (
-                      <div
-                        style={{
-                          borderRadius: 10,
-                          background: 'var(--surface-panel)',
-                          border: '1px solid var(--border-subtle)',
-                          overflow: 'hidden',
-                        }}
-                      >
-                        {msg.because && msg.because.length > 0 && (
-                          <div style={{ padding: '12px 15px', borderBottom: msg.timing?.length || msg.uncertainty || msg.reflect ? '1px solid var(--border-subtle)' : 'none', display: 'grid', gridTemplateColumns: '92px minmax(0,1fr)', gap: 12 }}>
-                            <div className="mono-num" style={{ fontSize: 10.5, color: 'var(--gold)', fontWeight: 600, paddingTop: 2 }}>
-                              ┃ CHART BASIS
-                            </div>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                              {msg.because.slice(0, 4).map((b, i) => (
-                                <div key={i} style={{ fontSize: 13, lineHeight: 1.5, color: 'var(--text-secondary)' }}>
-                                  <span>{b.claim}</span>
-                                  {b.evidenceIds?.length > 0 && (
-                                    <span style={{ display: 'inline-flex', gap: 5, marginLeft: 6, flexWrap: 'wrap' }}>
-                                      {b.evidenceIds.slice(0, 2).map((evId) => (
-                                        <button
-                                          key={evId}
-                                          type="button"
-                                          className="citation-chip"
-                                          onClick={() => {
-                                            const ctx = detectChartContextFromText(`${b.claim} ${evId}`);
-                                            if (ctx.house) setSelectedHouse(ctx.house);
-                                            if (ctx.planet) setSelectedPlanet(ctx.planet);
-                                            if (ctx.varga) setEvidenceVarga(ctx.varga);
-                                          }}
-                                        >
-                                          {evId}
-                                        </button>
-                                      ))}
-                                    </span>
-                                  )}
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-
-                        {msg.timing && msg.timing.length > 0 && (
-                          <div style={{ padding: '12px 15px', borderBottom: msg.uncertainty || msg.reflect ? '1px solid var(--border-subtle)' : 'none', display: 'grid', gridTemplateColumns: '92px minmax(0,1fr)', gap: 12 }}>
-                            <div className="mono-num" style={{ fontSize: 10.5, color: 'var(--teal)', fontWeight: 600, paddingTop: 2 }}>
-                              ┃ TIMING
-                            </div>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                              {msg.timing.slice(0, 4).map((t) => {
-                                const badge = getTimingBadgeStyle(t.summary);
-                                return (
-                                  <div key={t.windowId} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: 7, flex: '1 1 220px', flexWrap: 'wrap' }}>
-                                      <span
-                                        className="mono-num"
-                                        style={{
-                                          fontSize: 9.5,
-                                          fontWeight: 700,
-                                          padding: '2px 6px',
-                                          borderRadius: 4,
-                                          color: badge.color,
-                                          background: badge.bg,
-                                          letterSpacing: '0.04em',
-                                        }}
-                                      >
-                                        {badge.label}
-                                      </span>
-                                      <span style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.45 }}>{t.summary}</span>
-                                    </div>
-                                    <span className="teal-badge mono-num" style={{ fontSize: 10.5, whiteSpace: 'nowrap' }}>
-                                      {String(t.startUtc).slice(0, 10)} → {String(t.endUtc).slice(0, 10)}
-                                    </span>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        )}
-
-                        {msg.uncertainty && (
-                          <div style={{ padding: '11px 15px', borderBottom: msg.reflect ? '1px solid var(--border-subtle)' : 'none', display: 'grid', gridTemplateColumns: '92px minmax(0,1fr)', gap: 12 }}>
-                            <div className="mono-num" style={{ fontSize: 10.5, color: 'var(--amber)', fontWeight: 600, paddingTop: 2 }}>
-                              ┃ NUANCE
-                            </div>
-                            <div style={{ fontSize: 12.8, lineHeight: 1.55, color: 'var(--text-secondary)' }}>
-                              {msg.uncertainty}
-                            </div>
-                          </div>
-                        )}
-
-                        {msg.reflect && (
-                          <div style={{ padding: '12px 15px', display: 'grid', gridTemplateColumns: '92px minmax(0,1fr)', gap: 12 }}>
-                            <div className="mono-num" style={{ fontSize: 10.5, color: 'var(--periwinkle)', fontWeight: 600, paddingTop: 2 }}>
-                              ┃ REFLECT
-                            </div>
-                            <div style={{ fontFamily: 'var(--font-serif)', fontStyle: 'italic', fontSize: 14.5, color: 'var(--text-main)' }}>
-                              “{msg.reflect}”
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Action & Follow-Up Row */}
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-                      {msg.followUps?.slice(0, 3).map((fu, idx) => (
-                        <button
-                          key={idx}
-                          type="button"
-                          onClick={() => sendQuestion(fu)}
-                          className="btn btn-outline"
-                          style={{ fontSize: 11.5, padding: '5px 11px', borderRadius: 999 }}
-                        >
-                          <Sparkles size={11} style={{ color: 'var(--gold)' }} /> {fu}
-                        </button>
-                      ))}
-                      {msg.error && msg.retryQuestion && (
-                        <button
-                          type="button"
-                          onClick={() => sendQuestion(msg.retryQuestion)}
-                          className="btn btn-brass-soft"
-                          style={{ fontSize: 11.5 }}
-                        >
-                          <RefreshCw size={12} /> Retry
-                        </button>
-                      )}
-                      {msg.mode === 'level2_fallback' && onOpenDossier && (
-                        <button type="button" onClick={onOpenDossier} className="btn btn-outline" style={{ fontSize: 11.5 }}>
-                          Export Full LLM Dossier
-                        </button>
-                      )}
-                      {!msg.error && (
-                        <button
-                          type="button"
-                          onClick={() => setActiveTab('journal')}
-                          style={{ fontSize: 11.5, color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 6px' }}
-                        >
-                          <BookOpen size={11} /> Save note in Journal
-                        </button>
-                      )}
-                    </div>
-                  </article>
+                  <AiReadingCard
+                    msg={msg}
+                    isQuant={isQuant}
+                    onSendFollowUp={(q) => sendQuestion(q)}
+                    onCitationClick={(claim, evId) => {
+                      const ctx = detectChartContextFromText(`${claim} ${evId}`);
+                      if (ctx.house) setSelectedHouse(ctx.house);
+                      if (ctx.planet) setSelectedPlanet(ctx.planet);
+                      if (ctx.varga) setEvidenceVarga(ctx.varga);
+                    }}
+                    onOpenJournal={() => setActiveTab('journal')}
+                    onOpenDossier={onOpenDossier}
+                  />
                 )}
               </div>
             ))
