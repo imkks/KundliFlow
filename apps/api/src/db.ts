@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
@@ -37,11 +38,25 @@ export interface StoredLifeEvent {
   category: string;
   updatedAt: string;
   deleted?: boolean;
+  confirmed?: boolean;
+  sourceMessageId?: string | null;
+}
+
+export interface StoredQaThread {
+  id: string;
+  profileId: string;
+  title: string;
+  isDefault: boolean;
+  version: number;
+  summary: Record<string, any>;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface StoredQaMessage {
   id: string;
   profileId: string;
+  threadId?: string | null;
   role: 'user' | 'assistant';
   content: string;
   responseType?: string;
@@ -98,9 +113,22 @@ CREATE TABLE IF NOT EXISTS chart_snapshots (
   computed_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS qa_threads (
+  id TEXT PRIMARY KEY,
+  profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  title TEXT NOT NULL DEFAULT 'Main Thread',
+  is_default INTEGER NOT NULL DEFAULT 0,
+  version INTEGER NOT NULL DEFAULT 1,
+  summary_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_qa_threads_profile ON qa_threads(profile_id, updated_at DESC);
+
 CREATE TABLE IF NOT EXISTS qa_messages (
   id TEXT PRIMARY KEY,
   profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  thread_id TEXT,
   role TEXT NOT NULL,
   content TEXT NOT NULL,
   response_type TEXT,
@@ -253,6 +281,16 @@ export function createAppDatabase(dbFilePath: string) {
     'ALTER TABLE agent_runs ADD COLUMN critic_triggered INTEGER NOT NULL DEFAULT 0',
     'ALTER TABLE agent_runs ADD COLUMN critic_revised INTEGER NOT NULL DEFAULT 0',
     "ALTER TABLE agent_runs ADD COLUMN prefetched_tools_json TEXT NOT NULL DEFAULT '[]'",
+    'ALTER TABLE qa_messages ADD COLUMN thread_id TEXT',
+    'ALTER TABLE qa_analytical_memory ADD COLUMN bundle_version INTEGER NOT NULL DEFAULT 1',
+    "ALTER TABLE qa_analytical_memory ADD COLUMN scope TEXT NOT NULL DEFAULT 'natal'",
+    'ALTER TABLE qa_analytical_memory ADD COLUMN valid_until TEXT',
+    'ALTER TABLE qa_analytical_memory ADD COLUMN structured_json TEXT',
+    'ALTER TABLE user_memory_facts ADD COLUMN confidence REAL NOT NULL DEFAULT 1.0',
+    'ALTER TABLE user_memory_facts ADD COLUMN source_message_id TEXT',
+    'ALTER TABLE user_memory_facts ADD COLUMN confirmed INTEGER NOT NULL DEFAULT 1',
+    'ALTER TABLE life_events ADD COLUMN confirmed INTEGER NOT NULL DEFAULT 1',
+    'ALTER TABLE life_events ADD COLUMN source_message_id TEXT',
   ]) {
     try {
       db.exec(sql);
@@ -260,6 +298,61 @@ export function createAppDatabase(dbFilePath: string) {
       // column already exists
     }
   }
+
+  try {
+    db.exec('CREATE INDEX IF NOT EXISTS idx_qa_profile_thread_time ON qa_messages(profile_id, thread_id, created_at ASC)');
+  } catch {
+    // ignore
+  }
+
+  let hasFts5 = true;
+  try {
+    db.exec(
+      'CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(id UNINDEXED, profile_id UNINDEXED, source_type UNINDEXED, topic, content);',
+    );
+  } catch {
+    hasFts5 = false;
+  }
+
+  const syncMemoryFts = (
+    id: string,
+    profileId: string,
+    sourceType: 'fact' | 'conclusion',
+    topic: string,
+    content: string,
+  ) => {
+    if (!hasFts5) return;
+    try {
+      db.prepare('DELETE FROM memory_fts WHERE id = ?').run(id);
+      db.prepare('INSERT INTO memory_fts (id, profile_id, source_type, topic, content) VALUES (?, ?, ?, ?, ?)').run(
+        id,
+        profileId,
+        sourceType,
+        topic,
+        content,
+      );
+    } catch {
+      // ignore FTS sync errors
+    }
+  };
+
+  const deleteMemoryFtsById = (id: string) => {
+    if (!hasFts5) return;
+    try {
+      db.prepare('DELETE FROM memory_fts WHERE id = ?').run(id);
+    } catch {
+      // ignore
+    }
+  };
+
+  const deleteMemoryFtsByProfile = (profileId: string) => {
+    if (!hasFts5) return;
+    try {
+      db.prepare('DELETE FROM memory_fts WHERE profile_id = ?').run(profileId);
+    } catch {
+      // ignore
+    }
+  };
 
   const mapProfile = (r: any): StoredProfile => ({
     id: r.id,
@@ -366,9 +459,11 @@ export function createAppDatabase(dbFilePath: string) {
         db.prepare('DELETE FROM chart_snapshots WHERE profile_id = ?').run(profileId);
         db.prepare('DELETE FROM journal_entries WHERE profile_id = ?').run(profileId);
         db.prepare('DELETE FROM qa_messages WHERE profile_id = ?').run(profileId);
+        db.prepare('DELETE FROM qa_threads WHERE profile_id = ?').run(profileId);
         db.prepare('DELETE FROM qa_session_memory WHERE profile_id = ?').run(profileId);
         db.prepare('DELETE FROM qa_analytical_memory WHERE profile_id = ?').run(profileId);
         db.prepare('DELETE FROM user_memory_facts WHERE profile_id = ?').run(profileId);
+        deleteMemoryFtsByProfile(profileId);
         db.prepare('DELETE FROM life_events WHERE profile_id = ?').run(profileId);
         db.prepare('DELETE FROM agent_runs WHERE profile_id = ?').run(profileId);
         db.prepare('DELETE FROM ai_reports WHERE profile_id = ?').run(profileId);
@@ -387,9 +482,11 @@ export function createAppDatabase(dbFilePath: string) {
           db.prepare('DELETE FROM chart_snapshots WHERE profile_id = ?').run(pid);
           db.prepare('DELETE FROM journal_entries WHERE profile_id = ?').run(pid);
           db.prepare('DELETE FROM qa_messages WHERE profile_id = ?').run(pid);
+          db.prepare('DELETE FROM qa_threads WHERE profile_id = ?').run(pid);
           db.prepare('DELETE FROM qa_session_memory WHERE profile_id = ?').run(pid);
           db.prepare('DELETE FROM qa_analytical_memory WHERE profile_id = ?').run(pid);
           db.prepare('DELETE FROM user_memory_facts WHERE profile_id = ?').run(pid);
+          deleteMemoryFtsByProfile(pid);
           db.prepare('DELETE FROM life_events WHERE profile_id = ?').run(pid);
           db.prepare('DELETE FROM agent_runs WHERE profile_id = ?').run(pid);
           db.prepare('DELETE FROM ai_reports WHERE profile_id = ?').run(pid);
@@ -450,9 +547,22 @@ export function createAppDatabase(dbFilePath: string) {
           }
         }
         db.prepare(`
-          INSERT OR REPLACE INTO profiles
+          INSERT INTO profiles
             (id, user_id, bundle_version, name, birth_date, birth_time, tz_id, city_name, lat, lon, time_certainty, ayanamsa, is_active, created_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            user_id = COALESCE(excluded.user_id, profiles.user_id),
+            bundle_version = excluded.bundle_version,
+            name = excluded.name,
+            birth_date = excluded.birth_date,
+            birth_time = excluded.birth_time,
+            tz_id = excluded.tz_id,
+            city_name = excluded.city_name,
+            lat = excluded.lat,
+            lon = excluded.lon,
+            time_certainty = excluded.time_certainty,
+            ayanamsa = excluded.ayanamsa,
+            is_active = excluded.is_active
         `).run(
           p.id,
           ownerId,
@@ -536,13 +646,119 @@ export function createAppDatabase(dbFilePath: string) {
       db.prepare('DELETE FROM daily_sky_cache WHERE profile_id = ?').run(profileId);
     },
 
+    getOrCreateDefaultThread(profileId: string): StoredQaThread {
+      const existing = db
+        .prepare('SELECT * FROM qa_threads WHERE profile_id = ? AND is_default = 1 LIMIT 1')
+        .get(profileId) as any;
+      if (existing) {
+        return {
+          id: existing.id,
+          profileId: existing.profile_id,
+          title: existing.title,
+          isDefault: existing.is_default === 1,
+          version: Number(existing.version ?? 1),
+          summary: JSON.parse(existing.summary_json || '{}'),
+          createdAt: existing.created_at,
+          updatedAt: existing.updated_at,
+        };
+      }
+      const id = `thread_${profileId}_default`;
+      const now = new Date().toISOString();
+      // Migrate any existing qa_session_memory summary into default thread lazily
+      const legacyMem = db
+        .prepare('SELECT version, summary_json FROM qa_session_memory WHERE profile_id = ?')
+        .get(profileId) as any;
+      const summaryJson = legacyMem?.summary_json ?? '{}';
+      const version = Number(legacyMem?.version ?? 1);
+      db.prepare(`
+        INSERT OR IGNORE INTO qa_threads (id, profile_id, title, is_default, version, summary_json, created_at, updated_at)
+        VALUES (?, ?, ?, 1, ?, ?, ?, ?)
+      `).run(id, profileId, 'Main Thread', version, summaryJson, now, now);
+      return {
+        id,
+        profileId,
+        title: 'Main Thread',
+        isDefault: true,
+        version,
+        summary: JSON.parse(summaryJson),
+        createdAt: now,
+        updatedAt: now,
+      };
+    },
+
+    listThreads(profileId: string): StoredQaThread[] {
+      const rows = db
+        .prepare('SELECT * FROM qa_threads WHERE profile_id = ? ORDER BY is_default DESC, updated_at DESC')
+        .all(profileId) as any[];
+      return rows.map((r) => ({
+        id: r.id,
+        profileId: r.profile_id,
+        title: r.title,
+        isDefault: r.is_default === 1,
+        version: Number(r.version ?? 1),
+        summary: JSON.parse(r.summary_json || '{}'),
+        createdAt: r.created_at,
+        updatedAt: r.updated_at,
+      }));
+    },
+
+    createThread(profileId: string, title: string = 'New Topic'): StoredQaThread {
+      const id = `thread_${crypto.randomUUID()}`;
+      const now = new Date().toISOString();
+      db.prepare(`
+        INSERT INTO qa_threads (id, profile_id, title, is_default, version, summary_json, created_at, updated_at)
+        VALUES (?, ?, ?, 0, 1, '{}', ?, ?)
+      `).run(id, profileId, title.slice(0, 120), now, now);
+      return {
+        id,
+        profileId,
+        title: title.slice(0, 120),
+        isDefault: false,
+        version: 1,
+        summary: {},
+        createdAt: now,
+        updatedAt: now,
+      };
+    },
+
+    getThread(threadId: string): StoredQaThread | null {
+      const r = db.prepare('SELECT * FROM qa_threads WHERE id = ?').get(threadId) as any;
+      if (!r) return null;
+      return {
+        id: r.id,
+        profileId: r.profile_id,
+        title: r.title,
+        isDefault: r.is_default === 1,
+        version: Number(r.version ?? 1),
+        summary: JSON.parse(r.summary_json || '{}'),
+        createdAt: r.created_at,
+        updatedAt: r.updated_at,
+      };
+    },
+
+    saveThreadSummary(threadId: string, summary: Record<string, any>, expectedVersion?: number): boolean {
+      const now = new Date().toISOString();
+      const serialized = JSON.stringify(summary);
+      if (expectedVersion !== undefined) {
+        const res = db
+          .prepare('UPDATE qa_threads SET version = version + 1, summary_json = ?, updated_at = ? WHERE id = ? AND version = ?')
+          .run(serialized, now, threadId, expectedVersion);
+        if (res.changes > 0) return true;
+      }
+      const res = db
+        .prepare('UPDATE qa_threads SET version = version + 1, summary_json = ?, updated_at = ? WHERE id = ?')
+        .run(serialized, now, threadId);
+      return res.changes > 0;
+    },
+
     appendQaMessage(msg: Omit<StoredQaMessage, 'createdAt'> & { createdAt?: string }) {
       db.prepare(`
-        INSERT INTO qa_messages (id, profile_id, role, content, response_type, evidence_ids_json, structured_json, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO qa_messages (id, profile_id, thread_id, role, content, response_type, evidence_ids_json, structured_json, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         msg.id,
         msg.profileId,
+        msg.threadId ?? null,
         msg.role,
         msg.content,
         msg.responseType ?? null,
@@ -552,21 +768,45 @@ export function createAppDatabase(dbFilePath: string) {
       );
     },
 
-    getQaMessages(profileId: string, limit: number = 40): StoredQaMessage[] {
+    getQaMessages(profileId: string, limit: number = 40, threadId?: string | null): StoredQaMessage[] {
       // Select the latest `limit` messages first, then restore chronological ASC order
-      const rows = db
-        .prepare(
-          `SELECT * FROM (
-             SELECT rowid AS _rid, * FROM qa_messages
-             WHERE profile_id = ?
-             ORDER BY created_at DESC, rowid DESC
-             LIMIT ?
-           ) ORDER BY created_at ASC, _rid ASC`,
-        )
-        .all(profileId, limit) as any[];
+      const isDefaultThread = !threadId || threadId === `thread_${profileId}_default`;
+      const rows = threadId
+        ? isDefaultThread
+          ? (db
+              .prepare(
+                `SELECT * FROM (
+                   SELECT rowid AS _rid, * FROM qa_messages
+                   WHERE profile_id = ? AND (thread_id = ? OR thread_id IS NULL)
+                   ORDER BY created_at DESC, rowid DESC
+                   LIMIT ?
+                 ) ORDER BY created_at ASC, _rid ASC`,
+              )
+              .all(profileId, threadId, limit) as any[])
+          : (db
+              .prepare(
+                `SELECT * FROM (
+                   SELECT rowid AS _rid, * FROM qa_messages
+                   WHERE profile_id = ? AND thread_id = ?
+                   ORDER BY created_at DESC, rowid DESC
+                   LIMIT ?
+                 ) ORDER BY created_at ASC, _rid ASC`,
+              )
+              .all(profileId, threadId, limit) as any[])
+        : (db
+            .prepare(
+              `SELECT * FROM (
+                 SELECT rowid AS _rid, * FROM qa_messages
+                 WHERE profile_id = ?
+                 ORDER BY created_at DESC, rowid DESC
+                 LIMIT ?
+               ) ORDER BY created_at ASC, _rid ASC`,
+            )
+            .all(profileId, limit) as any[]);
       return rows.map((r) => ({
         id: r.id,
         profileId: r.profile_id,
+        threadId: r.thread_id ?? null,
         role: r.role,
         content: r.content,
         responseType: r.response_type ?? undefined,
@@ -677,45 +917,103 @@ export function createAppDatabase(dbFilePath: string) {
       verdict: string;
       confidence?: string;
       evidenceIds?: string[];
+      bundleVersion?: number;
+      scope?: 'natal' | 'timing';
+      validUntil?: string | null;
+      structured?: Record<string, any> | null;
     }) {
+      const verdictText = item.verdict.slice(0, 320);
+      const bundleVersion = item.bundleVersion ?? 1;
+      const scope = item.scope ?? 'natal';
+      const validUntil = item.validUntil ?? null;
+      const structuredJson = item.structured ? JSON.stringify(item.structured) : null;
       db.prepare(`
-        INSERT OR REPLACE INTO qa_analytical_memory (id, profile_id, topic, verdict, confidence, evidence_ids_json, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        INSERT OR REPLACE INTO qa_analytical_memory
+          (id, profile_id, topic, verdict, confidence, evidence_ids_json, bundle_version, scope, valid_until, structured_json, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         item.id,
         item.profileId,
         item.topic,
-        item.verdict.slice(0, 320),
+        verdictText,
         item.confidence ?? 'Moderate',
         JSON.stringify((item.evidenceIds ?? []).slice(0, 8)),
+        bundleVersion,
+        scope,
+        validUntil,
+        structuredJson,
         new Date().toISOString(),
       );
+      syncMemoryFts(
+        item.id,
+        item.profileId,
+        'conclusion',
+        item.topic,
+        `${item.topic} ${verdictText} ${(item.evidenceIds ?? []).join(' ')}`,
+      );
       // Prune to keep latest 15 conclusions per profile (lightweight SQLite footprint)
+      const dropped = db
+        .prepare(
+          `SELECT id FROM qa_analytical_memory WHERE profile_id = ? AND id NOT IN (
+             SELECT id FROM qa_analytical_memory WHERE profile_id = ? ORDER BY created_at DESC LIMIT 15
+           )`,
+        )
+        .all(item.profileId, item.profileId) as Array<{ id: string }>;
       db.prepare(`
         DELETE FROM qa_analytical_memory
         WHERE profile_id = ? AND id NOT IN (
           SELECT id FROM qa_analytical_memory WHERE profile_id = ? ORDER BY created_at DESC LIMIT 15
         )
       `).run(item.profileId, item.profileId);
+      for (const d of dropped) deleteMemoryFtsById(d.id);
     },
 
-    getAnalyticalConclusions(profileId: string, limit: number = 6): Array<{
+    getAnalyticalConclusions(
+      profileId: string,
+      limit: number = 6,
+      opts?: { bundleVersion?: number; nowIso?: string },
+    ): Array<{
       id: string;
       topic: string;
       verdict: string;
       confidence: string;
       evidenceIds: string[];
+      bundleVersion: number;
+      scope: string;
+      validUntil: string | null;
+      structured?: Record<string, any> | null;
       createdAt: string;
     }> {
-      const rows = db
-        .prepare('SELECT * FROM qa_analytical_memory WHERE profile_id = ? ORDER BY created_at DESC LIMIT ?')
-        .all(profileId, limit) as any[];
+      const nowIso = opts?.nowIso ?? new Date().toISOString().slice(0, 10);
+      const rows =
+        opts?.bundleVersion !== undefined
+          ? (db
+              .prepare(
+                `SELECT * FROM qa_analytical_memory
+                 WHERE profile_id = ?
+                   AND bundle_version = ?
+                   AND (valid_until IS NULL OR valid_until >= ?)
+                 ORDER BY created_at DESC LIMIT ?`,
+              )
+              .all(profileId, opts.bundleVersion, nowIso, limit) as any[])
+          : (db
+              .prepare(
+                `SELECT * FROM qa_analytical_memory
+                 WHERE profile_id = ?
+                   AND (valid_until IS NULL OR valid_until >= ?)
+                 ORDER BY created_at DESC LIMIT ?`,
+              )
+              .all(profileId, nowIso, limit) as any[]);
       return rows.map((r) => ({
         id: r.id,
         topic: r.topic,
         verdict: r.verdict,
         confidence: r.confidence,
         evidenceIds: JSON.parse(r.evidence_ids_json || '[]'),
+        bundleVersion: Number(r.bundle_version ?? 1),
+        scope: r.scope ?? 'natal',
+        validUntil: r.valid_until ?? null,
+        structured: r.structured_json ? JSON.parse(r.structured_json) : null,
         createdAt: r.created_at,
       }));
     },
@@ -726,22 +1024,39 @@ export function createAppDatabase(dbFilePath: string) {
       category: 'preference' | 'context' | 'calibration';
       key: string;
       value: string;
+      confidence?: number;
+      sourceMessageId?: string | null;
+      confirmed?: boolean;
     }) {
+      const cleanKey = fact.key.slice(0, 64);
+      const cleanVal = fact.value.slice(0, 240);
+      const existing = db
+        .prepare('SELECT id FROM user_memory_facts WHERE profile_id = ? AND fact_key = ?')
+        .get(fact.profileId, cleanKey) as { id: string } | undefined;
+      const effectiveId = existing?.id ?? fact.id;
       db.prepare(`
-        INSERT INTO user_memory_facts (id, profile_id, category, fact_key, fact_value, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT INTO user_memory_facts
+          (id, profile_id, category, fact_key, fact_value, confidence, source_message_id, confirmed, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(profile_id, fact_key) DO UPDATE SET
           category = excluded.category,
           fact_value = excluded.fact_value,
+          confidence = excluded.confidence,
+          source_message_id = COALESCE(excluded.source_message_id, user_memory_facts.source_message_id),
+          confirmed = excluded.confirmed,
           updated_at = excluded.updated_at
       `).run(
-        fact.id,
+        effectiveId,
         fact.profileId,
         fact.category,
-        fact.key.slice(0, 64),
-        fact.value.slice(0, 240),
+        cleanKey,
+        cleanVal,
+        fact.confidence ?? 1.0,
+        fact.sourceMessageId ?? null,
+        fact.confirmed === false ? 0 : 1,
         new Date().toISOString(),
       );
+      syncMemoryFts(effectiveId, fact.profileId, 'fact', cleanKey, `${fact.category} ${cleanKey} ${cleanVal}`);
     },
 
     getUserMemoryFacts(profileId: string): Array<{
@@ -749,6 +1064,8 @@ export function createAppDatabase(dbFilePath: string) {
       category: string;
       key: string;
       value: string;
+      confidence: number;
+      confirmed: boolean;
       updatedAt: string;
     }> {
       const rows = db
@@ -759,15 +1076,144 @@ export function createAppDatabase(dbFilePath: string) {
         category: r.category,
         key: r.fact_key,
         value: r.fact_value,
+        confidence: Number(r.confidence ?? 1.0),
+        confirmed: r.confirmed !== 0,
         updatedAt: r.updated_at,
       }));
     },
 
     deleteUserMemoryFact(profileId: string, factId: string): boolean {
+      const existing = db
+        .prepare('SELECT id FROM user_memory_facts WHERE profile_id = ? AND (id = ? OR fact_key = ?)')
+        .all(profileId, factId, factId) as Array<{ id: string }>;
       const info = db
         .prepare('DELETE FROM user_memory_facts WHERE profile_id = ? AND (id = ? OR fact_key = ?)')
         .run(profileId, factId, factId);
+      for (const row of existing) deleteMemoryFtsById(row.id);
       return info.changes > 0;
+    },
+
+    /**
+     * Hybrid FTS5 + Domain + Recency memory retrieval capped strictly to `maxTokens` (default 450).
+     * Filters analytical conclusions strictly by current `bundleVersion` and non-expired `validUntil`.
+     */
+    retrieveRelevantMemory(
+      profileId: string,
+      queryText: string,
+      opts: {
+        topic?: string;
+        bundleVersion?: number;
+        nowIso?: string;
+        maxTokens?: number;
+      } = {},
+    ): {
+      conclusions: Array<{ id: string; topic: string; verdict: string; confidence: string; evidenceIds: string[] }>;
+      userFacts: Array<{ id: string; category: string; key: string; value: string }>;
+      usedTokens: number;
+    } {
+      const nowIso = opts.nowIso ?? new Date().toISOString().slice(0, 10);
+      const maxChars = (opts.maxTokens ?? 450) * 4;
+      const nowMs = Date.now();
+
+      const allConclusions = this.getAnalyticalConclusions(profileId, 15, {
+        bundleVersion: opts.bundleVersion,
+        nowIso,
+      });
+      const allFacts = this.getUserMemoryFacts(profileId);
+
+      // Compute FTS5 BM25 normalized score map when query has searchable tokens
+      const ftsScores = new Map<string, number>();
+      const tokens = Array.from(
+        new Set(
+          queryText
+            .toLowerCase()
+            .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+            .split(/\s+/)
+            .filter((t) => t.length >= 3)
+            .slice(0, 8),
+        ),
+      );
+      if (hasFts5 && tokens.length > 0) {
+        try {
+          const safeTokens = tokens.map((t) => t.replace(/"/g, '')).filter(Boolean);
+          const matchExpr = safeTokens.map((t) => `"${t}"`).join(' OR ');
+          if (!matchExpr) throw new Error('empty fts');
+          const hits = db
+            .prepare(
+              `SELECT id, bm25(memory_fts) AS rank
+               FROM memory_fts
+               WHERE profile_id = ? AND memory_fts MATCH ?
+               ORDER BY rank ASC LIMIT 24`,
+            )
+            .all(profileId, matchExpr) as Array<{ id: string; rank: number }>;
+          for (let i = 0; i < hits.length; i++) {
+            // bm25 is negative in SQLite FTS5 (more negative = stronger match)
+            const norm = 1 / (1 + i * 0.35);
+            ftsScores.set(hits[i]!.id, norm);
+          }
+        } catch {
+          // ignore FTS syntax edge cases
+        }
+      }
+
+      const recencyDecay = (iso: string): number => {
+        const ageDays = Math.max(0, (nowMs - Date.parse(iso || new Date().toISOString())) / 86400000);
+        return 1 / (1 + ageDays / 14);
+      };
+
+      const scoredConclusions = allConclusions
+        .map((c) => {
+          const fts = ftsScores.get(c.id) ?? 0;
+          const dom = opts.topic && (c.topic === opts.topic || c.topic.includes(opts.topic)) ? 1 : 0;
+          const rec = recencyDecay(c.createdAt);
+          return { item: c, score: 0.5 * fts + 0.3 * dom + 0.2 * rec };
+        })
+        .sort((a, b) => b.score - a.score);
+
+      const scoredFacts = allFacts
+        .map((f) => {
+          const isExplicitPref = f.category === 'preference';
+          const fts = ftsScores.get(f.id) ?? 0;
+          const dom =
+            opts.topic && `${f.key} ${f.value}`.toLowerCase().includes(opts.topic.toLowerCase()) ? 0.8 : 0;
+          const rec = recencyDecay(f.updatedAt);
+          const score = (isExplicitPref ? 1.0 : 0) + 0.5 * fts + 0.3 * dom + 0.2 * rec;
+          return { item: f, score };
+        })
+        .sort((a, b) => b.score - a.score);
+
+      let usedChars = 0;
+      const userFacts: Array<{ id: string; category: string; key: string; value: string }> = [];
+      for (const s of scoredFacts) {
+        const line = `[${s.item.category}] ${s.item.key}: ${s.item.value}`;
+        if (usedChars + line.length > maxChars * 0.45 && s.item.category !== 'preference') continue;
+        userFacts.push({ id: s.item.id, category: s.item.category, key: s.item.key, value: s.item.value });
+        usedChars += line.length;
+        if (userFacts.length >= 6) break;
+      }
+
+      const conclusions: Array<{
+        id: string;
+        topic: string;
+        verdict: string;
+        confidence: string;
+        evidenceIds: string[];
+      }> = [];
+      for (const s of scoredConclusions) {
+        const line = `[${s.item.topic} | ${s.item.confidence}] ${s.item.verdict} (IDs: ${s.item.evidenceIds.join(', ')})`;
+        if (usedChars + line.length > maxChars && conclusions.length > 0) break;
+        conclusions.push({
+          id: s.item.id,
+          topic: s.item.topic,
+          verdict: s.item.verdict,
+          confidence: s.item.confidence,
+          evidenceIds: s.item.evidenceIds,
+        });
+        usedChars += line.length;
+        if (conclusions.length >= 5) break;
+      }
+
+      return { conclusions, userFacts, usedTokens: Math.ceil(usedChars / 4) };
     },
 
     getConceptualCache(queryHash: string): any | null {
@@ -790,8 +1236,13 @@ export function createAppDatabase(dbFilePath: string) {
       `).run(queryHash, question.slice(0, 300), JSON.stringify(response), expiresAt);
     },
 
-    clearQaMessages(profileId: string): number {
-      const info = db.prepare('DELETE FROM qa_messages WHERE profile_id = ?').run(profileId);
+    clearQaMessages(profileId: string, threadId?: string): number {
+      const isDefaultThread = threadId === `thread_${profileId}_default`;
+      const info = threadId
+        ? isDefaultThread
+          ? db.prepare('DELETE FROM qa_messages WHERE profile_id = ? AND (thread_id = ? OR thread_id IS NULL)').run(profileId, threadId)
+          : db.prepare('DELETE FROM qa_messages WHERE profile_id = ? AND thread_id = ?').run(profileId, threadId)
+        : db.prepare('DELETE FROM qa_messages WHERE profile_id = ?').run(profileId);
       return info.changes;
     },
 
@@ -863,8 +1314,8 @@ export function createAppDatabase(dbFilePath: string) {
 
     upsertLifeEvent(ev: StoredLifeEvent) {
       db.prepare(`
-        INSERT OR REPLACE INTO life_events (id, profile_id, user_id, title, event_date, category, updated_at, deleted)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT OR REPLACE INTO life_events (id, profile_id, user_id, title, event_date, category, updated_at, deleted, confirmed, source_message_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         ev.id,
         ev.profileId,
@@ -874,16 +1325,18 @@ export function createAppDatabase(dbFilePath: string) {
         ev.category,
         ev.updatedAt ?? new Date().toISOString(),
         ev.deleted ? 1 : 0,
+        ev.confirmed === false ? 0 : 1,
+        ev.sourceMessageId ?? null,
       );
     },
 
     getLifeEventsSince(profileId: string, sinceIso?: string): StoredLifeEvent[] {
       const rows = sinceIso
         ? (db
-            .prepare('SELECT * FROM life_events WHERE profile_id = ? AND updated_at > ? ORDER BY event_date DESC')
+            .prepare('SELECT * FROM life_events WHERE profile_id = ? AND COALESCE(confirmed, 1) = 1 AND updated_at > ? ORDER BY event_date DESC')
             .all(profileId, sinceIso) as any[])
         : (db
-            .prepare('SELECT * FROM life_events WHERE profile_id = ? AND deleted = 0 ORDER BY event_date DESC')
+            .prepare('SELECT * FROM life_events WHERE profile_id = ? AND deleted = 0 AND COALESCE(confirmed, 1) = 1 ORDER BY event_date DESC')
             .all(profileId) as any[]);
       return rows.map((r) => ({
         id: r.id,
@@ -894,7 +1347,52 @@ export function createAppDatabase(dbFilePath: string) {
         category: r.category,
         updatedAt: r.updated_at,
         deleted: r.deleted === 1,
+        confirmed: r.confirmed !== 0,
+        sourceMessageId: r.source_message_id ?? null,
       }));
+    },
+
+    getConfirmedLifeEvents(profileId: string): StoredLifeEvent[] {
+      const rows = db
+        .prepare('SELECT * FROM life_events WHERE profile_id = ? AND deleted = 0 AND COALESCE(confirmed, 1) = 1 ORDER BY event_date DESC')
+        .all(profileId) as any[];
+      return rows.map((r) => ({
+        id: r.id,
+        profileId: r.profile_id,
+        userId: r.user_id ?? null,
+        title: r.title,
+        eventDate: r.event_date,
+        category: r.category,
+        updatedAt: r.updated_at,
+        deleted: false,
+        confirmed: true,
+        sourceMessageId: r.source_message_id ?? null,
+      }));
+    },
+
+    getPendingLifeEventCandidates(profileId: string): StoredLifeEvent[] {
+      const rows = db
+        .prepare('SELECT * FROM life_events WHERE profile_id = ? AND deleted = 0 AND confirmed = 0 ORDER BY updated_at DESC')
+        .all(profileId) as any[];
+      return rows.map((r) => ({
+        id: r.id,
+        profileId: r.profile_id,
+        userId: r.user_id ?? null,
+        title: r.title,
+        eventDate: r.event_date,
+        category: r.category,
+        updatedAt: r.updated_at,
+        deleted: false,
+        confirmed: false,
+        sourceMessageId: r.source_message_id ?? null,
+      }));
+    },
+
+    confirmLifeEvent(profileId: string, eventId: string): boolean {
+      const info = db
+        .prepare('UPDATE life_events SET confirmed = 1, updated_at = ? WHERE id = ? AND profile_id = ? AND deleted = 0')
+        .run(new Date().toISOString(), eventId, profileId);
+      return info.changes > 0;
     },
   };
 }

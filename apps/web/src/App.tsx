@@ -233,7 +233,7 @@ const AppShell: React.FC<AppShellProps> = (props) => {
   const isFlushWorkspace = activeTab === 'ask' || activeTab === 'journal';
 
   return (
-    <div className="studio-shell">
+    <div className={`studio-shell ${activeTab === 'ask' ? 'is-ask-tab' : ''}`}>
       {/* 76px Slim Obsidian Navigation Rail (Desktop) */}
       <aside className="studio-rail" aria-label="Primary pillars">
         <button
@@ -448,7 +448,7 @@ const AppShell: React.FC<AppShellProps> = (props) => {
                 title="Switch saved charts or edit birth details"
               >
                 <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--teal)', flexShrink: 0 }} />
-                <span style={{ fontWeight: 600, color: 'var(--text-main)' }}>{props.userName}</span>
+                <span className="studio-identity-name" style={{ fontWeight: 600, color: 'var(--text-main)' }}>{props.userName}</span>
                 <span className="desktop-only" style={{ color: 'var(--text-muted)' }}>·</span>
                 <span className="desktop-only mono-num" style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
                   {lagnaSign} ↑ · {moonNakshatra} ☽
@@ -675,7 +675,7 @@ const AppShell: React.FC<AppShellProps> = (props) => {
         )}
 
         {/* Active Pillar Workspace */}
-        <main className={`studio-main ${isFlushWorkspace ? 'is-flush' : ''}`}>
+        <main className={`studio-main ${isFlushWorkspace ? 'is-flush' : ''} ${activeTab === 'ask' ? 'is-ask-flush' : ''}`}>
           {activeTab === 'today' && (
             <TodayTab
               cityName={props.cityName}

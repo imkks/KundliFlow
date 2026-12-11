@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
+import type { LlmClient } from '@astro/agent';
 import { createAppDatabase } from '../src/db.js';
+import { runPostTurnMemoryExtraction } from '../src/memoryWorker.js';
 
 describe('SQLite 4-Tier Analytical Memory & Governance (Zero Idle RAM Bloat)', () => {
   it('returns latest N qa_messages in chronological order when history exceeds limit', () => {
@@ -187,5 +189,170 @@ describe('SQLite 4-Tier Analytical Memory & Governance (Zero Idle RAM Bloat)', (
     const reportsLeft = appDb.db.prepare('SELECT COUNT(*) as c FROM ai_reports WHERE user_id = ?').get(user.id) as { c: number };
     expect(runsLeft.c).toBe(0);
     expect(reportsLeft.c).toBe(0);
+  });
+
+  it('supports backward-compatible threads, bundle_version invalidation, valid_until TTL, FTS5 retrieval, and unconfirmed life-event gating', async () => {
+    const appDb = createAppDatabase(':memory:');
+    appDb.upsertProfile({
+      id: 'prof_v5',
+      name: 'V5 Native',
+      birthDate: '1998-09-07',
+      birthTime: '23:20:34',
+      tzId: 'Asia/Kolkata',
+      cityName: 'Jamshedpur',
+      lat: 22.8,
+      lon: 86.166667,
+      timeCertainty: 'exact',
+      ayanamsa: 'lahiri',
+      isActive: true,
+    });
+
+    // 1. Legacy null-thread messages appear in default thread; new thread stays isolated
+    appDb.appendQaMessage({
+      id: 'legacy_1',
+      profileId: 'prof_v5',
+      role: 'user',
+      content: 'Legacy question',
+      evidenceIds: [],
+    });
+    const defThread = appDb.getOrCreateDefaultThread('prof_v5');
+    const careerThread = appDb.createThread('prof_v5', 'Career 2027');
+    appDb.appendQaMessage({
+      id: 'thr_1',
+      profileId: 'prof_v5',
+      threadId: careerThread.id,
+      role: 'user',
+      content: 'Career question in separate thread',
+      evidenceIds: [],
+    });
+    expect(appDb.getQaMessages('prof_v5', 20, defThread.id).map((m) => m.id)).toEqual(['legacy_1']);
+    expect(appDb.getQaMessages('prof_v5', 20, careerThread.id).map((m) => m.id)).toEqual(['thr_1']);
+
+    // 2. bundle_version invalidation + valid_until TTL on structured analytical conclusions
+    appDb.appendAnalyticalConclusion({
+      id: 'c_v1_natal',
+      profileId: 'prof_v5',
+      topic: 'career_vocation',
+      verdict: 'Career Vocation: Strong Momentum (High)',
+      confidence: 'High',
+      evidenceIds: ['lagna.sign'],
+      bundleVersion: 1,
+      scope: 'natal',
+      validUntil: null,
+      structured: { skillId: 'career_vocation', verdictLabel: 'Strong Momentum' },
+    });
+    appDb.appendAnalyticalConclusion({
+      id: 'c_v1_expired',
+      profileId: 'prof_v5',
+      topic: 'year_ahead_timing',
+      verdict: 'Year Ahead: Peak Window (Moderate)',
+      confidence: 'Moderate',
+      evidenceIds: ['dasha.current.maha'],
+      bundleVersion: 1,
+      scope: 'timing',
+      validUntil: '2026-01-01',
+    });
+    const v1Active = appDb.getAnalyticalConclusions('prof_v5', 10, {
+      bundleVersion: 1,
+      nowIso: '2026-12-09',
+    });
+    expect(v1Active.map((c) => c.id)).toEqual(['c_v1_natal']);
+    expect(v1Active[0]!.structured?.verdictLabel).toBe('Strong Momentum');
+
+    // Editing profile increments bundle_version -> 2, invalidating v1 analytical conclusions!
+    appDb.upsertProfile({
+      id: 'prof_v5',
+      name: 'V5 Native',
+      birthDate: '1998-09-07',
+      birthTime: '23:25:00',
+      tzId: 'Asia/Kolkata',
+      cityName: 'Jamshedpur',
+      lat: 22.8,
+      lon: 86.166667,
+      timeCertainty: 'exact',
+      ayanamsa: 'lahiri',
+      isActive: true,
+    });
+    const updatedProf = appDb.getProfile('prof_v5')!;
+    expect(updatedProf.bundleVersion).toBe(2);
+    expect(appDb.getAnalyticalConclusions('prof_v5', 10, { bundleVersion: updatedProf.bundleVersion })).toHaveLength(0);
+
+    // 3. FTS5 hybrid memory retrieval respects bundleVersion, preserves preferences, and caps tokens
+    appDb.appendAnalyticalConclusion({
+      id: 'c_v2_career',
+      profileId: 'prof_v5',
+      topic: 'career_vocation',
+      verdict: 'Career D10 promotion momentum aligned with Saturn Yogakaraka',
+      confidence: 'High',
+      evidenceIds: ['varga.d10.saturn'],
+      bundleVersion: 2,
+      scope: 'natal',
+    });
+    appDb.appendAnalyticalConclusion({
+      id: 'c_v2_marriage',
+      profileId: 'prof_v5',
+      topic: 'marriage_relationships',
+      verdict: 'Marriage D9 partnership balance',
+      confidence: 'Moderate',
+      evidenceIds: ['varga.d9.venus'],
+      bundleVersion: 2,
+      scope: 'natal',
+    });
+    appDb.upsertUserMemoryFact({
+      id: 'pref_tone',
+      profileId: 'prof_v5',
+      category: 'preference',
+      key: 'tone_depth',
+      value: 'plain English',
+    });
+    const mem = appDb.retrieveRelevantMemory('prof_v5', 'D10 promotion Saturn career', {
+      topic: 'career_vocation',
+      bundleVersion: 2,
+      maxTokens: 200,
+    });
+    expect(mem.userFacts.some((f) => f.key === 'tone_depth')).toBe(true);
+    expect(mem.conclusions[0]!.id).toBe('c_v2_career');
+    expect(mem.usedTokens).toBeLessThanOrEqual(200);
+
+    // 4. Async memory worker extracts unconfirmed life-event candidates without tainting confirmed calibration
+    const mockWorkerLlm: LlmClient = {
+      async runAgentTurn() {
+        return {
+          text: JSON.stringify({
+            preferences: [{ key: 'tajaka_school', value: 'pvr' }],
+            contextFacts: [{ key: 'career_role', value: 'Senior Software Engineer' }],
+            lifeEventCandidates: [{ title: 'Promoted to lead engineer', eventDate: '2023-06', category: 'career' }],
+          }),
+        };
+      },
+    };
+    const extracted = await runPostTurnMemoryExtraction({
+      appDb,
+      llm: mockWorkerLlm,
+      profileId: 'prof_v5',
+      messageId: 'msg_a_1',
+      question: 'I was promoted to lead engineer in June 2023 and prefer PVR school. What is next for my career?',
+      mode: 'level3_verified',
+    });
+    expect(extracted.preferencesSaved).toBe(1);
+    expect(extracted.contextFactsSaved).toBe(1);
+    expect(extracted.lifeEventCandidatesSaved).toBe(1);
+
+    // Unconfirmed candidate MUST NOT enter confirmed calibration or delta-sync events until 1-tap confirmation
+    expect(appDb.getConfirmedLifeEvents('prof_v5')).toHaveLength(0);
+    expect(appDb.getLifeEventsSince('prof_v5')).toHaveLength(0);
+    const pending = appDb.getPendingLifeEventCandidates('prof_v5');
+    expect(pending).toHaveLength(1);
+    expect(pending[0]!.eventDate).toBe('2023-06-01');
+
+    expect(appDb.confirmLifeEvent('prof_v5', pending[0]!.id)).toBe(true);
+    expect(appDb.getPendingLifeEventCandidates('prof_v5')).toHaveLength(0);
+    expect(appDb.getConfirmedLifeEvents('prof_v5')).toHaveLength(1);
+    expect(appDb.getLifeEventsSince('prof_v5')).toHaveLength(1);
+
+    // Clearing default thread removes legacy null-thread messages while preserving other threads
+    expect(appDb.clearQaMessages('prof_v5', defThread.id)).toBe(1);
+    expect(appDb.getQaMessages('prof_v5', 20, defThread.id)).toHaveLength(0);
+    expect(appDb.getQaMessages('prof_v5', 20, careerThread.id)).toHaveLength(1);
   });
 });

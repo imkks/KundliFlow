@@ -15,6 +15,7 @@ import {
   PROMPT_VERSION,
   buildDeepAgentSystemPrompt,
   extractJsonObject,
+  extractStreamingAnswerFields,
 } from './llm.js';
 import {
   refineRouteWithLlmPlanner,
@@ -28,7 +29,7 @@ import {
   renderSkillPlaybook,
   type SkillId,
 } from './skills/index.js';
-import { verifyComposedAnswer } from './verifier.js';
+import { autoRepairComposedAnswer, verifyComposedAnswer } from './verifier.js';
 import {
   ComposedAnswerSchema,
   type AgentMessage,
@@ -791,15 +792,26 @@ function compactMessagesIfNeeded(messages: AgentMessage[], maxTotalChars: number
   const totalChars = messages.reduce((s, m) => s + m.content.length, 0);
   if (totalChars <= maxTotalChars || messages.length <= 6) return messages;
 
-  // Preserve first user question and the latest 4 messages verbatim; summarize older tool outputs
+  // Lossless observation masking: preserve first user question, latest 4 messages verbatim,
+  // and keep all observed IDs, degrees, houses, signs, and ISO date spans in older tool outputs.
   const cutoff = messages.length - 4;
   return messages.map((m, idx) => {
-    if (idx === 0 || idx >= cutoff || m.role !== 'tool' || m.content.length <= 260) return m;
+    if (idx === 0 || idx >= cutoff || m.role !== 'tool' || m.content.length <= 360) return m;
     const ids = Array.from(m.content.matchAll(/\[([a-z0-9_.:-]+)\]/gi)).map((x) => x[1]);
-    const uniqueIds = Array.from(new Set(ids)).slice(0, 12);
+    const uniqueIds = Array.from(new Set(ids)).slice(0, 16);
+    const dates = Array.from(
+      new Set(m.content.match(/\b\d{4}-\d{2}-\d{2}(?:\.\.\d{4}-\d{2}-\d{2})?\b/g) ?? []),
+    ).slice(0, 8);
+    const keyLines = m.content
+      .split('\n')
+      .slice(0, 3)
+      .map((l) => l.slice(0, 140))
+      .join(' | ');
     return {
       ...m,
-      content: `[Compacted earlier ${m.toolName ?? 'tool'} output; observed IDs: ${uniqueIds.join(', ') || 'none'}. First line: ${m.content.split('\n')[0]?.slice(0, 140) ?? ''}]`,
+      content: `[Masked ${m.toolName ?? 'tool'} obs | IDs: ${uniqueIds.join(', ') || 'none'}${
+        dates.length ? ` | Dates: ${dates.join(', ')}` : ''
+      } | Summary: ${keyLines}]`,
     };
   });
 }
@@ -822,12 +834,23 @@ const TOPIC_TO_FALLBACK_HOUSES: Record<string, number[]> = {
 };
 
 function buildLevel2Fallback(
-  ws: ChartWorkspace,
+  ws: ChartWorkspace | null | undefined,
   findings: Finding[],
   note: string,
   topicId: string = 'self_personality',
   primaryHouses?: number[],
 ): ComposedAnswer {
+  if (!ws) {
+    return {
+      responseType: 'conceptual',
+      answer: `I couldn't reach the AI explainer right now. (${note})`,
+      because: [],
+      timing: [],
+      uncertainty: note,
+      reflect: '',
+      followUps: ['What is Ashtakavarga?', 'How do Mahadashas work?'],
+    };
+  }
   const houses = Array.from(
     new Set(
       (TOPIC_TO_FALLBACK_HOUSES[topicId] ?? primaryHouses?.slice(0, 2) ?? [1]).filter(
@@ -846,8 +869,22 @@ function buildLevel2Fallback(
     new Set([primaryLordId, ...readings.flatMap((r) => r.evidenceChips.slice(0, 2).map((c) => c.id))]),
   );
 
+  const posFinding = allRendered.find((f) => /benefic|strong|exalt|yogakaraka|gain|rise|support/i.test(f.text));
+  const negFinding = allRendered.find((f) => /challenge|delay|caution|debilit|dusthana|pressure|tension/i.test(f.text));
+
   return {
     responseType: 'chart_reading',
+    headline: primaryReading.bottomLine.slice(0, 90),
+    verdict: {
+      label: posFinding ? 'Steady Foundation' : 'Measured Progress',
+      tone: negFinding && !posFinding ? 'caution' : posFinding ? 'positive' : 'neutral',
+      confidence: 'Moderate',
+    },
+    highlights: {
+      engine: posFinding ? posFinding.text.slice(0, 85) : primaryReading.bottomLine.slice(0, 85),
+      ...(negFinding ? { brake: negFinding.text.slice(0, 85) } : {}),
+      nextMove: 'Focus on one high-leverage priority while keeping daily pacing steady.',
+    },
     answer: `${primaryReading.bottomLine}${topStatements ? ` ${topStatements}` : ''} (${note})`,
     because: allRendered.slice(0, 3).map((f, idx) => ({
       claim: f.text,
@@ -862,8 +899,9 @@ function buildLevel2Fallback(
     uncertainty: note,
     reflect: primaryReading.reflectionPrompt,
     followUps: [
-      'How does my relevant divisional chart (D9/D10) refine this area?',
-      'What does my current Vimshottari Mahadasha emphasize?',
+      'What unlocks next in my Dasha timeline?',
+      'Which dates need extra caution?',
+      'How do D9 and D10 refine this?',
     ],
   };
 }
@@ -880,6 +918,7 @@ export interface RunDeepAgentOptions {
   question: string;
   history?: HistoryMessageInput[];
   threadMemory?: ThreadWorkingMemory;
+  precomputedRoute?: Layer0RouteDecision;
   sessionSummary?: string;
   analyticalConclusions?: string[];
   userMemoryFacts?: Array<{ category: string; key: string; value: string }>;
@@ -929,14 +968,15 @@ async function runAdversarialCritic(opts: {
     )
     .join('\n');
 
-  const criticPrompt = `You are a strict Senior Jyotish Accuracy Auditor reviewing a draft AI response before it reaches the user.
-Audit against 6 criteria:
+  const criticPrompt = `You are a strict Senior Jyotish Accuracy Auditor & UX Editor reviewing a draft AI response before it reaches the user.
+Audit against 7 criteria:
 1. Omission Check: Did the draft ignore any MUST_DISCLOSE contradiction, cancellation (Bhanga/Manahoo/Shoola AK shield/Dwi-Janma), or 3-Plane disconnect?
 2. Subordination & Overclaiming Check: Does the confidence/verdict match the deterministic Convergence Matrix (no overpromising from Varshaphal when Natal Promise/Dashas are weak)?
 3. Timescale & Logic Check: Did it respect functional roles (never calling Yogakaraka malefic, never recommending malefic gemstones) and PVR Ch. 33 timescale matching?
 4. Grounding Check: Every planet, sign, date, and evidenceId in revisedAnswer MUST stay strictly within observed evidence.
-5. Timeline Specificity Audit: If the user asked a future/timing/decision question and observed evidence contains exact TIMELINE PHASE or Sign Ingress dates, reject vague prose ("the coming months") and revise to weave 2–4 concrete chronological turning points with exact observed windowIds in "timing".
-6. Anti-Fluff & Insight Audit: If the draft relies on generic horoscope clichés instead of naming the chart's actual Engine vs. Brake, 3-Plane tension, and a sharp past-anchor calibration question in "reflect", tighten it cleanly without inventing any facts.
+5. Timeline Specificity Audit: If the user asked a future/timing/decision question and observed evidence contains exact TIMELINE PHASE or Sign Ingress dates, ensure concrete windows appear in "timing" and the narrative states what shifts.
+6. Anti-Fluff & Insight Audit: If the draft relies on generic horoscope clichés instead of naming the chart's actual Engine vs. Brake and a crisp calibration question in "reflect", tighten it cleanly without inventing facts.
+7. Scan-First Brevity & Anti-Wall-of-Text Audit: Flag if "answer" exceeds ~125 words, dumps parenthetical Sanskrit jargon in prose, or duplicates "timing[]" bullets inside "answer". When revising, keep "answer" to 55–110 words and include crisp "headline", "verdict", and "highlights" ("engine", "brake", "nextMove").
 
 Respond ONLY with JSON:
 {"approved": true|false, "flaws": ["..."], "revisedAnswer": <only include full ComposedAnswer JSON if approved=false>}`;
@@ -986,6 +1026,7 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
     question,
     history = [],
     threadMemory,
+    precomputedRoute,
     sessionSummary,
     analyticalConclusions = [],
     userMemoryFacts = [],
@@ -1017,8 +1058,8 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
     ? { lastActiveSkills: lastAssistantWithSkills.activeSkills as SkillId[] }
     : undefined);
 
-  // Stage 0: Unified Confidence-Gated Layer-0 Router (<2ms, $0, 0 RAM)
-  let routeDecision = routeLayer0(question, kb, derivedThreadMemory, referenceDateIso);
+  // Stage 0: Unified Confidence-Gated Layer-0 Router (<2ms, $0, 0 RAM) or precomputed Flash Route
+  let routeDecision = precomputedRoute ?? routeLayer0(question, kb, derivedThreadMemory, referenceDateIso);
 
   if (routeDecision.lane === 'greeting') {
     const qLower = question.trim().toLowerCase();
@@ -1114,6 +1155,8 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
   let forcedSynthesisUsed = false;
   let criticTriggered = false;
   let criticRevised = false;
+  let routerMiss = false;
+  let autoRepaired = false;
   let inputTokens = 0;
   let outputTokens = 0;
   let cacheReadTokens = 0;
@@ -1134,8 +1177,9 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
     cacheCreationTokens += usage.cacheCreationTokens || 0;
   };
 
-  // Optional Accuracy-First LLM Query Decomposer for ambiguous or compound queries
+  // Optional Accuracy-First LLM Query Decomposer for ambiguous or compound queries (skip if already precomputed by Stage-0)
   if (
+    !precomputedRoute &&
     enablePlanner &&
     (routeDecision.lane === 'ambiguous_llm_route' || routeDecision.lane === 'skill_compound' || deep)
   ) {
@@ -1200,26 +1244,60 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
     server.seedScannedWindows(priorWindows);
   }
 
-  // Stage 1: Build Split Chart Orientation Card (Immutable Natal + Live Timing) & Deterministic Pre-Fetch
+  // Stage 1: Split Immutable Profile Block (Cache BP2) vs Live/Turn Delta (dynamicSystemContext)
+  const profileBlocks: string[] = [];
   const dynamicBlocks: string[] = [];
-  if (skillBriefing) dynamicBlocks.push(skillBriefing);
 
   if (routeDecision.lane !== 'conceptual' && ws) {
     const orientationCard = buildChartOrientationCard(ws, engineSession, referenceDateIso);
     server.seedObservedEvidence(orientationCard.seededFactIds, orientationCard.seededCorpusLines);
-    dynamicBlocks.push(orientationCard.fullText);
+    profileBlocks.push(orientationCard.immutableNatalText);
+    dynamicBlocks.push(orientationCard.liveDynamicText);
 
-    // Pre-fetch Deterministic Cross-Layer Convergence & Contradiction Dossier (0 RAM, <15ms!)
+    // Conditional Skill Chaining: auto-load birthtime_sensitivity if cusp borderline or non-exact birth time
+    const hasBorderlineCusp = orientationCard.seededFactIds.includes('func.cusp_sensitivity');
+    const timeCert = engineSession?.natal.time.timeCertainty;
+    if ((hasBorderlineCusp || timeCert === 'approx' || timeCert === 'unknown') && !activeSkillIds.has('birthtime_sensitivity')) {
+      activeSkillIds.add('birthtime_sensitivity');
+      dynamicBlocks.push(
+        `## Conditional Skill Activated: Birthtime Sensitivity\nBirth time certainty is "${timeCert ?? 'exact'}"${
+          hasBorderlineCusp ? ' with borderline Varga Lagna cusp proximity' : ''
+        }. Explicitly note divisional cusp sensitivity in "uncertainty".`,
+      );
+    }
+
+    if (routeDecision.rewrittenQuery && routeDecision.rewrittenQuery.toLowerCase() !== question.trim().toLowerCase()) {
+      dynamicBlocks.push(`## Resolved Intent Query (Follow-Up Clarification)\n${routeDecision.rewrittenQuery}`);
+    }
+    if (skillBriefing) dynamicBlocks.push(skillBriefing);
+
+    // Two-Stage Guard + Skill preflightMode: skip heavy timing engines for fast_lookup & pure natal_portrait queries!
+    const skillPreflight = routeDecision.primarySkill.preflightMode ?? 'adaptive';
+    const isTimingOrDecision =
+      Boolean(deep) ||
+      routeDecision.intent === 'timing_prediction' ||
+      routeDecision.intent === 'decision' ||
+      routeDecision.lane === 'skill_compound' ||
+      routeDecision.entities.years.length > 0;
+    const isNatalPortrait =
+      (routeDecision.intent === 'natal_portrait' || skillPreflight === 'natal_only') && !isTimingOrDecision;
+
     if (
       enablePrefetch &&
       engineSession &&
+      skillPreflight !== 'none' &&
+      routeDecision.lane !== 'fast_lookup' &&
       (routeDecision.lane === 'skill_prefetched' || routeDecision.lane === 'skill_compound')
     ) {
+      const convMode = isNatalPortrait ? 'natal_only' : 'full';
       const wantAnnual =
-        routeDecision.timescale === 'annual_window' ||
-        routeDecision.entities.years.length > 0 ||
-        routeDecision.secondarySkills.some((s) => s.id === 'year_ahead_timing');
-      const targetYr = routeDecision.entities.years[0] ?? routeDecision.subLenses[0]?.targetYear;
+        isTimingOrDecision &&
+        (routeDecision.timescale === 'annual_window' ||
+          routeDecision.entities.years.length > 0 ||
+          routeDecision.secondarySkills.some((s) => s.id === 'year_ahead_timing'));
+      const targetYr = isTimingOrDecision
+        ? routeDecision.entities.years[0] ?? routeDecision.subLenses[0]?.targetYear
+        : undefined;
 
       // Compound multi-lens parallel prefetch (primary convergence + optional secondary domain convergence)
       const secondarySkill = routeDecision.secondarySkills.find(
@@ -1231,6 +1309,7 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
           targetYr,
           wantAnnual,
           referenceDateIso,
+          convMode,
         ),
         secondarySkill
           ? server.inspect_convergence(
@@ -1238,18 +1317,21 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
               targetYr,
               false,
               referenceDateIso,
+              convMode,
             )
           : Promise.resolve(null),
       ]);
-      prefetchedTools.push(`inspect_convergence(${routeDecision.primarySkill.id})`);
+      prefetchedTools.push(`inspect_convergence(${routeDecision.primarySkill.id}:${convMode})`);
       const convLines = convOut.items.map((i) => `[${i.id}] ${i.text}`).join('\n');
       if (convLines) {
         dynamicBlocks.push(
-          `## Pre-Computed Deterministic Convergence & Chronological Timeline Dossier (Already Grounded)\n${convLines}\n(Note: TIMELINE PHASE IDs above are already seeded as valid timing windowIds—use up to 4 in chronological order inside "timing" and weave exact dates/ingresses into "answer". Do NOT repeat basic overview/functional lookups unless digging deeper into specific Vargas, Argala, SBC, or monthly Varshaphal.)`,
+          isNatalPortrait
+            ? `## Pre-Computed Natal Promise Dossier (Already Grounded)\n${convLines}\n(Natal portrait mode: focus on D1+Varga promise, 3-Plane reality vs perception, and structural strengths/blocks. Do NOT call timing/Varshaphal tools unless asked.)`
+            : `## Pre-Computed Deterministic Convergence & Chronological Timeline Dossier (Already Grounded)\n${convLines}\n(Note: TIMELINE PHASE IDs above are already seeded as valid timing windowIds—use up to 4 in chronological order inside "timing" and weave exact dates/ingresses into "answer". Do NOT repeat basic overview/functional lookups unless digging deeper into specific Vargas, Argala, SBC, or monthly Varshaphal.)`,
         );
       }
       if (secConvOut && secondarySkill) {
-        prefetchedTools.push(`inspect_convergence(${secondarySkill.id})`);
+        prefetchedTools.push(`inspect_convergence(${secondarySkill.id}:${convMode})`);
         const secLines = secConvOut.items
           .filter((i) => i.id.endsWith('.summary') || i.id.includes('.promise') || i.id.includes('.must_disclose'))
           .slice(0, 4)
@@ -1260,12 +1342,12 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
         }
       }
 
-      // Inject Micro-Conditions & Top-5 Fired Domain Classical Rules into Turn 1
+      // Inject immutable Chart Micro-Conditions into Profile Cache Block (BP2) & Top-5 Fired Rules into Turn Delta
       const microOut = server.inspect_micro_conditions();
       prefetchedTools.push('inspect_micro_conditions()');
       const microLines = microOut.items.map((i) => `[${i.id}] ${i.text}`).join('\n');
       if (microLines) {
-        dynamicBlocks.push(`## Chart Micro-Conditions (Graha Yuddha, Yogi/Avayogi, Mrityu Bhaga, 64th D9)\n${microLines}`);
+        profileBlocks.push(`## Chart Micro-Conditions (Graha Yuddha, Yogi/Avayogi, Mrityu Bhaga, 64th D9)\n${microLines}`);
       }
 
       const ruleFilters =
@@ -1325,11 +1407,15 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
 
   const staticSystemPrompt =
     routeDecision.lane === 'conceptual' ? CONCEPTUAL_SYSTEM_PROMPT : DEEP_AGENT_SYSTEM_PROMPT;
+  const profileSystemContext = profileBlocks.length > 0 ? profileBlocks.join('\n\n') : undefined;
   const dynamicSystemContext = dynamicBlocks.join('\n\n');
   const systemPrompt =
     routeDecision.lane === 'conceptual'
       ? CONCEPTUAL_SYSTEM_PROMPT
-      : buildDeepAgentSystemPrompt(dynamicSystemContext);
+      : buildDeepAgentSystemPrompt(
+          [profileSystemContext, dynamicSystemContext].filter(Boolean).join('\n\n'),
+          deep,
+        );
 
   const verbatimHistory = fitHistoryToTokenBudget(history, 1800);
   const messages: AgentMessage[] = [
@@ -1344,10 +1430,13 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
     requestId,
     promptVersion: PROMPT_VERSION,
     lane: routeDecision.lane,
+    intent: routeDecision.intent,
     routeConfidence: routeDecision.confidence,
     plannerUsed: routeDecision.plannerUsed,
     criticTriggered,
     criticRevised,
+    routerMiss: routerMiss || undefined,
+    autoRepaired: autoRepaired || undefined,
     prefetchedTools: prefetchedTools.length > 0 ? prefetchedTools : undefined,
     turns: turnsExecuted,
     toolCalls: totalToolCalls,
@@ -1362,11 +1451,26 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
     durationMs: Date.now() - startedAt,
   });
 
-  const validateAndAccept = (rawText: string): { ok: true; answer: ComposedAnswer } | { ok: false; errors: string[] } => {
+  let pendingPatchDraft: ComposedAnswer | null = null;
+
+  const validateAndAccept = (
+    rawText: string,
+  ): { ok: true; answer: ComposedAnswer } | { ok: false; errors: string[]; draft?: ComposedAnswer } => {
     let parsedAnswer: ComposedAnswer;
     try {
       const obj = extractJsonObject(rawText);
-      parsedAnswer = ComposedAnswerSchema.parse(obj);
+      // Support targeted JSON-patch retries: merge partial patch keys into previous draft unless LLM returned a full ComposedAnswer
+      const isFullComposed =
+        obj &&
+        typeof obj === 'object' &&
+        typeof obj.responseType === 'string' &&
+        typeof obj.answer === 'string' &&
+        Array.isArray(obj.because);
+      const mergedObj =
+        pendingPatchDraft && obj && typeof obj === 'object' && !isFullComposed
+          ? { ...pendingPatchDraft, ...obj }
+          : obj;
+      parsedAnswer = ComposedAnswerSchema.parse(mergedObj);
     } catch {
       parsedAnswer = {
         responseType:
@@ -1384,21 +1488,79 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
       };
     }
 
+    const verifyOpts = {
+      engineSession,
+      userQuestion: question,
+      convergenceReports: server.getConvergenceReports(),
+      originalLane: routeDecision.lane,
+    };
+
     const verification = verifyComposedAnswer(
       parsedAnswer,
       server.getObservedEvidence(),
       server.getScannedWindows(),
       ws,
-      {
-        engineSession,
-        userQuestion: question,
-        convergenceReports: server.getConvergenceReports(),
-      },
+      verifyOpts,
     );
     if (verification.valid) {
       return { ok: true, answer: verification.repairedAnswer ?? parsedAnswer };
     }
-    return { ok: false, errors: verification.errors };
+
+    // $0 Deterministic Auto-Repair before paying for an LLM retry
+    const auto = autoRepairComposedAnswer(
+      parsedAnswer,
+      server.getObservedEvidence(),
+      server.getScannedWindows(),
+      ws,
+      verifyOpts,
+    );
+    if (auto.changed) {
+      const recheck = verifyComposedAnswer(
+        auto.repaired,
+        server.getObservedEvidence(),
+        server.getScannedWindows(),
+        ws,
+        verifyOpts,
+      );
+      if (recheck.valid) {
+        autoRepaired = true;
+        emitTrace('trace', 'Deterministic $0 auto-repair resolved verifier flags without LLM retry');
+        return { ok: true, answer: recheck.repairedAnswer ?? auto.repaired };
+      }
+      return { ok: false, errors: recheck.errors, draft: auto.repaired };
+    }
+
+    return { ok: false, errors: verification.errors, draft: parsedAnswer };
+  };
+
+  // Freeze scoped tools ONCE per request so KV prefix cache never invalidates across turns
+  const frozenTools = selectToolsForTurn(activeSkillIds, deep, routeDecision.lane);
+  maxToolsExposed = frozenTools.length;
+
+  const turnMaxTokens =
+    routeDecision.lane === 'conceptual'
+      ? 550
+      : routeDecision.lane === 'fast_lookup'
+      ? 700
+      : deep || routeDecision.lane === 'skill_compound'
+      ? 2400
+      : 1450;
+
+  const makeStreamDeltaHandler = (step?: number) => {
+    if (!onTrace) return undefined;
+    let lastSig = '';
+    let lastAnsLen = 0;
+    return (accumulated: string) => {
+      const preview = extractStreamingAnswerFields(accumulated);
+      if (!preview) return;
+      const cardSig = `${preview.headline ?? ''}|${preview.verdict?.label ?? ''}|${preview.highlights?.nextMove ?? ''}`;
+      const ansLen = preview.answer?.length ?? 0;
+      if (cardSig !== lastSig || ansLen - lastAnsLen >= 24) {
+        lastSig = cardSig;
+        lastAnsLen = ansLen;
+        onTrace({ type: 'partial', message: '', step, data: preview });
+      }
+    };
   };
 
   // Model tier selector: escalate to strongLlm on deep mode, compound queries, or verifier retry
@@ -1423,10 +1585,9 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
       const shouldForceSynthesisNow =
         budget.stepsLeft <= 1 || budget.tokensLeft <= 500 || consecutiveDupTurns >= 2;
 
-      const scopedTools = shouldForceSynthesisNow
-        ? []
-        : selectToolsForTurn(activeSkillIds, deep, routeDecision.lane);
-      if (scopedTools.length > maxToolsExposed) maxToolsExposed = scopedTools.length;
+      const isPatchTurn = pendingPatchDraft !== null;
+      const turnToolChoice: 'auto' | 'none' | undefined =
+        shouldForceSynthesisNow || isPatchTurn ? 'none' : undefined;
 
       if (shouldForceSynthesisNow) {
         forcedSynthesisUsed = true;
@@ -1438,25 +1599,29 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
         });
       } else if (turn === 1) {
         emitTrace('trace', 'Analyzing grounded chart signals & picking targeted tools…', turn);
-      } else {
+      } else if (!isPatchTurn) {
         emitTrace('trace', 'Synthesizing convergent chart insights into plain English…', turn);
       }
 
       const compactedMessages = compactMessagesIfNeeded(messages);
       turnsExecuted++;
       const activeLlm = pickLlmForTurn(verifierRetries > 0);
+      const onTextDelta = !isPatchTurn ? makeStreamDeltaHandler(turn) : undefined;
       const result = await activeLlm.runAgentTurn({
         systemPrompt,
         staticSystemPrompt,
+        profileSystemContext,
         dynamicSystemContext,
         messages: compactedMessages,
-        tools: scopedTools,
+        tools: frozenTools,
+        ...(turnToolChoice ? { toolChoice: turnToolChoice } : {}),
+        ...(onTextDelta ? { onTextDelta } : {}),
         signal,
-        maxTokens: deep ? 4096 : 3072,
+        maxTokens: isPatchTurn ? 650 : turnMaxTokens,
       });
       accumulateUsage(result.usage);
 
-      if (result.toolCalls && result.toolCalls.length > 0 && !shouldForceSynthesisNow) {
+      if (result.toolCalls && result.toolCalls.length > 0 && !shouldForceSynthesisNow && !isPatchTurn) {
         messages.push({
           role: 'assistant',
           content: result.text ?? '',
@@ -1536,19 +1701,32 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
       const rawText = (result.text ?? '').trim();
       const verdict = validateAndAccept(rawText);
       if (verdict.ok) {
+        pendingPatchDraft = null;
         finalComposed = verdict.answer;
+        if (routeDecision.lane !== 'conceptual' && verdict.answer.responseType === 'conceptual') {
+          routerMiss = true;
+        }
         emitTrace('answer', `Verified ${verdict.answer.responseType} answer`);
         break;
       }
 
       lastVerifierErrors = verdict.errors;
       verifierRetries++;
-      emitTrace('trace', `Relational verifier flagged ${lastVerifierErrors.length} issue(s); requesting grounded correction`);
+      emitTrace('trace', `Relational verifier flagged ${lastVerifierErrors.length} issue(s); requesting targeted JSON patch`);
       messages.push({ role: 'assistant', content: rawText });
-      messages.push({
-        role: 'user',
-        content: `Verification failed: ${lastVerifierErrors.join(' | ')}. Please correct and output ONLY valid JSON using strictly accurate placements, planets, signs, dates, and IDs observed in the tool outputs above.`,
-      });
+      if (verdict.draft && verifierRetries <= 2) {
+        pendingPatchDraft = verdict.draft;
+        messages.push({
+          role: 'user',
+          content: `Verification failed: ${lastVerifierErrors.join(' | ')}. Output ONLY a minimal JSON patch object containing ONLY the modified keys (e.g. {"answer":"...","because":[...],"uncertainty":"..."}) to fix these exact issues using strictly observed evidence.`,
+        });
+      } else {
+        pendingPatchDraft = null;
+        messages.push({
+          role: 'user',
+          content: `Verification failed: ${lastVerifierErrors.join(' | ')}. Please correct and output ONLY valid JSON using strictly accurate placements, planets, signs, dates, and IDs observed in the tool outputs above.`,
+        });
+      }
     }
 
     // Zero-cliff recovery
@@ -1561,26 +1739,39 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
           'Maximum tool turns reached. Do NOT call any tools. Output ONLY your final grounded JSON answer using strictly the evidence IDs, planets, signs, and dates already observed above.',
       });
       turnsExecuted++;
+      const synthOnDelta = makeStreamDeltaHandler(maxTurns + 1);
       const synthResult = await (strongLlm ?? llm).runAgentTurn({
         systemPrompt,
         staticSystemPrompt,
+        profileSystemContext,
         dynamicSystemContext,
         messages: compactMessagesIfNeeded(messages),
-        tools: [],
+        tools: frozenTools,
+        toolChoice: 'none',
+        ...(synthOnDelta ? { onTextDelta: synthOnDelta } : {}),
         signal,
-        maxTokens: deep ? 4096 : 3072,
+        maxTokens: turnMaxTokens,
       });
       accumulateUsage(synthResult.usage);
       const verdict = validateAndAccept((synthResult.text ?? '').trim());
       if (verdict.ok) {
         finalComposed = verdict.answer;
+        if (routeDecision.lane !== 'conceptual' && verdict.answer.responseType === 'conceptual') {
+          routerMiss = true;
+        }
         emitTrace('answer', `Verified ${verdict.answer.responseType} answer (final synthesis)`);
       } else {
         lastVerifierErrors = verdict.errors;
       }
     }
 
-    // Stage 4: Adversarial Critic Pass (monotonically improves accuracy on deep/compound/contradictory readings)
+    // Stage 4: Risk-Gated Adversarial Critic Pass (skips routine High-confidence single-domain runs)
+    const HIGH_STAKES_CRITIC_SKILLS = new Set<string>([
+      'longevity_vulnerability',
+      'health_vitality',
+      'remedies_guidance',
+      'birthtime_sensitivity',
+    ]);
     const convReports = server.getConvergenceReports();
     const shouldRunCritic =
       enableCritic &&
@@ -1589,8 +1780,9 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
       !signal?.aborted &&
       (Boolean(deep) ||
         routeDecision.lane === 'skill_compound' ||
-        routeDecision.timescale === 'annual_window' ||
-        convReports.some((r) => r.mustDisclose.length > 0 || r.confidenceGrade !== 'High'));
+        verifierRetries > 0 ||
+        HIGH_STAKES_CRITIC_SKILLS.has(routeDecision.primarySkill.id) ||
+        convReports.some((r) => r.mustDisclose.some((m) => m.severity === 'critical')));
 
     if (shouldRunCritic && finalComposed) {
       criticTriggered = true;
@@ -1605,19 +1797,41 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
       });
       accumulateUsage(criticRes.usage);
       if (!criticRes.approved && criticRes.revisedAnswer) {
-        const recheck = verifyComposedAnswer(
+        const criticOpts = {
+          engineSession,
+          userQuestion: question,
+          convergenceReports: convReports,
+          originalLane: routeDecision.lane,
+        };
+        let recheck = verifyComposedAnswer(
           criticRes.revisedAnswer,
           server.getObservedEvidence(),
           server.getScannedWindows(),
           ws,
-          {
-            engineSession,
-            userQuestion: question,
-            convergenceReports: convReports,
-          },
+          criticOpts,
         );
-        if (recheck.valid) {
-          finalComposed = recheck.repairedAnswer ?? criticRes.revisedAnswer;
+        let acceptedRev = recheck.valid ? (recheck.repairedAnswer ?? criticRes.revisedAnswer) : undefined;
+        if (!recheck.valid) {
+          const autoCritic = autoRepairComposedAnswer(
+            criticRes.revisedAnswer,
+            server.getObservedEvidence(),
+            server.getScannedWindows(),
+            ws,
+            criticOpts,
+          );
+          if (autoCritic.changed) {
+            recheck = verifyComposedAnswer(
+              autoCritic.repaired,
+              server.getObservedEvidence(),
+              server.getScannedWindows(),
+              ws,
+              criticOpts,
+            );
+            if (recheck.valid) acceptedRev = recheck.repairedAnswer ?? autoCritic.repaired;
+          }
+        }
+        if (recheck.valid && acceptedRev) {
+          finalComposed = acceptedRev;
           criticRevised = true;
           emitTrace('trace', `Adversarial Critic caught ${criticRes.flaws.length} flaw(s) and verified revised answer`);
         }
@@ -1660,12 +1874,14 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
       ),
     };
   } catch (err: any) {
-    emitTrace('fallback', `LLM unavailable (${err?.message ?? 'error'}); falling back to Level 2 reading`);
+    const errMsg = err?.message ? String(err.message) : 'LLM error';
+    emitTrace('fallback', `LLM unavailable (${errMsg}); falling back to Level 2 reading`);
     return {
       mode: 'level2_fallback',
       trace,
       observedEvidenceIds: Array.from(server.getObservedEvidence().ids),
       activeSkills: Array.from(activeSkillIds),
+      verifierErrors: [errMsg],
       metrics: buildMetrics(),
       response: buildLevel2Fallback(
         ws,

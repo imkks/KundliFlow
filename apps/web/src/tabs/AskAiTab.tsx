@@ -4,12 +4,12 @@ import {
   Loader2,
   Trash2,
   Target,
-  RefreshCw,
   ArrowUpRight,
+  ArrowLeft,
   Calendar,
   CheckCircle2,
-  Sparkles,
-  BookOpen,
+  MessageSquare,
+  Compass,
 } from 'lucide-react';
 import {
   calculateVargaSign,
@@ -21,120 +21,13 @@ import {
 } from '@astro/engine';
 import { NorthIndianChart, type ChartPlacement } from '../components/NorthIndianChart.tsx';
 import { SouthIndianChart } from '../components/SouthIndianChart.tsx';
+import { AiReadingCard, type AiChatMessage } from '../components/AiReadingCard.tsx';
 import { AskStarIcon, getPlanetGlyph } from '../components/StudioIcons.tsx';
 import { useReading } from '../context/ReadingContext.tsx';
 import { API_BASE_URL } from '../config.ts';
 import { authHeaders } from '../services/apiClient.ts';
 
-interface ChatMessage {
-  id: string;
-  role: 'user' | 'assistant';
-  text: string;
-  timestamp: string;
-  retryQuestion?: string;
-  mode?: string;
-  because?: { claim: string; evidenceIds: string[] }[];
-  timing?: { windowId: string; startUtc: string; endUtc: string; summary: string }[];
-  uncertainty?: string;
-  reflect?: string;
-  followUps?: string[];
-  steps?: string[];
-  error?: boolean;
-}
-
-/**
- * Lightweight, XSS-safe inline formatter for paragraphs, `- ` bullets, and `**bold**` spans.
- */
-function renderInlineBold(text: string): React.ReactNode {
-  const parts = text.split(/(\*\*[^*]+\*\*)/g);
-  return parts.map((part, idx) => {
-    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
-      return (
-        <strong key={idx} style={{ color: 'var(--text-main)', fontWeight: 600 }}>
-          {part.slice(2, -2)}
-        </strong>
-      );
-    }
-    return <React.Fragment key={idx}>{part}</React.Fragment>;
-  });
-}
-
-function renderFormattedProse(text: string): React.ReactNode {
-  const lines = text.split('\n');
-  const blocks: React.ReactNode[] = [];
-  let bulletGroup: string[] = [];
-
-  const flushBullets = (keyPrefix: string) => {
-    if (bulletGroup.length === 0) return;
-    blocks.push(
-      <ul
-        key={`ul-${keyPrefix}`}
-        style={{
-          margin: '6px 0 8px 0',
-          padding: 0,
-          listStyle: 'none',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 7,
-        }}
-      >
-        {bulletGroup.map((item, idx) => (
-          <li
-            key={idx}
-            style={{
-              display: 'grid',
-              gridTemplateColumns: '12px minmax(0, 1fr)',
-              gap: 8,
-              alignItems: 'start',
-              padding: '7px 11px',
-              borderRadius: 8,
-              background: 'var(--surface-panel)',
-              border: '1px solid var(--border-subtle)',
-            }}
-          >
-            <span style={{ color: 'var(--gold)', fontWeight: 700, lineHeight: 1.55 }}>•</span>
-            <span style={{ lineHeight: 1.6 }}>{renderInlineBold(item)}</span>
-          </li>
-        ))}
-      </ul>,
-    );
-    bulletGroup = [];
-  };
-
-  lines.forEach((rawLine, i) => {
-    const trimmed = rawLine.trim();
-    if (!trimmed) {
-      flushBullets(`empty-${i}`);
-      return;
-    }
-    if (/^[-•*]\s+/.test(trimmed)) {
-      bulletGroup.push(trimmed.replace(/^[-•*]\s+/, ''));
-      return;
-    }
-    flushBullets(`p-${i}`);
-    blocks.push(
-      <p key={`p-${i}`} style={{ margin: '0 0 8px 0', lineHeight: 1.68 }}>
-        {renderInlineBold(trimmed)}
-      </p>,
-    );
-  });
-  flushBullets('end');
-  return blocks;
-}
-
-function getTimingBadgeStyle(summary: string): { label: string; color: string; bg: string } {
-  const s = summary.toLowerCase();
-  if (s.includes('peak') || s.includes('breakthrough') || s.includes('double transit')) {
-    return { label: 'PEAK', color: 'var(--teal)', bg: 'rgba(45, 212, 191, 0.12)' };
-  }
-  if (s.includes('caution') || s.includes('consolidat') || s.includes('brake') || s.includes('6/8')) {
-    return { label: 'CAUTION', color: 'var(--amber)', bg: 'rgba(245, 158, 11, 0.12)' };
-  }
-  if (s.includes('inflection') || s.includes('ingress') || s.includes('shift') || s.includes('transition')) {
-    return { label: 'INFLECTION', color: 'var(--gold)', bg: 'rgba(212, 175, 55, 0.12)' };
-  }
-  return { label: 'PHASE', color: 'var(--periwinkle)', bg: 'rgba(148, 163, 255, 0.12)' };
-}
+type ChatMessage = AiChatMessage;
 
 const CHAT_STORAGE_PREFIX = 'astro_copilot_chat_v2_';
 
@@ -274,8 +167,14 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
   const [deepMode, setDeepMode] = useState<boolean>(isQuant);
   const [sending, setSending] = useState(false);
   const [liveSteps, setLiveSteps] = useState<Array<{ id: string; text: string; kind: string }>>([]);
+  const [streamingPreview, setStreamingPreview] = useState<{
+    headline?: string;
+    verdict?: { label: string; tone?: string; confidence?: string };
+    answer?: string;
+  } | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [evidenceVarga, setEvidenceVarga] = useState<'D1' | 'D9' | 'D10'>('D1');
+  const [mobilePane, setMobilePane] = useState<'chat' | 'chart'>('chat');
 
   const storageKey = `${CHAT_STORAGE_PREFIX}${profileId ?? 'guest'}`;
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -316,6 +215,9 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
               text: m.content ?? '',
               timestamp: m.createdAt ? new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
               mode: m.structured?.mode,
+              headline: typeof resp?.headline === 'string' && resp.headline.trim() ? resp.headline : undefined,
+              verdict: resp?.verdict,
+              highlights: resp?.highlights,
               because: Array.isArray(resp?.because) ? resp.because : undefined,
               timing: Array.isArray(resp?.timing) ? resp.timing : undefined,
               uncertainty: typeof resp?.uncertainty === 'string' && resp.uncertainty.trim() ? resp.uncertainty : undefined,
@@ -376,6 +278,7 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
   const sendQuestion = async (rawQ?: string) => {
     const q = (rawQ ?? input).trim();
     if (!q || sending) return;
+    setMobilePane('chat');
 
     const detected = detectChartContextFromText(q);
     if (detected.house) setSelectedHouse(detected.house);
@@ -441,6 +344,8 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
                 const payload = JSON.parse(jsonStr);
                 if (currentEvent === 'result') {
                   finalData = payload;
+                } else if (currentEvent === 'partial' && payload?.data) {
+                  setStreamingPreview(payload.data);
                 } else if (currentEvent === 'error') {
                   throw new Error(payload?.error || 'Stream error');
                 } else if (payload?.message) {
@@ -474,6 +379,9 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
         text: answerText,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         mode: data.mode,
+        headline: typeof resp.headline === 'string' && resp.headline.trim() ? resp.headline : undefined,
+        verdict: resp.verdict,
+        highlights: resp.highlights,
         because: resp.because,
         timing: resp.timing,
         uncertainty: typeof resp.uncertainty === 'string' && resp.uncertainty.trim() ? resp.uncertainty : undefined,
@@ -497,6 +405,7 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
     } finally {
       setSending(false);
       setLiveSteps([]);
+      setStreamingPreview(null);
     }
   };
 
@@ -546,17 +455,20 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
     <div className="ask-split">
       {/* LEFT PANE: Grounded Jyotish Dialogue */}
       <section
+        className={`ask-chat-pane ${mobilePane !== 'chat' ? 'is-mobile-hidden' : ''}`}
         style={{
           display: 'flex',
           flexDirection: 'column',
           minHeight: 0,
           height: '100%',
+          overflow: 'hidden',
           borderRight: '1px solid var(--border-subtle)',
           background: 'var(--bg-canvas)',
         }}
       >
         {/* Conversation Control Strip */}
         <div
+          className="ask-control-strip"
           style={{
             padding: '10px 22px',
             borderBottom: '1px solid var(--border-subtle)',
@@ -565,20 +477,45 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
             justifyContent: 'space-between',
             gap: 10,
             flexWrap: 'wrap',
+            flexShrink: 0,
             background: 'rgba(12, 13, 18, 0.65)',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <AskStarIcon size={16} style={{ color: 'var(--gold)' }} />
-            <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-main)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+            <AskStarIcon size={16} style={{ color: 'var(--gold)', flexShrink: 0 }} />
+            <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-main)', whiteSpace: 'nowrap' }}>
               Jyotish Copilot
             </span>
-            <span className="mono-num" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+            <span className="mono-num ask-desktop-inline" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
               · {profileName.split(' ')[0]}
             </span>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6, flexWrap: 'wrap' }}>
+            {/* Mobile / Tablet Pane Toggle so chart never buries the chat composer */}
+            <div className="lens-switcher ask-mobile-only" style={{ padding: 2 }} role="tablist" aria-label="Switch between Chat and Chart">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobilePane === 'chat'}
+                onClick={() => setMobilePane('chat')}
+                className={`lens-btn ${mobilePane === 'chat' ? 'active-standard' : ''}`}
+                style={{ minHeight: 22, padding: '2px 8px', fontSize: 11 }}
+              >
+                <MessageSquare size={11} /> Chat
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobilePane === 'chart'}
+                onClick={() => setMobilePane('chart')}
+                className={`lens-btn ${mobilePane === 'chart' ? 'active-detailed' : ''}`}
+                style={{ minHeight: 22, padding: '2px 8px', fontSize: 11 }}
+              >
+                <Compass size={11} /> Chart · H{selectedHouse}
+              </button>
+            </div>
+
             <div className="lens-switcher" style={{ padding: 2 }}>
               <button
                 type="button"
@@ -594,7 +531,7 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
                 className={`lens-btn ${deepMode || isQuant ? 'active-detailed' : ''}`}
                 style={{ minHeight: 22, padding: '2px 9px', fontSize: 11 }}
               >
-                ✦ Deep Jyotish
+                ✦ Deep<span className="ask-desktop-inline"> Jyotish</span>
               </button>
             </div>
 
@@ -602,9 +539,11 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
               type="button"
               onClick={() => openLifeEventModal()}
               className="btn btn-outline"
-              style={{ padding: '4px 10px', fontSize: 11.5 }}
+              style={{ padding: '4px 9px', fontSize: 11.5 }}
+              title="Validate Past or Future Event Date"
             >
-              <Calendar size={12} style={{ color: 'var(--teal)' }} /> Validate Date
+              <Calendar size={12} style={{ color: 'var(--teal)' }} />
+              <span className="ask-desktop-inline"> Validate Date</span>
             </button>
 
             {messages.length > 0 && (
@@ -622,9 +561,12 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
 
         {/* Scrollable Dialogue Area */}
         <div
+          className="ask-dialogue-scroll"
           style={{
-            flex: 1,
+            flex: '1 1 0%',
+            minHeight: 0,
             overflowY: 'auto',
+            WebkitOverflowScrolling: 'touch',
             padding: '22px 26px',
             display: 'flex',
             flexDirection: 'column',
@@ -632,12 +574,12 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
           }}
         >
           {messages.length === 0 ? (
-            <div style={{ margin: 'auto 0', maxWidth: 640, display: 'flex', flexDirection: 'column', gap: 20 }}>
+            <div style={{ margin: 'auto 0', maxWidth: 640, display: 'flex', flexDirection: 'column', gap: 18 }}>
               <div>
                 <div className="eyebrow" style={{ color: 'var(--gold)', marginBottom: 8 }}>
                   GROUNDED IN YOUR VERIFIED EPHEMERIS
                 </div>
-                <h2 className="editorial-title" style={{ fontSize: 30, lineHeight: 1.22, color: 'var(--text-main)' }}>
+                <h2 className="editorial-title ask-welcome-title" style={{ fontSize: 30, lineHeight: 1.22, color: 'var(--text-main)' }}>
                   Ask anything about your chart, timing, or a turning point in life.
                 </h2>
                 <p style={{ marginTop: 8, fontSize: 13.5, lineHeight: 1.6, color: 'var(--text-secondary)' }}>
@@ -708,184 +650,22 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
                     <div style={{ fontSize: 14, lineHeight: 1.55, color: 'var(--text-main)' }}>{msg.text}</div>
                   </div>
                 ) : (
-                  <article style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 12 }}>
-                    {/* Monospace verification trace */}
-                    {msg.steps && msg.steps.length > 0 && (
-                      <div
-                        className="mono-num"
-                        style={{
-                          padding: '7px 12px',
-                          borderRadius: 8,
-                          background: 'var(--surface-panel)',
-                          border: '1px solid var(--border-subtle)',
-                          fontSize: 11,
-                          color: 'var(--teal)',
-                          display: 'flex',
-                          flexWrap: 'wrap',
-                          gap: '6px 14px',
-                        }}
-                      >
-                        {msg.steps.slice(0, 4).map((s, idx) => (
-                          <span key={idx}>✓ {s}</span>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* Main editorial prose (formatted paragraphs, timeline bullets & bold emphasis) */}
-                    <div
-                      style={{
-                        fontSize: 14.5,
-                        lineHeight: 1.68,
-                        color: msg.error ? 'var(--amber)' : 'var(--text-main)',
-                      }}
-                    >
-                      {msg.error ? msg.text : renderFormattedProse(msg.text)}
-                    </div>
-
-                    {/* Structured Synthesis Card (CHART BASIS / TIMING / NUANCE / REFLECT) */}
-                    {(msg.because?.length || msg.timing?.length || msg.uncertainty || msg.reflect) && (
-                      <div
-                        style={{
-                          borderRadius: 10,
-                          background: 'var(--surface-panel)',
-                          border: '1px solid var(--border-subtle)',
-                          overflow: 'hidden',
-                        }}
-                      >
-                        {msg.because && msg.because.length > 0 && (
-                          <div style={{ padding: '12px 15px', borderBottom: msg.timing?.length || msg.uncertainty || msg.reflect ? '1px solid var(--border-subtle)' : 'none', display: 'grid', gridTemplateColumns: '92px minmax(0,1fr)', gap: 12 }}>
-                            <div className="mono-num" style={{ fontSize: 10.5, color: 'var(--gold)', fontWeight: 600, paddingTop: 2 }}>
-                              ┃ CHART BASIS
-                            </div>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                              {msg.because.slice(0, 4).map((b, i) => (
-                                <div key={i} style={{ fontSize: 13, lineHeight: 1.5, color: 'var(--text-secondary)' }}>
-                                  <span>{b.claim}</span>
-                                  {b.evidenceIds?.length > 0 && (
-                                    <span style={{ display: 'inline-flex', gap: 5, marginLeft: 6, flexWrap: 'wrap' }}>
-                                      {b.evidenceIds.slice(0, 2).map((evId) => (
-                                        <button
-                                          key={evId}
-                                          type="button"
-                                          className="citation-chip"
-                                          onClick={() => {
-                                            const ctx = detectChartContextFromText(`${b.claim} ${evId}`);
-                                            if (ctx.house) setSelectedHouse(ctx.house);
-                                            if (ctx.planet) setSelectedPlanet(ctx.planet);
-                                            if (ctx.varga) setEvidenceVarga(ctx.varga);
-                                          }}
-                                        >
-                                          {evId}
-                                        </button>
-                                      ))}
-                                    </span>
-                                  )}
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-
-                        {msg.timing && msg.timing.length > 0 && (
-                          <div style={{ padding: '12px 15px', borderBottom: msg.uncertainty || msg.reflect ? '1px solid var(--border-subtle)' : 'none', display: 'grid', gridTemplateColumns: '92px minmax(0,1fr)', gap: 12 }}>
-                            <div className="mono-num" style={{ fontSize: 10.5, color: 'var(--teal)', fontWeight: 600, paddingTop: 2 }}>
-                              ┃ TIMING
-                            </div>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                              {msg.timing.slice(0, 4).map((t) => {
-                                const badge = getTimingBadgeStyle(t.summary);
-                                return (
-                                  <div key={t.windowId} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: 7, flex: '1 1 220px', flexWrap: 'wrap' }}>
-                                      <span
-                                        className="mono-num"
-                                        style={{
-                                          fontSize: 9.5,
-                                          fontWeight: 700,
-                                          padding: '2px 6px',
-                                          borderRadius: 4,
-                                          color: badge.color,
-                                          background: badge.bg,
-                                          letterSpacing: '0.04em',
-                                        }}
-                                      >
-                                        {badge.label}
-                                      </span>
-                                      <span style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.45 }}>{t.summary}</span>
-                                    </div>
-                                    <span className="teal-badge mono-num" style={{ fontSize: 10.5, whiteSpace: 'nowrap' }}>
-                                      {String(t.startUtc).slice(0, 10)} → {String(t.endUtc).slice(0, 10)}
-                                    </span>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        )}
-
-                        {msg.uncertainty && (
-                          <div style={{ padding: '11px 15px', borderBottom: msg.reflect ? '1px solid var(--border-subtle)' : 'none', display: 'grid', gridTemplateColumns: '92px minmax(0,1fr)', gap: 12 }}>
-                            <div className="mono-num" style={{ fontSize: 10.5, color: 'var(--amber)', fontWeight: 600, paddingTop: 2 }}>
-                              ┃ NUANCE
-                            </div>
-                            <div style={{ fontSize: 12.8, lineHeight: 1.55, color: 'var(--text-secondary)' }}>
-                              {msg.uncertainty}
-                            </div>
-                          </div>
-                        )}
-
-                        {msg.reflect && (
-                          <div style={{ padding: '12px 15px', display: 'grid', gridTemplateColumns: '92px minmax(0,1fr)', gap: 12 }}>
-                            <div className="mono-num" style={{ fontSize: 10.5, color: 'var(--periwinkle)', fontWeight: 600, paddingTop: 2 }}>
-                              ┃ REFLECT
-                            </div>
-                            <div style={{ fontFamily: 'var(--font-serif)', fontStyle: 'italic', fontSize: 14.5, color: 'var(--text-main)' }}>
-                              “{msg.reflect}”
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Action & Follow-Up Row */}
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-                      {msg.followUps?.slice(0, 3).map((fu, idx) => (
-                        <button
-                          key={idx}
-                          type="button"
-                          onClick={() => sendQuestion(fu)}
-                          className="btn btn-outline"
-                          style={{ fontSize: 11.5, padding: '5px 11px', borderRadius: 999 }}
-                        >
-                          <Sparkles size={11} style={{ color: 'var(--gold)' }} /> {fu}
-                        </button>
-                      ))}
-                      {msg.error && msg.retryQuestion && (
-                        <button
-                          type="button"
-                          onClick={() => sendQuestion(msg.retryQuestion)}
-                          className="btn btn-brass-soft"
-                          style={{ fontSize: 11.5 }}
-                        >
-                          <RefreshCw size={12} /> Retry
-                        </button>
-                      )}
-                      {msg.mode === 'level2_fallback' && onOpenDossier && (
-                        <button type="button" onClick={onOpenDossier} className="btn btn-outline" style={{ fontSize: 11.5 }}>
-                          Export Full LLM Dossier
-                        </button>
-                      )}
-                      {!msg.error && (
-                        <button
-                          type="button"
-                          onClick={() => setActiveTab('journal')}
-                          style={{ fontSize: 11.5, color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 6px' }}
-                        >
-                          <BookOpen size={11} /> Save note in Journal
-                        </button>
-                      )}
-                    </div>
-                  </article>
+                  <AiReadingCard
+                    msg={msg}
+                    isQuant={isQuant}
+                    onSendFollowUp={(q) => sendQuestion(q)}
+                    onCitationClick={(claim, evId) => {
+                      const ctx = detectChartContextFromText(`${claim} ${evId}`);
+                      if (ctx.house) setSelectedHouse(ctx.house);
+                      if (ctx.planet) setSelectedPlanet(ctx.planet);
+                      if (ctx.varga) setEvidenceVarga(ctx.varga);
+                      if (typeof window !== 'undefined' && window.matchMedia('(max-width: 1120px)').matches) {
+                        setMobilePane('chart');
+                      }
+                    }}
+                    onOpenJournal={() => setActiveTab('journal')}
+                    onOpenDossier={onOpenDossier}
+                  />
                 )}
               </div>
             ))
@@ -905,8 +685,18 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--gold)', fontWeight: 600 }}>
-                <Loader2 size={13} className="spin" /> Tracing chart evidence…
+                <Loader2 size={13} className="spin" /> {streamingPreview?.answer ? 'Streaming & verifying citations…' : 'Tracing chart evidence…'}
               </div>
+              {streamingPreview?.headline && (
+                <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text-main)', marginTop: 2 }}>
+                  {streamingPreview.headline}
+                </div>
+              )}
+              {streamingPreview?.answer && (
+                <div style={{ fontSize: 12.5, lineHeight: 1.55, color: 'var(--text-secondary)', whiteSpace: 'pre-wrap' }}>
+                  {streamingPreview.answer}
+                </div>
+              )}
               {liveSteps.map((s) => (
                 <div key={s.id} className="mono-num" style={{ fontSize: 11, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 6 }}>
                   <CheckCircle2 size={11} style={{ color: 'var(--teal)' }} /> {s.text}
@@ -919,7 +709,15 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
         </div>
 
         {/* Anchored Bottom Glassmorphic Composer */}
-        <div style={{ padding: '14px 22px 16px', borderTop: '1px solid var(--border-subtle)', background: 'var(--bg-rail)' }}>
+        <div
+          className="ask-composer-bar"
+          style={{
+            padding: '14px 22px 16px',
+            borderTop: '1px solid var(--border-subtle)',
+            background: 'var(--bg-rail)',
+            flexShrink: 0,
+          }}
+        >
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -939,18 +737,23 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
               type="button"
               onClick={() => openLifeEventModal()}
               className="btn btn-outline"
-              style={{ padding: '5px 10px', fontSize: 11.5, borderRadius: 8 }}
+              style={{ padding: '6px 9px', fontSize: 11.5, borderRadius: 8, flexShrink: 0 }}
               title="Pick a life event date to analyze"
+              aria-label="Pick a life event date to analyze"
             >
-              <Target size={12} style={{ color: 'var(--teal)' }} /> Event Date
+              <Target size={13} style={{ color: 'var(--teal)' }} />
+              <span className="ask-desktop-inline"> Event Date</span>
             </button>
             <input
               type="text"
+              className="ask-composer-input"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask about your chart, career timing, transits, or a life event…"
+              onFocus={() => setTimeout(() => endRef.current?.scrollIntoView({ block: 'nearest' }), 180)}
+              placeholder="Ask about your chart, career, transits…"
               style={{
                 flex: 1,
+                minWidth: 0,
                 background: 'transparent',
                 border: 'none',
                 outline: 'none',
@@ -963,8 +766,8 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
               disabled={sending || !input.trim()}
               aria-label="Send question"
               style={{
-                width: 34,
-                height: 34,
+                width: 36,
+                height: 36,
                 borderRadius: '50%',
                 background: sending || !input.trim() ? 'var(--surface-elevated)' : 'var(--gold)',
                 color: sending || !input.trim() ? 'var(--text-muted)' : '#161106',
@@ -978,7 +781,7 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
               {sending ? <Loader2 size={15} className="spin" /> : <Send size={14} />}
             </button>
           </form>
-          <div className="mono-num" style={{ marginTop: 7, display: 'flex', justifyContent: 'space-between', fontSize: 10.5, color: 'var(--text-muted)' }}>
+          <div className="mono-num ask-composer-meta" style={{ marginTop: 7, display: 'flex', justifyContent: 'space-between', fontSize: 10.5, color: 'var(--text-muted)' }}>
             <span>Grounded in Parashara Hora Shastra · Swiss Ephemeris · SAV</span>
             <span>Enter to send</span>
           </div>
@@ -987,21 +790,33 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
 
       {/* RIGHT PANE: Live Synchronized Chart & Evidence Canvas */}
       <aside
+        className={`ask-evidence-pane ${mobilePane !== 'chart' ? 'is-mobile-hidden' : ''}`}
         style={{
           display: 'flex',
           flexDirection: 'column',
           minHeight: 0,
           height: '100%',
           overflowY: 'auto',
+          WebkitOverflowScrolling: 'touch',
           background: '#0d0e14',
           padding: '16px 22px 20px',
           gap: 16,
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-            <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--gold)' }} />
-            <span className="eyebrow" style={{ color: 'var(--text-secondary)' }}>Live Referenced Evidence</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <button
+              type="button"
+              onClick={() => setMobilePane('chat')}
+              className="btn btn-brass-soft ask-mobile-only"
+              style={{ padding: '4px 10px', fontSize: 11.5 }}
+            >
+              <ArrowLeft size={12} /> Chat
+            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+              <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--gold)' }} />
+              <span className="eyebrow" style={{ color: 'var(--text-secondary)' }}>Live Referenced Evidence</span>
+            </div>
           </div>
           <div className="lens-switcher" style={{ padding: 2 }}>
             {(['D1', 'D10', 'D9'] as const).map((v) => (
@@ -1064,7 +879,7 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
         </div>
 
         {/* Synchronized Bottom Evidence Cards */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
+        <div className="ask-evidence-cards">
           <div className="bento-panel" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 6 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span className="mono-num" style={{ fontSize: 10.5, color: 'var(--gold)' }}>

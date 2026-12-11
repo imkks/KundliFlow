@@ -1038,12 +1038,15 @@ export async function buildForwardTimeline(
   };
 }
 
+export type ConvergenceMode = 'natal_only' | 'full';
+
 export async function computeDomainConvergenceMatrix(
   ws: ChartWorkspace,
   engineSession: EngineSession,
   domainSkillId: string,
-  opts: { targetYear?: number; includeAnnual?: boolean; referenceDateIso?: string } = {},
+  opts: { targetYear?: number; includeAnnual?: boolean; referenceDateIso?: string; mode?: ConvergenceMode } = {},
 ): Promise<DomainConvergenceReport> {
+  const mode: ConvergenceMode = opts.mode ?? 'full';
   const contract = SKILL_DOMAIN_CONTRACTS[domainSkillId] ?? SKILL_DOMAIN_CONTRACTS.personality_strengths!;
   const natal = engineSession.natal;
   const lagnaIdx = natal.lagna?.signIndex ?? 0;
@@ -1321,6 +1324,51 @@ export async function computeDomainConvergenceMatrix(
   const moonSignIdx = natal.grahas.moon.signIndex;
   const moonTargetSign = SIGN_IDS[(moonSignIdx + primaryHouse - 1) % 12]!;
   const threePlaneSummary = `Lagna H${primaryHouse} (${SIGN_IDS[hSignIdx]}, lord ${hLord}) [objective] vs ${contract.keyArudha} in ${keyArudhaItem?.arudhaSign ?? alSign} (AL=${alSign}) [external perception] vs Moon H${primaryHouse} (${moonTargetSign}) [emotional experience].`;
+
+  // --- Fast Return in natal_only mode (skips Multi-Dasha, Double Transit, Varshaphal & Forward Timeline) ---
+  if (mode === 'natal_only') {
+    let natalConf: DomainConvergenceReport['confidenceGrade'] =
+      promiseScore >= 72 ? 'High' : promiseScore >= 52 ? 'Moderate' : 'Conditional';
+    if (promiseVerdict === 'Weak' || cuspFlagged || mustDisclose.some((m) => m.severity === 'critical')) {
+      if (natalConf === 'High') natalConf = 'Moderate';
+      if (promiseVerdict === 'Weak') natalConf = 'Conditional';
+    }
+    return {
+      skillId: domainSkillId,
+      label: contract.label,
+      targetVarga,
+      primaryHouse,
+      natalPromise: {
+        verdict: promiseVerdict,
+        score: promiseScore,
+        supporting,
+        opposing,
+        summary: `Natal Promise [${contract.label}]: ${promiseVerdict} (${promiseScore}/100). Supporting: ${
+          supporting.slice(0, 3).join('; ') || 'standard baseline'
+        }. Opposing: ${opposing.slice(0, 3).join('; ') || 'no major structural blocks'}.`,
+      },
+      dashaConvergence: {
+        verdict: 'Partial',
+        alignedSystems: 0,
+        totalSystems: 0,
+        details: [],
+        summary: 'Skipped in natal_only mode (non-predictive portrait).',
+      },
+      transitGate: {
+        verdict: 'Blocked',
+        doubleTransitActive: false,
+        savGateBlocked: false,
+        summary: 'Skipped in natal_only mode.',
+      },
+      threePlaneSummary,
+      mustDisclose,
+      confidenceGrade: natalConf,
+      confidenceReason: `Natal-Only Promise=${promiseVerdict}(${promiseScore}/100)${
+        cuspFlagged ? ', borderline Varga cusp' : ''
+      }${mustDisclose.length ? `, ${mustDisclose.length} mandatory caveat(s)` : ''}.`,
+      forbiddenGemstonePlanets,
+    };
+  }
 
   // --- Layer 2: Multi-Dasha Convergence (Vimshottari + Varga Narayana/Sudasa/Drigdasa/Shoola + Sudarshana) ---
   let alignedSystems = 0;
