@@ -1,14 +1,17 @@
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { createKnowledgeBase } from '../src/store.js';
 
 const ROOT_DIR = path.resolve(__dirname, '../../..');
 const TOPICS_PATH = path.join(ROOT_DIR, 'packages/content/topics/topics.yaml');
-const CONCEPTS_PATH = path.join(ROOT_DIR, 'packages/content/kb/concepts.yaml');
-const NAKSHATRAS_PATH = path.join(ROOT_DIR, 'packages/content/kb/nakshatras.yaml');
-const PRINCIPLES_PATH = path.join(ROOT_DIR, 'packages/content/kb/yogas_and_principles.yaml');
-const MEDICAL_PATH = path.join(ROOT_DIR, 'packages/content/kb/medical_astrology.yaml');
-const MUHURTA_PATH = path.join(ROOT_DIR, 'packages/content/kb/muhurta_principles.yaml');
+const KB_DIR = path.join(ROOT_DIR, 'packages/content/kb');
+const CONCEPTS_PATH = path.join(KB_DIR, 'concepts.yaml');
+const NAKSHATRAS_PATH = path.join(KB_DIR, 'nakshatras.yaml');
+const PRINCIPLES_PATH = path.join(KB_DIR, 'yogas_and_principles.yaml');
+const MEDICAL_PATH = path.join(KB_DIR, 'medical_astrology.yaml');
+const MUHURTA_PATH = path.join(KB_DIR, 'muhurta_principles.yaml');
 
 describe('L3-M1: packages/kb Knowledge Base & Topic Maps', () => {
   it('ingests topics and concepts, matches questions to topics, and enforces reviewed=1 gate', () => {
@@ -53,6 +56,48 @@ describe('L3-M1: packages/kb Knowledge Base & Topic Maps', () => {
       expect(results.some((r) => r.id === 'unreviewed.home')).toBe(false);
     } finally {
       kb.close();
+    }
+  });
+
+  it('syncs full distilled YAML directory with disk hash caching and porter-stemmed two-pass FTS5 retrieval', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'astro-kb-'));
+    const dbPath = path.join(tmpDir, 'kb.sqlite');
+    try {
+      const kb1 = createKnowledgeBase(dbPath);
+      const first = kb1.syncContentDirectory(KB_DIR, TOPICS_PATH);
+      expect(first.rebuilt).toBe(true);
+      expect(first.itemCount).toBeGreaterThanOrEqual(440);
+      expect(first.topicCount).toBeGreaterThanOrEqual(10);
+
+      // Precision two-pass + porter stemming + synonym group checks across all 4 books
+      const kujaHits = kb1.searchKnowledge('kuja dosha exception', { excludeType: 'exemplar_plan' }, 3);
+      expect(kujaHits.length).toBeGreaterThan(0);
+      expect(kujaHits.some((h) => h.id.includes('kuja') || h.text.toLowerCase().includes('kuja'))).toBe(true);
+
+      const kemadrumaHits = kb1.searchKnowledge('kemadruma cancellation', { excludeType: 'exemplar_plan' }, 2);
+      expect(kemadrumaHits[0]?.id).toBe('charak.yoga.chandra_kemadruma_bhanga');
+
+      const ariesHits = kb1.searchKnowledge('jupiter saturn', { sign: 'aries', excludeType: 'exemplar_plan' }, 3);
+      expect(ariesHits.some((h) => h.id === 'kn_rao.lagna.aries_gemini_jupiter_saturn_spoiling')).toBe(true);
+
+      const exemplarHits = kb1.searchKnowledge('marriage timing navamsha', { type: 'exemplar_plan' }, 2);
+      expect(exemplarHits.length).toBeGreaterThan(0);
+      expect(exemplarHits.every((h) => h.type === 'exemplar_plan')).toBe(true);
+
+      const tajakaHits = kb1.searchKnowledge('ithasala cancellation', { school: 'tajaka' }, 3);
+      expect(tajakaHits.length).toBeGreaterThan(0);
+      expect(tajakaHits.every((h) => h.school === 'tajaka')).toBe(true);
+      kb1.close();
+
+      // Re-opening same disk DB with unchanged content should reuse cached FTS5 index (rebuilt = false)
+      const kb2 = createKnowledgeBase(dbPath);
+      const second = kb2.syncContentDirectory(KB_DIR, TOPICS_PATH);
+      expect(second.rebuilt).toBe(false);
+      expect(second.itemCount).toBe(first.itemCount);
+      expect(kb2.topics.length).toBe(first.topicCount);
+      kb2.close();
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 });

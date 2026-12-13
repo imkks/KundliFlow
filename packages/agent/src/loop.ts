@@ -14,8 +14,10 @@ import {
   DEEP_AGENT_SYSTEM_PROMPT,
   PROMPT_VERSION,
   buildDeepAgentSystemPrompt,
+  buildWritingLayerGuidance,
   extractJsonObject,
   extractStreamingAnswerFields,
+  type WritingDepth,
 } from './llm.js';
 import {
   refineRouteWithLlmPlanner,
@@ -400,13 +402,18 @@ export const DEEP_AGENT_TOOLS: ToolDefinition[] = [
   },
   {
     name: 'search_knowledge',
-    description: 'Hybrid RAG search (FTS5 + Sanskrit/English synonyms) over classical Jyotish lore, houses, planets, yogas, and dashas.',
+    description:
+      'Precision FTS5 + Sanskrit/English synonym search over 440+ vetted classical Jyotish rules, cancellations (Bhanga), K.N. Rao empirical patterns, PVR synthesis, Charak medical/matching/Prashna, M.S. Mehta Tajaka, and master case exemplars.',
     parameters: {
       type: 'object',
       properties: {
         query: { type: 'string' },
         house: { type: 'number' },
         planet: { type: 'string' },
+        sign: { type: 'string' },
+        theme: { type: 'string' },
+        school: { type: 'string', enum: ['parashari', 'jaimini', 'tajaka'] },
+        type: { type: 'string', enum: ['rule_statement', 'concept_note', 'classical_ref', 'exemplar_plan', 'glossary'] },
         k: { type: 'number' },
       },
       required: ['query'],
@@ -714,6 +721,10 @@ async function executeToolCall(
         {
           ...(a.house ? { house: Number(a.house) } : {}),
           ...(a.planet ? { planet: String(a.planet) } : {}),
+          ...(a.sign ? { sign: String(a.sign) } : {}),
+          ...(a.theme ? { theme: String(a.theme) } : {}),
+          ...(a.school ? { school: String(a.school) } : {}),
+          ...(a.type ? { type: String(a.type) } : {}),
         },
         Number(a.k ?? 4),
       );
@@ -1059,6 +1070,7 @@ export interface RunDeepAgentOptions {
   strongLlm?: LlmClient;
   engineSession?: EngineSession;
   deep?: boolean;
+  depth?: WritingDepth;
   enablePrefetch?: boolean;
   enablePlanner?: boolean;
   enableCritic?: boolean;
@@ -1170,6 +1182,7 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
     strongLlm,
     engineSession,
     deep,
+    depth,
     enablePrefetch = true,
     enablePlanner = false,
     enableCritic = false,
@@ -1314,7 +1327,6 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
   if (
     !precomputedRoute &&
     enablePlanner &&
-    routeDecision.lane !== 'greeting' &&
     routeDecision.lane !== 'guardrail' &&
     !routeDecision.declineMessage
   ) {
@@ -1519,6 +1531,89 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
     }
   }
 
+  // Stage 1b: Knowledge Layer Prefetch (cache-safe dynamic block, <= 520 tokens; never pollutes Tier-1/Tier-2 KV prefix)
+  const effectiveKbQuery = [
+    routeDecision.rewrittenQuery ?? question,
+    routeDecision.lane !== 'conceptual' ? routeDecision.primarySkill.title : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  if (routeDecision.lane === 'conceptual') {
+    const conceptualHits = kb.searchKnowledge(effectiveKbQuery, { excludeType: 'exemplar_plan' }, 3);
+    if (conceptualHits.length > 0) {
+      prefetchedTools.push('kb_prefetch(conceptual)');
+      const kbLines = conceptualHits
+        .map((item) => {
+          const words = item.text.split(/\s+/);
+          const snippet = words.length > 125 ? `${words.slice(0, 125).join(' ')}…` : item.text;
+          return `[${item.id}] ${snippet}${item.source ? ` [Source: ${item.source}]` : ''}`;
+        })
+        .join('\n');
+      dynamicBlocks.push(`## Classical Treatise Reference (Knowledge Layer)\n${kbLines}`);
+    }
+  } else if (enablePrefetch && routeDecision.lane !== 'fast_lookup') {
+    const lagnaSign = String(
+      ws?.getFact?.('lagna.sign')?.args?.sign ?? engineSession?.natal.lagna?.sign ?? '',
+    ).toLowerCase();
+
+    const kbRuleHits = kb.searchKnowledge(effectiveKbQuery, { excludeType: 'exemplar_plan' }, 2);
+    // Add 1 Lagna-specific classical caveat if a relevant rule explicitly targets this Ascendant sign
+    if (lagnaSign && kbRuleHits.length < 3) {
+      const lagnaHits = kb.searchKnowledge(
+        `${effectiveKbQuery} ${lagnaSign}`,
+        { sign: lagnaSign, excludeType: 'exemplar_plan' },
+        1,
+      );
+      for (const lh of lagnaHits) {
+        if (!kbRuleHits.some((x) => x.id === lh.id)) kbRuleHits.push(lh);
+      }
+    }
+
+    if (kbRuleHits.length > 0) {
+      // Seed ONLY classical rule IDs (never prose corpus) so book citations verify cleanly without contaminating chart facts
+      server.seedObservedEvidence(
+        kbRuleHits.map((r) => r.id),
+        [],
+      );
+      prefetchedTools.push(`kb_prefetch(rules:${kbRuleHits.length})`);
+      const kbRuleLines = kbRuleHits
+        .slice(0, 2)
+        .map((item) => {
+          const words = item.text.split(/\s+/);
+          const snippet = words.length > 105 ? `${words.slice(0, 105).join(' ')}…` : item.text;
+          return `[${item.id}] ${snippet}${item.source ? ` [Source: ${item.source}]` : ''}`;
+        })
+        .join('\n');
+      dynamicBlocks.push(
+        `## Classical Treatise Rules & Cancellations (Knowledge Layer — Apply to Chart Evidence Above)\n${kbRuleLines}`,
+      );
+    }
+
+    // For deep / compound / timing / decision queries, inject 1 worked master reasoning blueprint (exemplar_plan)
+    const wantExemplar =
+      Boolean(deep) ||
+      routeDecision.lane === 'skill_compound' ||
+      routeDecision.intent === 'timing_prediction' ||
+      routeDecision.intent === 'decision';
+    if (wantExemplar) {
+      const exemplarHits = kb.searchKnowledge(effectiveKbQuery, { type: 'exemplar_plan' }, 1);
+      if (exemplarHits.length > 0) {
+        const ex = exemplarHits[0]!;
+        prefetchedTools.push('kb_prefetch(exemplar)');
+        const words = ex.text.split(/\s+/);
+        const snippet = words.length > 135 ? `${words.slice(0, 135).join(' ')}…` : ex.text;
+        dynamicBlocks.push(
+          `## Master Case Reasoning Pattern (Method Blueprint Only — Do NOT Reuse Example Planets/Dates)\n${snippet}${ex.source ? ` [Source: ${ex.source}]` : ''}`,
+        );
+      }
+    }
+  }
+
+  // Stage 1c: Writing Layer Voice & Depth Guidance (kept in dynamicBlocks so Tier-1/Tier-2 KV prefix remains invariant)
+  const effectiveWritingDepth: WritingDepth = depth ?? (deep ? 'detailed' : 'standard');
+  dynamicBlocks.push(buildWritingLayerGuidance(effectiveWritingDepth, routeDecision.lane === 'conceptual'));
+
   // Inject 4-Tier Enterprise Memory (Working Scratchpad + Semantic Episodic Recall + Analytical Verdicts + Preferences)
   if (threadScratchpad) {
     dynamicBlocks.push(`## Working Thread Scratchpad (Compressed Conversation State)\n${threadScratchpad.slice(0, 1200)}`);
@@ -1556,7 +1651,9 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
   const dynamicSystemContext = dynamicBlocks.join('\n\n');
   const systemPrompt =
     routeDecision.lane === 'conceptual'
-      ? CONCEPTUAL_SYSTEM_PROMPT
+      ? dynamicSystemContext
+        ? `${CONCEPTUAL_SYSTEM_PROMPT}\n\n${dynamicSystemContext}`
+        : CONCEPTUAL_SYSTEM_PROMPT
       : buildDeepAgentSystemPrompt(
           [profileSystemContext, dynamicSystemContext].filter(Boolean).join('\n\n'),
           deep,

@@ -1,17 +1,17 @@
 ---
 route_id: "R-18"
 module_name: "Master Multi-System Synthesis Workflows & Real-Life Few-Shot Reasoning Traces"
-dependencies: ["R-01", "R-02", "R-03", "R-04", "R-05", "R-06", "R-07", "R-08", "R-09", "R-10", "R-11", "R-12", "R-13", "R-14", "R-15", "R-16", "R-17", "R-19"]
+dependencies: ["R-01", "R-02", "R-03", "R-04", "R-05", "R-06", "R-07", "R-08", "R-09", "R-10", "R-11", "R-12", "R-13", "R-14", "R-15", "R-16", "R-17", "R-19", "R-20"]
 primary_source: "vedic_astro_textbook.pdf (PVR Ch. 13.4–13.5, p. 181–191; Part 6 Real-Life Examples 1–5, p. 497–514; Charts 87–96)"
-secondary_source: "Elements of Vedic Astrology (Charak Ch. I, XV, XVII–XIX) & K.N. Rao (Checklists I–III, 6-Way Dasha & Double Transit, R-19)"
-conflict_policy: "Never predict from a single isolated factor; always synthesize Static Promise (D1 + Varga + Checklists I–III) -> Macro Dasa -> Annual/Monthly Tajaka, SC & Double Transit -> Day/Hour Transits & 60-Hr Charts"
+secondary_source: "Elements of Vedic Astrology (Charak Ch. I, XV, XVII–XIX), K.N. Rao (R-19) & M.S. Mehta Varshaphala (R-20)"
+conflict_policy: "Never predict from a single isolated factor; always synthesize Static Promise (D1 + Varga + Checklists I–III) -> Macro Dasa -> Annual/Monthly Tajaka, Tri-Pataki/Dwi-Janma, SC & Double Transit -> Day/Hour Transits & 60-Hr Charts"
 ---
 
 # Master Synthesis Workflows & Real-Life Few-Shot Reasoning Traces
 
 ## 1. Core Concepts & Definitions
 
-* **The Composite Prediction Mandate (Charak Ch. I + PVR Ch. 13 & Part 6 + K.N. Rao):** A reliable astrological prediction requires **convergence across independent layers**. Static charts define *what is possible* (innate promise); Dasas define *when the window opens*; Tajaka/Sudarsana Chakra and **K.N. Rao's Double Transit of Saturn & Jupiter (`R-19`)** confirm *the specific year/month*; Gochara/Kakshya/60-Hour charts pinpoint *the exact week or day*.
+* **The Composite Prediction Mandate (Charak Ch. I + PVR Ch. 13 & Part 6 + K.N. Rao & M.S. Mehta):** A reliable astrological prediction requires **convergence across independent layers**. Static charts define *what is possible* (innate promise); Dasas define *when the window opens*; Tajaka/Sudarsana Chakra, **Tri-Pataki Chakra & Dwi-Janma (`R-20`)**, and **K.N. Rao's Double Transit of Saturn & Jupiter (`R-19`)** confirm *the specific year/month*; Gochara/Kakshya/60-Hour charts pinpoint *the exact week or day*.
 * **3-Layer Perspective Synthesis:** For every counseling query, simultaneously report:
   1. **Objective Reality** (from **Lagna** in target Varga).
   2. **Material Status / External Perception** (from **`AL`** & **Bhava Arudhas**).
@@ -29,7 +29,7 @@ Before running a domain prediction, execute **K.N. Rao's Checklists I–III (`R-
 6. **Check Yogas & Classical Rules (`R-09`, `R-19` + Charak Ch. XVII–XIX):** Detect active Raja/Dhana/Mahapurusha/Naabhasa/Tapaswi/Debilitated-`3/6/8` Raja Yogas, grade by orb & Dasavarga Amsabala, and adapt classical texts to modern contexts.
 
 ### 2.2 The 4-Stage Dynamic Timing Funnel
-1. **Stage 1 — Static Promise Gate:** Confirm the event is promised in **`D1` AND Target Varga** (e.g., `D9` for marriage, `D10` for career). *If unpromised, do not force a prediction from transits.*
+1. **Stage 1 — Static Promise Gate:** Confirm the event is promised in **`D1` AND Target Varga** (e.g., `D9` for marriage, `D10` for career). *If unpromised, do not force a prediction from transits or Annual Charts.*
 2. **Stage 2 — Macro Window (Multi-Year to Month):** Cross-check at least **2 independent Natal Dasas**:
    * *Mind / General:* **Vimsottari Dasa** (`MD/AD/PD` + Tripod of Life + **K.N. Rao's 6-Way Dasha Evaluation & Laghu/Madhya Parashari exceptions `R-19`** + Utpanna/Kshema/Adhana check).
    * *External Event:* **Varga Narayana Dasa** (`MD/AD/PD` in the domain Varga).
@@ -37,8 +37,11 @@ Before running a domain prediction, execute **K.N. Rao's Checklists I–III (`R-
 3. **Stage 3 — Annual, Monthly & Double Transit Confirmation:**
    * Verify **K.N. Rao's Double Transit of Saturn & Jupiter (`R-19` Sec. 2.1)** on the target house/lord (including retrograde acting from the previous sign), gated by **Ashtakavarga (`SAV >= 25–30`)**.
    * Check **Sudarsana Chakra Dasa** (`MD` year sign evaluated in Tajaka Annual chart).
-   * Cast **Tajaka Annual Chart (`D1` + Target Varga)**: verify relevant **Saham** (`Vivaha, Putra, Rajya, Karma, Paradesa, Vidya`), **Ithasala Yoga** (with retrograde/cancellation checks), **Muntha**, and **Varsheswara**.
-   * Narrow to month/week via **Varsha Narayana Dasa** (Muntha-seeded) and **Patyayini Dasa** (+ **Tajaka Monthly Chart**).
+   * Cast **Tajaka Annual Chart (`D1` + Target Varga)** and apply **`R-15` + `R-20`**:
+     * Run **K.N. Rao's 4-Point Varshaphala Check** (Lagna, Luminaries, `PVB` of non-Sun planets, Natal alignment).
+     * Flag **Dwi-Janma Year** (`Annual_Lagna == Birth_Lagna`) and compute **Tri-Pataki Chakra** Vedha on Lagna & Moon.
+     * Check **Punya Saham** first + domain **Saham** (`Vivaha, Putra, Rajya, Karma, Paradesa, Vidya`), **Ithasala/Eesarpha** with Year Lord/Lagna Lord, **Muntha** (+ half-year cross-check), and **Varsheswara**.
+     * Narrow to month/week via **Varsha Narayana Dasa**, **Patyayini Dasa**, **Mudda Dasa**, and **Annual Yogini Dasa** (+ **Tajaka Monthly Chart**).
 4. **Stage 4 — Exact Day/Hour Trigger:**
    * Verify **Gochara** (Jupiter/Saturn/Dasa-lord/Mars transits over natal houses/lords/Sahams) + **Divisional Transits** (`Natal Varga × Transit D1` & `Natal D1 × Transit Varga`).
    * Check **Kakshya/PAV**, **Vedha**, **Murthi**, **Latta**, **SBC**, and (for 1–2 day outcomes) **Tajaka Sixty-Hour Chart**.
@@ -48,17 +51,18 @@ Before running a domain prediction, execute **K.N. Rao's Checklists I–III (`R-
 ### Table 18A: Quick-Reference Event Confirmation Checklist
 | Event Type | Static Promise (`D1` + Varga) | Primary Natal Dasas | Annual / Double Transit Confirmers | Transit / Fine Triggers |
 | :--- | :--- | :--- | :--- | :--- |
-| **Marriage** | `D1` `7th`, `UL`, `Ven`, `DK` + `D9` `1st/7th/UL` (`1/7 & 4/10` + Mars/Ven in D9, `R-19`) | Vimsottari (`PD`) + `D9` Narayana (`Asc, UL, 3rd/8th from UL`) + Kalachakra | **Double Transit on `1/7`** + `D9` SC Dasa + `Vivaha Saham` + Ithasala (`L1/L7/Ven`) + Patyayini / `D9` Varsha Narayana | Transit Jup/Ven/L7 over `7th`, `L7`, `UL`, `D9` Lagna, `Vivaha Saham`; **Mars on natal Venus (`R-19`)** |
-| **Childbirth** | `D1` `5th`, `Jup`, `PK` + `D7` `1st/5th/11th` (odd/even child lord) | Vimsottari (`PD`) + `D7` Narayana (`MD/AD/PD`) | **Double Transit on `5th` or `9th`** + `Putra Saham` + Ithasala (`L1/Jup/L5`) + Patyayini / `D7` Varsha Narayana | Transit Jup + `D7` `5th` lord over `D7` `5th` house |
-| **Job Change / Promotion** | `D1` `10th`, `GL`, `AL` + `D10` `1st/5th/10th/AL/A10/GL` + `D10` `SAV` | Vimsottari (`PD`) + `D10` Narayana + Sudasa (`HL/GL/AL`) | **Double Transit on `10th/1st`** + Tajaka Annual & Monthly `D10` + `Karma/Rajya Saham` + `D10` Varsha Narayana | Transit Sat/Jup/Dasa lord in high `D10` BAV/SAV signs |
-| **Political Career / Elections** | `D1/D9/D10`: `Jup-Sun`, Gaja-Kesari, `Sat-10th`, `4th` (Parliament), `Rahu-Ketu`, `8th` (break), `12th` (`R-19`) | Vimsottari (`7th` lord / Sat `PD` = public entry) + `D10` Narayana + Sudasa | **Verify 6/10 non-political events first (`R-19`)** + **Double Transit on `10th/4th`** + Tajaka `Rajya Saham` | Transit Sat/Jup on `10th/4th/GL`; check political Maraka risk |
-| **Foreign Stay** | `D1` `9th/12th/Rahu` + `D4` `7th/9th/12th/Rahu` | Vimsottari + `D4` Narayana | `Paradesa/Jalapatana Saham` + `D4` Varsha Narayana | `Natal D4 × Transit D1` activating `9th/12th/Rahu`; `Desa` Nakshatra |
+| **Annual Forecast (Varshaphala)** | `D1` + Natal Dasha baseline | Active `MD/AD/PD` + Varga Narayana | `R-15` + `R-20`: 4-Point Check, **Tri-Pataki**, **Dwi-Janma**, **Punya Saham**, Muntha, Varsheswara, Annual Yogini | Patyayini, Mudda, Varsha Narayana, Monthly Tajaka |
+| **Marriage** | `D1` `7th`, `UL`, `Ven`, `DK` + `D9` `1st/7th/UL` (`1/7 & 4/10` + Mars/Ven in D9, `R-19`) | Vimsottari (`PD`) + `D9` Narayana (`Asc, UL, 3rd/8th from UL`) + Kalachakra | **Double Transit on `1/7`** + `D9` SC Dasa + `Vivaha Saham` + Ithasala (`L1/L7/Ven`) + Annual `7th` (`R-20`) | Transit Jup/Ven/L7 over `7th`, `L7`, `UL`, `D9` Lagna, `Vivaha Saham`; **Mars on natal Venus (`R-19`)** |
+| **Childbirth** | `D1` `5th`, `Jup`, `PK` + `D7` `1st/5th/11th` (odd/even child lord) | Vimsottari (`PD`) + `D7` Narayana (`MD/AD/PD`) | **Double Transit on `5th` or `9th`** + `Putra Saham` + Ithasala (`L1/Jup/L5`) + Annual `5th` (`R-20`) | Transit Jup + `D7` `5th` lord over `D7` `5th` house |
+| **Job Change / Promotion** | `D1` `10th`, `GL`, `AL` + `D10` `1st/5th/10th/AL/A10/GL` + `D10` `SAV` | Vimsottari (`PD`) + `D10` Narayana + Sudasa (`HL/GL/AL`) | **Double Transit on `10th/1st`** + Tajaka Annual & Monthly `D10` + `Karma/Rajya Saham` + Tri-Pataki Jup Vedha (`R-20`) | Transit Sat/Jup/Dasa lord in high `D10` BAV/SAV signs |
+| **Political Career / Elections** | `D1/D9/D10`: `Jup-Sun`, Gaja-Kesari, `Sat-10th`, `4th` (Parliament), `Rahu-Ketu`, `8th` (break), `12th` (`R-19`) | Vimsottari (`7th` lord / Sat `PD` = public entry) + `D10` Narayana + Sudasa | **Verify 6/10 non-political events first (`R-19`)** + **Double Transit on `10th/4th`** + **Annual `3rd/6th` fightback & `Mars in 12th` (`R-20`)** | Transit Sat/Jup on `10th/4th/GL`; check political Maraka & Dwi-Janma risk |
+| **Foreign Stay** | `D1` `9th/12th/Rahu` + `D4` `7th/9th/12th/Rahu` | Vimsottari + `D4` Narayana | `Paradesa/Jalapatana Saham` + `D4` Varsha Narayana + Annual `9th` (`R-20`) | `Natal D4 × Transit D1` activating `9th/12th/Rahu`; `Desa` Nakshatra |
 | **Astro-Psychology / Blind Counseling** | `D1 + D9 + D27` + **Checklists I–III (`R-19`)** + `AL` & Graha Arudhas (`R-06`) | Active Vimsottari `MD/AD/PD` (`6/8` in D1+D9, `6th` lord agitation, `Moon+Rahu+Mars` neurosis) | Current Saturn/Rahu transits (`Sade-Sati`, `4th/8th` from Moon) | Actionable behavioral/lifestyle remedies + Parashari mantra/daan |
 | **Short-Term Win/Loss (1–2 Days)** | Natal chart + running `MD/AD` (context only) | Do NOT rely on `MD/AD/PD` alone | **Tajaka Monthly** Patyayini + **Tajaka 60-Hour** (`D1` + target Varga) | Transit Moon/Kakshya/Latta/SBC |
 
 ## 4. Entity Relationships (Graph Edges)
 
-* `(StaticPromise + Checklists_I_III) --[GATES]--> (MacroDasaWindow) --[CONFIRMED_BY]--> (DoubleTransit + TajakaAnnualMonthly) --[TRIGGERED_BY]--> (GocharaAnd60Hr)`
+* `(StaticPromise + Checklists_I_III) --[GATES]--> (MacroDasaWindow) --[CONFIRMED_BY]--> (DoubleTransit + TajakaAnnualMonthly + TriPataki_DwiJanma) --[TRIGGERED_BY]--> (GocharaAnd60Hr)`
 * `(D1_Dasa_Lord) --[CONFIRMED_IN]--> (TargetVarga_Role)`
 * `(NegativeFinding) --[MUST_PAIR_WITH]--> (ConstructivePrecaution + EthicalRemedy)`
 
@@ -102,4 +106,4 @@ Use these 5 verified multi-system reasoning chains as **few-shot templates** for
 
 ## 6. Verification Test Cases (From Source PDF)
 
-* **End-to-End Regression Suite:** Run the AI Orchestrator against **PVR Part 6 Charts `87–96`** (`Examples 1–5`) AND **K.N. Rao's verification charts (`R-19` Sec. 6: A. Krishna Rao, Sanjay Gandhi, JFK, M.C.)** to verify that for each query the agent: (1) selects the right Varga + Dasa pair per `agent_routing_layer.md` Section 4, (2) applies Checklists I–III & Double Transit, (3) matches event timescale, and (4) adheres to ethical delivery guidelines (`R-17`).
+* **End-to-End Regression Suite:** Run the AI Orchestrator against **PVR Part 6 Charts `87–96`** (`Examples 1–5`), **K.N. Rao's verification charts (`R-19` Sec. 6)**, AND **Mehta's Annual Horoscope test suite (`R-20` Sec. 6: Nehru `1946/61/63`, Indira `1965/74/83`, V.P. Singh `1989/90`, Vajpayee `1997`)** to verify that for each query the agent: (1) selects the right Varga + Dasa pair per `agent_routing_layer.md` Section 4, (2) applies Checklists I–III, Double Transit, and Tri-Pataki/Dwi-Janma checks, (3) matches event timescale, and (4) adheres to ethical delivery guidelines (`R-17`).
