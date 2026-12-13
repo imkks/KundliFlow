@@ -437,6 +437,19 @@ export const DEEP_AGENT_TOOLS: ToolDefinition[] = [
       required: ['query'],
     },
   },
+  {
+    name: 'run_jyotish_tool',
+    description:
+      'Invoke ANY specialized Jyotish engine tool not directly listed in this turn (e.g. inspect_sbc, inspect_longevity, inspect_kn_rao_audit, inspect_muhurta, inspect_family_vargas, inspect_ashtakoota, inspect_panchang, inspect_bhavas, inspect_kp_chalit, inspect_strengths, inspect_natal_lore, inspect_argala, trace_dispositor_chain, follow, ls) after loading a skill or spotting a chart lead.',
+    parameters: {
+      type: 'object',
+      properties: {
+        tool: { type: 'string', description: 'Exact Jyotish tool name to invoke, e.g. "inspect_sbc", "inspect_kn_rao_audit", "inspect_muhurta", "trace_dispositor_chain"' },
+        args: { type: 'object', description: 'JSON arguments object for the target tool' },
+      },
+      required: ['tool'],
+    },
+  },
 ];
 
 const HOUSE_LABELS_FRIENDLY: Record<number, string> = {
@@ -454,9 +467,21 @@ const HOUSE_LABELS_FRIENDLY: Record<number, string> = {
   12: 'Rest, Reflection & Foreign Links',
 };
 
+function unwrapGatewayToolCall(tc: NativeToolCall): NativeToolCall {
+  if (tc.name !== 'run_jyotish_tool') return tc;
+  const innerName = typeof tc.args?.tool === 'string' ? tc.args.tool.trim() : '';
+  const innerArgs =
+    tc.args?.args && typeof tc.args.args === 'object' && !Array.isArray(tc.args.args)
+      ? (tc.args.args as Record<string, any>)
+      : {};
+  if (!innerName || innerName === 'run_jyotish_tool') return tc;
+  return { id: tc.id, name: innerName, args: innerArgs };
+}
+
 function describeToolForUser(tc: NativeToolCall): string {
-  const a = tc.args ?? {};
-  switch (tc.name) {
+  const effective = unwrapGatewayToolCall(tc);
+  const a = effective.args ?? {};
+  switch (effective.name) {
     case 'read': {
       const p = String(a.path ?? '/overview');
       if (p === '/overview') return 'Reading your chart overview (Ascendant, Moon & core placements)';
@@ -612,8 +637,22 @@ async function executeToolCall(
   tc: NativeToolCall,
   memoryRecallFn?: RunDeepAgentOptions['memoryRecallFn'],
 ): Promise<ToolResult> {
-  const a = tc.args ?? {};
-  switch (tc.name) {
+  const effective = unwrapGatewayToolCall(tc);
+  if (effective.name === 'run_jyotish_tool') {
+    return {
+      items: [
+        {
+          id: 'unknown_tool',
+          kind: 'error',
+          text: 'run_jyotish_tool requires a valid target "tool" name (e.g. inspect_sbc, inspect_muhurta, inspect_kn_rao_audit, trace_dispositor_chain).',
+          tokens: 20,
+        },
+      ],
+      budget: server.getBudget(),
+    };
+  }
+  const a = effective.args ?? {};
+  switch (effective.name) {
     case 'ls':
       return server.ls(String(a.path ?? '/'));
     case 'read':
@@ -774,9 +813,18 @@ const CORE_TOOL_NAMES = new Set<string>([
   'search_knowledge',
   'recall_memory',
   'load_skill',
+  'run_jyotish_tool',
+  'inspect_varga',
+  'inspect_varga_analytics',
+  'inspect_arudhas',
+  'inspect_karakas',
   'inspect_functional_roles',
   'inspect_dashas',
   'inspect_transits',
+  'inspect_precision_transits',
+  'inspect_varshaphal',
+  'inspect_remedies',
+  'inspect_journal_insights',
   'compare_perspectives',
   'inspect_convergence',
   'inspect_life_events',
@@ -786,10 +834,14 @@ const CORE_TOOL_NAMES = new Set<string>([
 
 const FAST_LOOKUP_TOOLS = new Set<string>([
   'read',
+  'find',
+  'inspect_varga',
   'inspect_dashas',
   'inspect_functional_roles',
   'inspect_transits',
+  'inspect_muhurta',
   'recall_memory',
+  'run_jyotish_tool',
 ]);
 
 const ALL_TOOL_NAME_SET = new Set<string>(DEEP_AGENT_TOOLS.map((t) => t.name));
@@ -1124,8 +1176,8 @@ Audit against 7 criteria:
 3. Timescale & Logic Check: Did it respect functional roles (never calling Yogakaraka malefic, never recommending malefic gemstones) and PVR Ch. 33 timescale matching?
 4. Grounding Check: Every planet, sign, date, and evidenceId in revisedAnswer MUST stay strictly within observed evidence.
 5. Timeline Specificity Audit: If the user asked a future/timing/decision question and observed evidence contains exact TIMELINE PHASE or Sign Ingress dates, ensure concrete windows appear in "timing" and the narrative states what shifts.
-6. Anti-Fluff & Modernization Audit: If the draft relies on generic horoscope clichés OR archaic fatalistic textbook phrasing ("destitution, humiliation, widowhood") instead of naming the chart's actual Engine vs. Brake in modern psychological terms, tighten it cleanly without inventing facts.
-7. Scan-First Brevity & Anti-Wall-of-Text Audit: Flag if "answer" exceeds ~125 words, dumps parenthetical Sanskrit jargon in prose, or duplicates "timing[]" bullets inside "answer". When revising, keep "answer" to 55–110 words and include crisp "headline", "verdict", and "highlights" ("engine", "brake", "nextMove").
+6. Anti-Fluff & Modernization Audit: If the draft relies on generic horoscope clichés OR archaic fatalistic textbook phrasing ("destitution, humiliation, widowhood") instead of naming the chart's actual Engine vs. Brake in modern psychological terms, sharpen it cleanly without inventing facts.
+7. Depth, Engagement & Editorial Structure Audit: Ensure "answer" is genuinely insightful, warm, specific to this chart, and formatted cleanly with short paragraphs and optional "###" micro-headings (do NOT shrink rich readings into terse 2-sentence stubs, and break up any dense wall of text). Ensure "headline", "verdict", and "highlights" ("engine", "brake", "nextMove") are vivid and concrete.
 
 Respond ONLY with JSON:
 {"approved": true|false, "flaws": ["..."], "revisedAnswer": <only include full ComposedAnswer JSON if approved=false>}`;
@@ -1148,6 +1200,7 @@ Respond ONLY with JSON:
       tools: [],
       signal,
       maxTokens: readPositiveIntEnv('LLM_CRITIC_MAX_TOKENS', 6144),
+      temperature: 0.15,
     });
     if (!res.text) return { approved: true, flaws: [], usage: res.usage };
     const parsed = extractJsonObject(res.text);
@@ -1486,8 +1539,8 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
       if (convLines) {
         dynamicBlocks.push(
           isNatalPortrait
-            ? `## Pre-Computed Natal Promise Dossier (Already Grounded)\n${convLines}\n(Natal portrait mode: focus on D1+Varga promise, 3-Plane reality vs perception, and structural strengths/blocks. Do NOT call timing/Varshaphal tools unless asked.)`
-            : `## Pre-Computed Deterministic Convergence & Chronological Timeline Dossier (Already Grounded)\n${convLines}\n(Note: TIMELINE PHASE IDs above are already seeded as valid timing windowIds—use up to 4 in chronological order inside "timing" and weave exact dates/ingresses into "answer". Do NOT repeat basic overview/functional lookups unless digging deeper into specific Vargas, Argala, SBC, or monthly Varshaphal.)`,
+            ? `## Pre-Computed Natal Promise Dossier (Starting Anchor — Already Grounded)\n${convLines}\n(Natal portrait focus: explore D1+Varga promise, 3-Plane reality vs perception, and structural strengths/blocks. Freely call additional tools — Vargas, Argala, BNN, Journal/Life Events, or active Dasha context — whenever the chart reveals a meaningful thread worth deeper inspection.)`
+            : `## Pre-Computed Deterministic Convergence & Chronological Timeline Dossier (Starting Anchor — Already Grounded)\n${convLines}\n(Note: TIMELINE PHASE IDs above are already seeded as valid timing windowIds, and any dates fetched via inspect_dashas, inspect_precision_transits, inspect_varshaphal, or inspect_muhurta are also seeded automatically. Use up to 5 chronological phases in "timing" and tell the overarching narrative arc in "answer". Freely investigate deeper into Vargas, Argala, BNN, SBC, monthly Varshaphal, remedies, or journal/life-event correlations whenever your reading of the chart suggests a deeper angle.)`,
         );
       }
       if (secConvOut && secondarySkill) {
@@ -1633,7 +1686,14 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
 
   // Stage 1c: Writing Layer Voice & Depth Guidance (kept in dynamicBlocks so Tier-1/Tier-2 KV prefix remains invariant)
   const effectiveWritingDepth: WritingDepth = depth ?? (deep ? 'detailed' : 'standard');
-  dynamicBlocks.push(buildWritingLayerGuidance(effectiveWritingDepth, routeDecision.lane === 'conceptual'));
+  dynamicBlocks.push(
+    buildWritingLayerGuidance(
+      effectiveWritingDepth,
+      routeDecision.lane === 'conceptual',
+      routeDecision.lane,
+      deep,
+    ),
+  );
 
   // Inject 4-Tier Enterprise Memory (Working Scratchpad + Semantic Episodic Recall + Analytical Verdicts + Preferences)
   if (threadScratchpad) {
@@ -1719,6 +1779,16 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
   });
 
   let pendingPatchDraft: ComposedAnswer | null = null;
+  let allowToolRecoveryOnPatch = false;
+
+  const isMissingEvidenceOnlyErrors = (errs: string[]): boolean => {
+    if (errs.length === 0) return false;
+    const contradictionRe =
+      /(Relational placement error|Relational house error|Relational lordship error|Structured tuple error|D1 dignity error|Active Mahadasha error|Jyotish logic error|Rule-safe remedy violation|Confidence calibration error|banned certainty|raw JSON|Schema validation failed)/i;
+    const missingEvidenceRe =
+      /(was not observed in tool outputs|outside observed|did not come from window_scan|does not appear in observed tool outputs)/i;
+    return !errs.some((e) => contradictionRe.test(e)) && errs.some((e) => missingEvidenceRe.test(e));
+  };
 
   const validateAndAccept = (
     rawText: string,
@@ -1891,7 +1961,15 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
 
       const isPatchTurn = pendingPatchDraft !== null;
       const turnToolChoice: 'auto' | 'none' | undefined =
-        shouldForceSynthesisNow || isPatchTurn ? 'none' : undefined;
+        shouldForceSynthesisNow || (isPatchTurn && !allowToolRecoveryOnPatch) ? 'none' : undefined;
+      const turnTemperature =
+        isPatchTurn && !allowToolRecoveryOnPatch
+          ? 0.15
+          : shouldForceSynthesisNow || routeDecision.lane === 'conceptual'
+          ? 0.55
+          : turn === 1 && !allowToolRecoveryOnPatch
+          ? 0.35
+          : 0.5;
 
       if (shouldForceSynthesisNow) {
         forcedSynthesisUsed = true;
@@ -1921,11 +1999,22 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
         ...(turnToolChoice ? { toolChoice: turnToolChoice } : {}),
         ...(onTextDelta ? { onTextDelta } : {}),
         signal,
-        maxTokens: isPatchTurn ? patchMaxTokens : turnMaxTokens,
+        maxTokens: isPatchTurn && !allowToolRecoveryOnPatch ? patchMaxTokens : turnMaxTokens,
+        temperature: turnTemperature,
       });
       accumulateUsage(result.usage);
 
-      if (result.toolCalls && result.toolCalls.length > 0 && !shouldForceSynthesisNow && !isPatchTurn) {
+      if (
+        result.toolCalls &&
+        result.toolCalls.length > 0 &&
+        !shouldForceSynthesisNow &&
+        (!isPatchTurn || allowToolRecoveryOnPatch)
+      ) {
+        if (allowToolRecoveryOnPatch) {
+          // LLM chose to verify missing evidence via tool — clear patch draft so next turn synthesizes freshly
+          pendingPatchDraft = null;
+          allowToolRecoveryOnPatch = false;
+        }
         messages.push({
           role: 'assistant',
           content: result.text ?? '',
@@ -1939,7 +2028,8 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
           if (tc.args && typeof tc.args.__parseError === 'string') {
             return { tc, status: 'parse_error' as const };
           }
-          const sig = toolSignature(tc.name, tc.args);
+          const unwrapped = unwrapGatewayToolCall(tc);
+          const sig = toolSignature(unwrapped.name, unwrapped.args);
           const prev = seenToolCalls.get(sig);
           if (prev) {
             dedupedCalls++;
@@ -1947,8 +2037,8 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
           }
           seenToolCalls.set(sig, { turn });
           freshCallsInTurn++;
-          if (tc.name === 'load_skill' && tc.args?.skillId) {
-            const loaded = getAgentSkill(String(tc.args.skillId));
+          if (unwrapped.name === 'load_skill' && unwrapped.args?.skillId) {
+            const loaded = getAgentSkill(String(unwrapped.args.skillId));
             if (loaded) activeSkillIds.add(loaded.id);
           }
           return { tc, status: 'execute' as const };
@@ -2006,6 +2096,7 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
       const verdict = validateAndAccept(rawText);
       if (verdict.ok) {
         pendingPatchDraft = null;
+        allowToolRecoveryOnPatch = false;
         finalComposed = verdict.answer;
         if (routeDecision.lane !== 'conceptual' && verdict.answer.responseType === 'conceptual') {
           routerMiss = true;
@@ -2016,7 +2107,16 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
 
       lastVerifierErrors = verdict.errors;
       verifierRetries++;
-      emitTrace('trace', `Relational verifier flagged ${lastVerifierErrors.length} issue(s); requesting targeted JSON patch`);
+      const canRecoverWithTools =
+        verifierRetries === 1 &&
+        !shouldForceSynthesisNow &&
+        isMissingEvidenceOnlyErrors(lastVerifierErrors);
+      emitTrace(
+        'trace',
+        canRecoverWithTools
+          ? `Verifier flagged ${lastVerifierErrors.length} unverified reference(s); allowing targeted tool lookup or JSON patch`
+          : `Relational verifier flagged ${lastVerifierErrors.length} issue(s); requesting targeted JSON patch`,
+      );
       // Never push empty assistant content — Anthropic API rejects empty message blocks with HTTP 400
       messages.push({
         role: 'assistant',
@@ -2024,12 +2124,16 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
       });
       if (verdict.draft && verifierRetries <= 2) {
         pendingPatchDraft = verdict.draft;
+        allowToolRecoveryOnPatch = canRecoverWithTools;
         messages.push({
           role: 'user',
-          content: `Verification failed: ${lastVerifierErrors.join(' | ')}. Output ONLY a minimal JSON patch object containing ONLY the modified keys (e.g. {"answer":"...","because":[...],"uncertainty":"..."}) to fix these exact issues using strictly observed evidence.`,
+          content: canRecoverWithTools
+            ? `Verification flagged unobserved references: ${lastVerifierErrors.join(' | ')}. You may call 1–2 targeted tools right now to inspect and ground those planets/dates/windows, OR output ONLY a minimal JSON patch object modifying the flagged keys using strictly observed evidence.`
+            : `Verification failed: ${lastVerifierErrors.join(' | ')}. Output ONLY a minimal JSON patch object containing ONLY the modified keys (e.g. {"answer":"...","because":[...],"uncertainty":"..."}) to fix these exact issues using strictly observed evidence.`,
         });
       } else {
         pendingPatchDraft = null;
+        allowToolRecoveryOnPatch = false;
         const emptyHint = !rawText
           ? ' Your previous turn produced no JSON text (keep internal reasoning brief so output is not cut off).'
           : '';
@@ -2062,6 +2166,7 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
         ...(synthOnDelta ? { onTextDelta: synthOnDelta } : {}),
         signal,
         maxTokens: turnMaxTokens,
+        temperature: 0.55,
       });
       accumulateUsage(synthResult.usage);
       const verdict = validateAndAccept((synthResult.text ?? '').trim());

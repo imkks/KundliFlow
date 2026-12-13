@@ -287,6 +287,7 @@ export interface LlmClient {
     onTextDelta?: (accumulatedText: string, delta: string) => void;
     signal?: AbortSignal;
     maxTokens?: number;
+    temperature?: number;
   }): Promise<AgentTurnResult>;
 }
 

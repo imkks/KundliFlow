@@ -283,19 +283,26 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
   // 2. CONVERGENCE MATRIX, ORIENTATION CARD & LIFE EVENTS CALIBRATION
   // =========================================================================
   describe('2. Deterministic Convergence Matrix, Split Orientation Card & Life Events', () => {
-    it('builds a split Immutable Natal + Live Timing Orientation Card with minimal fact whitelist', () => {
+    it('builds a split Immutable Full-Chart Natal + Live Timing Orientation Card with all 9 grahas and Jaimini anchors', () => {
       const { ws, engineSession } = setupGoldenChart();
       try {
         const card = buildChartOrientationCard(ws, engineSession, '2026-11-18');
         expect(card.immutableNatalText).toContain('Lagna: taurus');
         expect(card.immutableNatalText).toContain('Yogakaraka=saturn');
+        expect(card.immutableNatalText).toContain('Natal D1:');
+        expect(card.immutableNatalText).toContain('[placement.mars]');
+        expect(card.immutableNatalText).toContain('[placement.saturn]');
+        expect(card.immutableNatalText).toContain('[arudha.al]');
+        expect(card.immutableNatalText).toContain('[karaka.ak]');
         expect(card.liveDynamicText).toContain('Today: 2026-11-18');
         expect(card.liveDynamicText).toContain('Active MD:');
+        // Live timing never leaks into immutable profile prefix (KV cache invariant)
+        expect(card.immutableNatalText).not.toContain('Today: 2026-11-18');
         expect(card.seededFactIds).toContain('lagna.sign');
         expect(card.seededFactIds).toContain('func.summary');
-        // Minimal whitelist: does NOT blindly whitelist uninspected natal planets like mars/saturn
-        expect(card.seededFactIds).not.toContain('placement.mars');
-        expect(card.seededFactIds).not.toContain('placement.saturn');
+        expect(card.seededFactIds).toContain('placement.mars');
+        expect(card.seededFactIds).toContain('placement.saturn');
+        expect(card.seededFactIds).toContain('arudha.al');
       } finally {
         ws.close();
       }
@@ -912,7 +919,7 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
     it('pinpoints exact future Jupiter/Saturn sign ingresses and builds a strictly chronological 18-month Forward Timeline', async () => {
       const { ws, engineSession } = setupGoldenChart();
       try {
-        expect(PROMPT_VERSION).toBe('v5.1-kb-writing');
+        expect(PROMPT_VERSION).toBe('v6.0-agentic-editorial');
 
         // 1. Real future slow-mover ingresses between 2026-12-01 and 2028-06-01
         const ingresses = await engineSession.getSlowTransitIngresses('2026-12-01', '2028-06-01');
@@ -2191,7 +2198,7 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
         expect(conceptualStatic).not.toContain('charak.yoga.chandra_kemadruma_bhanga');
         expect(conceptualDynamic).toContain('Classical Treatise Reference (Knowledge Layer)');
         expect(conceptualDynamic).toContain('charak.yoga.chandra_kemadruma_bhanga');
-        expect(conceptualDynamic).toContain('Writing Layer Voice (Guided Mode)');
+        expect(conceptualDynamic).toContain('Writing Layer Voice & Depth (Guided Conceptual');
 
         // 2. Deep timing query gets classical rules + worked exemplar_plan + Quant Writing Layer voice
         let deepDynamic = '';
@@ -2241,7 +2248,7 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
         expect(deepStatic).not.toContain('Method Blueprint Only');
         expect(deepDynamic).toContain('Classical Treatise Rules & Cancellations');
         expect(deepDynamic).toContain('Master Case Reasoning Pattern');
-        expect(deepDynamic).toContain('Writing Layer Voice (Quant / Deep Jyotish Mode)');
+        expect(deepDynamic).toContain('Writing Layer Voice & Depth (Deep / Quant Synthesis');
       } finally {
         fullKb.close();
         ws.close();
@@ -2371,6 +2378,211 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
         expect(criticUserPrompt).toContain('Chart-Triggered Classical Exceptions & Cancellations');
       } finally {
         fullKb.close();
+        ws.close();
+      }
+    });
+  });
+
+  // =========================================================================
+  // 8. v6.0-agentic-editorial: TOOL AUTONOMY, TIMING WINDOWS, ADAPTIVE DEPTH
+  // =========================================================================
+  describe('8. v6.0-agentic-editorial: LLM Decision Control, Adaptive Depth & Timing Autonomy', () => {
+    it('allows calling any specialized engine tool via run_jyotish_tool without mutating frozenTools and deduplicates gateway vs direct calls', async () => {
+      const { ws, findings, engineSession } = setupGoldenChart();
+      try {
+        const seenToolCounts: number[] = [];
+        const seenTemps: Array<number | undefined> = [];
+        let callIdx = 0;
+
+        const gatewayLlm: LlmClient = {
+          async runAgentTurn(ctx) {
+            seenToolCounts.push(ctx.tools.length);
+            seenTemps.push(ctx.temperature);
+            const cur = callIdx++;
+            if (cur === 0) {
+              return {
+                toolCalls: [
+                  { id: 'gw1', name: 'run_jyotish_tool', args: { tool: 'trace_dispositor_chain', args: { planetOrHouse: 'house10' } } },
+                  // Duplicate via gateway should be deduped cleanly
+                  { id: 'gw2', name: 'run_jyotish_tool', args: { tool: 'trace_dispositor_chain', args: { planetOrHouse: 'house10' } } },
+                ],
+              };
+            }
+            return {
+              text: JSON.stringify({
+                responseType: 'chart_reading',
+                headline: 'Steady long-term discipline builds quiet authority over time',
+                verdict: { label: 'Build Quietly First', tone: 'mixed', confidence: 'Moderate' },
+                highlights: {
+                  engine: 'Yogakaraka Saturn anchors your tenth house with rare endurance and structural credibility over the long haul.',
+                  brake: 'Visible public applause lags behind actual mastery until key transit and dasha gates align.',
+                  nextMove: 'Document measurable wins this quarter and position yourself for senior architectural ownership before the next shift.',
+                },
+                answer:
+                  'You often carry more responsibility behind the scenes than your public title reflects.\n\n### What\'s Driving This in Your Chart\nWith **Saturn** ruling your tenth house for a Taurus Lagna, career growth rewards compounding craft over shortcuts.\n\n### How to Play This Hand\n- Prioritize durable, visible deliverables.\n- Let your track record speak louder than office politics.',
+                because: [
+                  {
+                    claim: 'Taurus Lagna makes Saturn Yogakaraka and 10th lord, rewarding disciplined long-term career authority.',
+                    evidenceIds: ['lagna.sign', 'func.summary'],
+                  },
+                ],
+                timing: [],
+                uncertainty: '',
+                reflect: 'Have you noticed your biggest career breakthroughs arriving after sustained quiet effort?',
+                followUps: ['When does my next career peak open?', 'How does D10 refine my role?', 'What should I avoid rushing?'],
+              }),
+            };
+          },
+        };
+
+        const res = await runAgentQuery({
+          question: 'How does my career dispositor chain work?',
+          ws,
+          kb: sharedKb,
+          findings,
+          llm: gatewayLlm,
+          engineSession,
+          enableCritic: false,
+        });
+
+        expect(res.mode).toBe('level3_verified');
+        // Tools stay frozen across turns (KV cache intact)
+        expect(seenToolCounts.length).toBe(2);
+        expect(seenToolCounts[0]).toBe(seenToolCounts[1]);
+        // Duplicate gateway call deduped cleanly
+        expect(res.metrics?.dedupedCalls).toBe(1);
+        // Synthesis turn runs at warmer temperature than initial tool-calling turn
+        expect(seenTemps[0]).toBe(0.35);
+        expect(seenTemps[1]).toBe(0.5);
+        // Answer preserves editorial ### headings cleanly
+        expect(res.response.answer).toContain('### What\'s Driving This in Your Chart');
+      } finally {
+        ws.close();
+      }
+    });
+
+    it('registers verified timing windows from inspect_dashas and inspect_precision_transits into scannedWindows', async () => {
+      const { ws, engineSession } = setupGoldenChart();
+      try {
+        const server = new ToolServer(ws, sharedKb, {}, engineSession);
+        server.seedObservedEvidence(['lagna.sign'], ['Lagna taurus']);
+        const dashaOut = server.inspect_dashas('vimshottari', '2026-11-01', '2028-06-01');
+        expect(dashaOut.items.length).toBeGreaterThan(0);
+
+        const scannedAfterDasha = server.getScannedWindows();
+        expect(scannedAfterDasha.some((w) => w.id.startsWith('vim.l2.'))).toBe(true);
+
+        const firstAd = scannedAfterDasha.find((w) => w.id.startsWith('vim.l2.'))!;
+        const composed: ComposedAnswer = {
+          responseType: 'chart_reading',
+          headline: 'Upcoming sub-period opens a focused transition lane',
+          verdict: { label: 'Shift Ahead', tone: 'mixed', confidence: 'Moderate' },
+          highlights: {
+            engine: 'Your active Vimshottari timeline brings structured momentum into focus.',
+            brake: 'Avoid over-committing before the next sub-period begins.',
+            nextMove: 'Map your key milestones directly against the next sub-period handoff.',
+          },
+          answer: `For your Taurus Lagna, the upcoming ${firstAd.lord} sub-period marks a clear shift in focus and pacing.`,
+          because: [{ claim: 'Active Vimshottari sub-period anchors the shift.', evidenceIds: [firstAd.id] }],
+          timing: [
+            {
+              windowId: firstAd.id,
+              startUtc: firstAd.startUtc,
+              endUtc: firstAd.endUtc,
+              summary: `Inflection: ${firstAd.lord} sub-period reshapes priorities.`,
+            },
+          ],
+          uncertainty: '',
+          reflect: 'Which milestone do you want ready before this shift starts?',
+          followUps: ['How do transits line up with this period?'],
+        };
+
+        const check = verifyComposedAnswer(composed, server.getObservedEvidence(), server.getScannedWindows(), ws, {
+          engineSession,
+        });
+        expect(check.errors).toEqual([]);
+        expect(check.valid).toBe(true);
+      } finally {
+        ws.close();
+      }
+    });
+
+    it('allows tool-assisted recovery on Verifier Retry #1 when errors are strictly missing-observation gaps', async () => {
+      const { ws, findings, engineSession } = setupGoldenChart();
+      try {
+        const seenChoices: Array<'auto' | 'none' | undefined> = [];
+        let turnIdx = 0;
+
+        const recoveryLlm: LlmClient = {
+          async runAgentTurn(ctx) {
+            seenChoices.push(ctx.toolChoice);
+            const cur = turnIdx++;
+            if (cur === 0) {
+              // Mentions an unobserved future date (missing evidence gap, NOT a placement contradiction)
+              return {
+                text: JSON.stringify({
+                  responseType: 'chart_reading',
+                  headline: 'Longer horizon opens after key transit shift',
+                  verdict: { label: 'Shift Ahead', tone: 'positive', confidence: 'Moderate' },
+                  highlights: {
+                    engine: 'Taurus Lagna steadiness anchors long-term progress.',
+                    brake: 'Timing requires verification before locking dates.',
+                    nextMove: 'Check upcoming dasha dates before scheduling a major leap.',
+                  },
+                  answer: 'Your Taurus Lagna shows steady momentum building toward 2029-07-15.',
+                  because: [{ claim: 'Taurus Lagna sets the baseline.', evidenceIds: ['lagna.sign'] }],
+                  timing: [],
+                  uncertainty: '',
+                  reflect: 'How far ahead are you planning?',
+                  followUps: ['What happens in 2027?'],
+                }),
+              };
+            }
+            if (cur === 1) {
+              // Because errors are missing-observation only, retry #1 allows calling a tool to verify!
+              return {
+                toolCalls: [{ id: 'rec1', name: 'inspect_dashas', args: { system: 'vimshottari', from: '2026-11-01', to: '2030-01-01' } }],
+              };
+            }
+            // Synthesize grounded answer after verifying
+            return {
+              text: JSON.stringify({
+                responseType: 'chart_reading',
+                headline: 'Verified dasha rhythm guides your long-term pacing',
+                verdict: { label: 'Steady Momentum', tone: 'positive', confidence: 'Moderate' },
+                highlights: {
+                  engine: 'Taurus Lagna steadiness aligns cleanly with your verified Vimshottari sub-periods.',
+                  brake: 'Avoid locking arbitrary dates without checking sub-period handoffs.',
+                  nextMove: 'Align major commitments to your verified active and upcoming sub-periods.',
+                },
+                answer: 'For your Taurus Lagna, verified Vimshottari sub-periods give you a steady runway to execute without rushing.',
+                because: [{ claim: 'Taurus Lagna and verified Vimshottari timeline anchor this outlook.', evidenceIds: ['lagna.sign'] }],
+                timing: [],
+                uncertainty: '',
+                reflect: 'Which goal do you want to sequence first?',
+                followUps: ['Break down my next 12 months?'],
+              }),
+            };
+          },
+        };
+
+        const res = await runAgentQuery({
+          question: 'Give me a long-range check on my timeline',
+          ws,
+          kb: sharedKb,
+          findings,
+          llm: recoveryLlm,
+          engineSession,
+          enablePrefetch: false,
+          enableCritic: false,
+        });
+
+        expect(res.mode).toBe('level3_verified');
+        expect(res.metrics?.verifierRetries).toBe(1);
+        // Retry #1 kept toolChoice undefined (auto), allowing the LLM to verify via inspect_dashas!
+        expect(seenChoices[1]).toBeUndefined();
+        expect(res.metrics?.toolCalls).toBe(1);
+      } finally {
         ws.close();
       }
     });
