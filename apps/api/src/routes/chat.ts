@@ -521,8 +521,18 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
         try {
           const primaryLlm = getLlmClient();
 
+        const requestedDepth =
+          body.depth === 'simple' || body.depth === 'standard' || body.depth === 'detailed'
+            ? body.depth
+            : undefined;
+        const effectiveDepthKey = requestedDepth ?? (Boolean(body.deep ?? body.deepMode) ? 'detailed' : 'standard');
+        const hashConceptualForDepth = (text: string) =>
+          effectiveDepthKey === 'standard'
+            ? hashConceptualQuery(text)
+            : hashConceptualQuery(`${effectiveDepthKey}:${text}`);
+
         // Fast-path 0: Exact SQLite Conceptual Cache Check BEFORE spending tokens on Flash router!
-        const earlyConceptualHash = hashConceptualQuery(question);
+        const earlyConceptualHash = hashConceptualForDepth(question);
         const earlyCachedConceptual = appDb.getConceptualCache(earlyConceptualHash) as AskResult | null;
         if (
           earlyCachedConceptual &&
@@ -684,7 +694,7 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
 
         // Fast-path 2: Pure Conceptual Query SQLite Cache Hit ($0, <2ms, 0 RAM bloat)
         const conceptualLookupText = preRoute.rewrittenQuery ?? question;
-        const conceptualHash = preRoute.lane === 'conceptual' ? hashConceptualQuery(conceptualLookupText) : null;
+        const conceptualHash = preRoute.lane === 'conceptual' ? hashConceptualForDepth(conceptualLookupText) : null;
         if (conceptualHash) {
           const cachedConceptual = appDb.getConceptualCache(conceptualHash) as AskResult | null;
           if (
@@ -927,11 +937,6 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
           }, 10_000);
         }
 
-        const requestedDepth =
-          body.depth === 'simple' || body.depth === 'standard' || body.depth === 'detailed'
-            ? body.depth
-            : undefined;
-
         const result: AskResult = await runAgentQuery({
             question,
             history,
@@ -954,6 +959,7 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
             enablePrefetch: true,
             enablePlanner: false,
             enableCritic: true,
+            enableSpecialists: true,
             signal: abortController.signal,
             requestId,
             onTrace: (ev) => {
@@ -1099,7 +1105,7 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
             if (conceptualHash && conceptualHash !== earlyConceptualHash) {
               appDb.setConceptualCache(conceptualHash, conceptualLookupText, result, 7);
             } else if (!conceptualHash && preRoute.rewrittenQuery) {
-              const rewHash = hashConceptualQuery(preRoute.rewrittenQuery);
+              const rewHash = hashConceptualForDepth(preRoute.rewrittenQuery);
               if (rewHash !== earlyConceptualHash) {
                 appDb.setConceptualCache(rewHash, preRoute.rewrittenQuery, result, 7);
               }

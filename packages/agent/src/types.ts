@@ -302,6 +302,8 @@ export interface AgentRunMetrics {
   routerMiss?: boolean;
   autoRepaired?: boolean;
   prefetchedTools?: string[];
+  chartSignaturesMatched?: string[];
+  specialistDelegations?: number;
   turns: number;
   toolCalls: number;
   dedupedCalls: number;

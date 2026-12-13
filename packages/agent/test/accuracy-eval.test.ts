@@ -2238,10 +2238,137 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
           enableCritic: false,
         });
         expect(deepRes.mode).toBe('level3_verified');
-        expect(deepStatic).not.toContain('Master Case Reasoning Pattern');
+        expect(deepStatic).not.toContain('Method Blueprint Only');
         expect(deepDynamic).toContain('Classical Treatise Rules & Cancellations');
         expect(deepDynamic).toContain('Master Case Reasoning Pattern');
         expect(deepDynamic).toContain('Writing Layer Voice (Quant / Deep Jyotish Mode)');
+      } finally {
+        fullKb.close();
+        ws.close();
+      }
+    });
+
+    it('orchestrates Lead Decomposer -> Compute Signatures -> Shastra Librarian -> Parallel Specialists -> KB-Aware Critic', async () => {
+      const { ws, findings, engineSession } = setupGoldenChart();
+      const fullKb = createKnowledgeBase(':memory:');
+      fullKb.syncContentDirectory(
+        path.join(ROOT_DIR, 'packages/content/kb'),
+        path.join(ROOT_DIR, 'packages/content/topics/topics.yaml'),
+      );
+      try {
+        // 1. Decomposer parses subQuestions[] & kbQueries[]
+        const decomposerMock: LlmClient = {
+          async runAgentTurn() {
+            return {
+              text: JSON.stringify({
+                intent: 'decision',
+                isPersonal: true,
+                isFollowUp: false,
+                rewrittenQuery: 'Should I switch my career in 2027 and how will it impact marriage stability?',
+                subQuestions: [
+                  'Does 2027 support a career pivot in D10 and active Dasha?',
+                  'How does the active Dasha affect marriage and D9 stability?',
+                ],
+                kbQueries: ['10th lord career change dasha', 'marriage navamsha timing'],
+                primarySkill: 'career_vocation',
+                secondarySkills: ['marriage_relationships'],
+                timescale: 'annual_window',
+                targetYear: 2027,
+              }),
+            };
+          },
+        };
+
+        const baseRoute = routeLayer0('Should I switch jobs next year and what about marriage?', fullKb);
+        const { decision: decomposed } = await refineRouteWithLlmPlanner(
+          'Should I switch jobs next year and what about marriage?',
+          baseRoute,
+          decomposerMock,
+          undefined,
+          { referenceDateIso: '2026-12-03' },
+        );
+        expect(decomposed.lane).toBe('skill_compound');
+        expect(decomposed.subQuestions).toHaveLength(2);
+        expect(decomposed.kbQueries).toHaveLength(2);
+        expect(decomposed.secondarySkills.map((s) => s.id)).toContain('marriage_relationships');
+
+        // 2. End-to-end Lead + Parallel Specialists + KB-Aware Critic orchestration
+        let specialistCalls = 0;
+        let leadDynamic = '';
+        let leadStatic = '';
+        let criticUserPrompt = '';
+
+        const orchestratorLlm: LlmClient = {
+          async runAgentTurn(ctx) {
+            if (ctx.systemPrompt.includes('focused Jyotish Domain Specialist')) {
+              specialistCalls++;
+              const isCareer = ctx.messages[0]?.content.includes('career_vocation');
+              return {
+                text: JSON.stringify({
+                  verdict: isCareer ? 'Build Momentum' : 'Steady Dialogue',
+                  engine: isCareer ? 'Strong 10th house and D10 push' : 'Stable 7th house core',
+                  brake: isCareer ? 'Pace transition across 2027' : 'Keep domestic balance steady',
+                  appliedBookRule: isCareer ? 'Subordination Law & D10 check' : 'D9 Navamsha confirmation',
+                  keyEvidenceIds: ['lagna.sign'],
+                }),
+                usage: { inputTokens: 180, outputTokens: 60 },
+              };
+            }
+            if (ctx.systemPrompt.includes('Senior Jyotish Accuracy Auditor')) {
+              criticUserPrompt = ctx.messages[0]?.content ?? '';
+              return {
+                text: JSON.stringify({ approved: true, flaws: [] }),
+                usage: { inputTokens: 200, outputTokens: 20 },
+              };
+            }
+            leadStatic = ctx.staticSystemPrompt ?? '';
+            leadDynamic = ctx.dynamicSystemContext ?? '';
+            return {
+              text: JSON.stringify({
+                responseType: 'chart_reading',
+                headline: 'Career pivot builds while partnership stays grounded',
+                verdict: { label: 'Measured Transition', tone: 'mixed', confidence: 'Moderate' },
+                highlights: {
+                  engine: 'Career momentum builds steadily into 2027.',
+                  brake: 'Balance transition stress with clear partner communication.',
+                  nextMove: 'Stage your job interviews while protecting shared home time.',
+                },
+                answer: 'Your Taurus Lagna balances upcoming 2027 career shifts with steady relational foundations.',
+                because: [{ claim: 'Taurus Lagna frames both career and relationship grounding.', evidenceIds: ['lagna.sign'] }],
+                timing: [],
+                uncertainty: '',
+                reflect: 'Are you weighing a role change or a full industry move?',
+                followUps: ['Which months in 2027 peak?', 'How does D9 support this?'],
+              }),
+              usage: { inputTokens: 420, outputTokens: 140 },
+            };
+          },
+        };
+
+        const res = await runAgentQuery({
+          question: 'Should I switch jobs next year and what about marriage?',
+          precomputedRoute: decomposed,
+          ws,
+          kb: fullKb,
+          findings,
+          llm: orchestratorLlm,
+          engineSession,
+          enableSpecialists: true,
+          enableCritic: true,
+          referenceDateIso: '2026-12-03',
+        });
+
+        expect(res.mode).toBe('level3_verified');
+        expect(specialistCalls).toBe(2);
+        expect(res.metrics?.specialistDelegations).toBe(2);
+        expect(res.metrics?.chartSignaturesMatched?.length).toBeGreaterThanOrEqual(1);
+        expect(leadStatic).not.toContain('Build Momentum');
+        expect(leadDynamic).toContain('Subordinate Specialist Reports (Arbitrate & Synthesize as Lead Astrologer)');
+        expect(leadDynamic).toContain('Build Momentum');
+        expect(leadDynamic).toContain('Steady Dialogue');
+        expect(leadDynamic).toContain('Classical Treatise Rules & Cancellations');
+        expect(res.metrics?.criticTriggered).toBe(true);
+        expect(criticUserPrompt).toContain('Chart-Triggered Classical Exceptions & Cancellations');
       } finally {
         fullKb.close();
         ws.close();

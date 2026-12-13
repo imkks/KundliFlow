@@ -47,6 +47,8 @@ export interface Layer0RouteDecision {
   lane: ExecutionLane;
   intent: QueryIntent;
   rewrittenQuery?: string;
+  subQuestions?: string[];
+  kbQueries?: string[];
   topicId: string;
   riskClass: RouterResult['riskClass'];
   declineMessage?: string;
@@ -345,7 +347,7 @@ export interface LlmRouterOptions {
   timeoutMs?: number;
 }
 
-const ROUTER_SYSTEM_PROMPT = `You are a fast, accurate Jyotish Query Router. Decide where the user's message should go in ONE compact JSON object.
+const ROUTER_SYSTEM_PROMPT = `You are the Lead Jyotish Query Router & Question Decomposer. Decrypt the user's real question, break multi-part queries into sub-questions, and tell the Compute Engine and Shastra Librarian what to fetch in ONE compact JSON object.
 
 Intents:
 - "conceptual": General Vedic astrology education/definition NOT asking about the user's own chart (e.g. "What is Ashtakavarga?", "Can Jupiter in 7th delay marriage in general?"). NEVER pick conceptual if the user asks about their own life, says "my/me/I", asks about "next 6 months / 2027 / today", or says "explain more" in an active personal conversation.
@@ -357,7 +359,7 @@ Intents:
 Available skill IDs: [${SKILL_CATALOG_COMPACT}]
 
 Respond ONLY with compact JSON:
-{"intent":"conceptual|fast_lookup|natal_portrait|timing_prediction|decision","isPersonal":true,"isFollowUp":false,"rewrittenQuery":"standalone question resolving pronouns/follow-ups","primarySkill":"<skill_id>","secondarySkills":[],"timescale":"micro_daily|annual_window|macro_natal","targetYear":null}`;
+{"intent":"conceptual|fast_lookup|natal_portrait|timing_prediction|decision","isPersonal":true,"isFollowUp":false,"rewrittenQuery":"standalone question resolving pronouns/follow-ups","subQuestions":["optional 2-3 sub-questions ONLY if compound/multi-part, else []"],"kbQueries":["1-2 targeted Jyotish book concepts/rules/cancellations to fetch"],"primarySkill":"<skill_id>","secondarySkills":[],"timescale":"micro_daily|annual_window|macro_natal","targetYear":null}`;
 
 /**
  * Step 2: Single cheap LLM router call.
@@ -432,6 +434,18 @@ export async function refineRouteWithLlmPlanner(
       typeof parsed.rewrittenQuery === 'string' && parsed.rewrittenQuery.trim().length >= 4
         ? parsed.rewrittenQuery.trim().slice(0, 400)
         : undefined;
+    const subQuestions = Array.isArray(parsed.subQuestions)
+      ? parsed.subQuestions
+          .map((s: unknown) => (typeof s === 'string' ? s.trim().slice(0, 180) : ''))
+          .filter((s: string) => s.length >= 4)
+          .slice(0, 3)
+      : undefined;
+    const kbQueries = Array.isArray(parsed.kbQueries)
+      ? parsed.kbQueries
+          .map((s: unknown) => (typeof s === 'string' ? s.trim().slice(0, 120) : ''))
+          .filter((s: string) => s.length >= 2)
+          .slice(0, 3)
+      : undefined;
 
     // Pure conceptual classification (0ms chart CPU)
     if (validIntent === 'conceptual' && parsedIsPersonal !== true) {
@@ -443,6 +457,8 @@ export async function refineRouteWithLlmPlanner(
           isPersonal: false,
           isFollowUp: false,
           rewrittenQuery: rewrittenQuery ?? base.rewrittenQuery,
+          ...(subQuestions?.length ? { subQuestions } : {}),
+          ...(kbQueries?.length ? { kbQueries } : {}),
           confidence: 0.94,
           plannerUsed: true,
         },
@@ -527,6 +543,8 @@ export async function refineRouteWithLlmPlanner(
         isPersonal: parsedIsPersonal ?? true,
         isFollowUp: parsedIsFollowUp,
         rewrittenQuery,
+        ...(subQuestions?.length ? { subQuestions } : {}),
+        ...(kbQueries?.length ? { kbQueries } : {}),
         topicId: SKILL_TO_TOPIC[pSkill.id] ?? base.topicId,
         primarySkill: pSkill,
         secondarySkills: secSkills,
