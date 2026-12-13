@@ -260,8 +260,14 @@ export function extractStreamingAnswerFields(partialRaw: string): StreamingAnswe
 async function consumeAnthropicSseStream(
   res: Response,
   onTextDelta?: (accumulatedText: string, delta: string) => void,
+  signal?: AbortSignal,
 ): Promise<AgentTurnResult> {
   const reader = res.body!.getReader();
+  const onAbort = () => {
+    void reader.cancel(signal?.reason).catch(() => {});
+  };
+  signal?.addEventListener('abort', onAbort, { once: true });
+
   const decoder = new TextDecoder();
   let buffer = '';
   let currentEvent = '';
@@ -269,7 +275,7 @@ async function consumeAnthropicSseStream(
   const textParts: string[] = [];
   let accumulatedText = '';
   const blockTypes = new Map<number, 'text' | 'tool_use'>();
-  const toolBuilders = new Map<number, { id: string; name: string; json: string }>();
+  const toolBuilders = new Map<number, { id: string; name: string; json: string; initialInput?: Record<string, any> }>();
   let inputTokens = 0;
   let outputTokens = 0;
   let cacheReadTokens = 0;
@@ -307,9 +313,18 @@ async function consumeAnthropicSseStream(
       const cb = ev.content_block;
       if (cb?.type === 'tool_use') {
         blockTypes.set(idx, 'tool_use');
-        toolBuilders.set(idx, { id: String(cb.id), name: String(cb.name), json: '' });
+        const initialInput =
+          cb.input && typeof cb.input === 'object' && Object.keys(cb.input).length > 0
+            ? (cb.input as Record<string, any>)
+            : undefined;
+        toolBuilders.set(idx, { id: String(cb.id), name: String(cb.name), json: '', initialInput });
       } else {
         blockTypes.set(idx, 'text');
+        if (typeof cb?.text === 'string' && cb.text.length > 0) {
+          textParts.push(cb.text);
+          accumulatedText += cb.text;
+          onTextDelta?.(accumulatedText, cb.text);
+        }
       }
     } else if (type === 'content_block_delta') {
       const idx = Number(ev.index ?? 0);
@@ -327,24 +342,36 @@ async function consumeAnthropicSseStream(
     }
   };
 
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split('\n');
-    buffer = lines.pop() ?? '';
-    for (const l of lines) processLine(l);
+  try {
+    while (true) {
+      if (signal?.aborted) throw new Error('Request aborted');
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      for (const l of lines) processLine(l);
+    }
+    buffer += decoder.decode();
+    for (const l of buffer.split('\n')) {
+      if (l.trim()) processLine(l);
+    }
+  } finally {
+    signal?.removeEventListener('abort', onAbort);
   }
-  if (buffer.trim()) processLine(buffer);
 
   const toolCalls: NativeToolCall[] = [];
   for (const [, tb] of Array.from(toolBuilders.entries()).sort(([a], [b]) => a - b)) {
-    let args: Record<string, any> = {};
+    let args: Record<string, any> = tb.initialInput ?? {};
     if (tb.json.trim()) {
       try {
         args = JSON.parse(tb.json);
       } catch {
-        args = { __parseError: tb.json.slice(0, 200) };
+        try {
+          args = JSON.parse(repairJsonCandidate(tb.json));
+        } catch {
+          args = { __parseError: tb.json.slice(0, 200) };
+        }
       }
     }
     toolCalls.push({ id: tb.id, name: tb.name, args });
@@ -363,8 +390,14 @@ async function consumeAnthropicSseStream(
 async function consumeOpenAiSseStream(
   res: Response,
   onTextDelta?: (accumulatedText: string, delta: string) => void,
+  signal?: AbortSignal,
 ): Promise<AgentTurnResult> {
   const reader = res.body!.getReader();
+  const onAbort = () => {
+    void reader.cancel(signal?.reason).catch(() => {});
+  };
+  signal?.addEventListener('abort', onAbort, { once: true });
+
   const decoder = new TextDecoder();
   let buffer = '';
 
@@ -419,15 +452,23 @@ async function consumeOpenAiSseStream(
     }
   };
 
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split('\n');
-    buffer = lines.pop() ?? '';
-    for (const l of lines) processLine(l);
+  try {
+    while (true) {
+      if (signal?.aborted) throw new Error('Request aborted');
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      for (const l of lines) processLine(l);
+    }
+    buffer += decoder.decode();
+    for (const l of buffer.split('\n')) {
+      if (l.trim()) processLine(l);
+    }
+  } finally {
+    signal?.removeEventListener('abort', onAbort);
   }
-  if (buffer.trim()) processLine(buffer);
 
   const toolCalls: NativeToolCall[] = [];
   for (const [, tb] of Array.from(toolBuilders.entries()).sort(([a], [b]) => a - b)) {
@@ -436,7 +477,11 @@ async function consumeOpenAiSseStream(
       try {
         parsedArgs = JSON.parse(tb.args);
       } catch {
-        parsedArgs = { __parseError: tb.args.slice(0, 200) };
+        try {
+          parsedArgs = JSON.parse(repairJsonCandidate(tb.args));
+        } catch {
+          parsedArgs = { __parseError: tb.args.slice(0, 200) };
+        }
       }
     }
     toolCalls.push({ id: tb.id, name: tb.name, args: parsedArgs });
@@ -449,24 +494,92 @@ async function consumeOpenAiSseStream(
   };
 }
 
+function stripOuterMarkdownFence(raw: string): string {
+  const trimmed = raw.replace(/^\uFEFF/, '').trim();
+  if (!trimmed.startsWith('```')) return trimmed;
+  const firstNl = trimmed.indexOf('\n');
+  let body = firstNl >= 0 ? trimmed.slice(firstNl + 1) : trimmed.replace(/^```(?:json)?/i, '');
+  if (body.trimEnd().endsWith('```')) {
+    body = body.trimEnd().slice(0, -3);
+  }
+  return body.trim();
+}
+
+function extractBalancedJsonObjects(text: string): string[] {
+  const candidates: string[] = [];
+  let inString = false;
+  let escaped = false;
+  let depth = 0;
+  let start = -1;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === '{') {
+      if (depth === 0) start = i;
+      depth++;
+    } else if (ch === '}') {
+      if (depth > 0) {
+        depth--;
+        if (depth === 0 && start >= 0) {
+          candidates.push(text.slice(start, i + 1));
+          start = -1;
+        }
+      }
+    }
+  }
+  return candidates;
+}
+
+const VALID_JSON_ESCAPES = new Set(['"', '\\', '/', 'b', 'f', 'n', 'r', 't', 'u']);
+
 export function repairJsonCandidate(raw: string): string {
-  // Remove trailing commas before closing } or ]
-  let repaired = raw.replace(/,\s*([}\]])/g, '$1');
-  // Escape literal unescaped newlines inside double-quoted JSON strings
+  // Single string-aware pass: escape control chars, fix invalid escapes, strip comments,
+  // remove trailing commas outside strings, and close truncated strings/containers.
   let out = '';
   let inString = false;
   let escaped = false;
-  for (let i = 0; i < repaired.length; i++) {
-    const ch = repaired[i]!;
+  const stack: Array<'{' | '['> = [];
+
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i]!;
     if (inString) {
       if (escaped) {
-        out += ch;
+        if (ch === 'u') {
+          const hex = raw.slice(i + 1, i + 5);
+          if (/^[0-9a-fA-F]{4}$/.test(hex)) {
+            out += `\\u${hex}`;
+            i += 4;
+          } else {
+            // Incomplete or invalid unicode escape — drop backslash
+            out += 'u';
+          }
+        } else if (VALID_JSON_ESCAPES.has(ch)) {
+          out += `\\${ch}`;
+        } else if (ch === '\n') {
+          out += '\\n';
+        } else if (ch === '\r') {
+          out += '\\r';
+        } else {
+          // Invalid JSON escape such as \' or \s — emit literal character
+          out += ch;
+        }
         escaped = false;
       } else if (ch === '\\') {
-        out += ch;
         escaped = true;
       } else if (ch === '"') {
-        out += ch;
+        out += '"';
         inString = false;
       } else if (ch === '\n') {
         out += '\\n';
@@ -474,32 +587,192 @@ export function repairJsonCandidate(raw: string): string {
         out += '\\r';
       } else if (ch === '\t') {
         out += '\\t';
+      } else if (ch.charCodeAt(0) < 0x20) {
+        out += ' ';
       } else {
         out += ch;
       }
-    } else {
+      continue;
+    }
+
+    // Outside string: skip JS-style comments
+    if (ch === '/' && raw[i + 1] === '/') {
+      const nl = raw.indexOf('\n', i + 2);
+      i = nl >= 0 ? nl : raw.length;
+      continue;
+    }
+    if (ch === '/' && raw[i + 1] === '*') {
+      const endComment = raw.indexOf('*/', i + 2);
+      i = endComment >= 0 ? endComment + 1 : raw.length;
+      continue;
+    }
+
+    if (ch === '"') {
+      inString = true;
+      out += '"';
+      continue;
+    }
+
+    // Remove trailing commas right before } or ]
+    if (ch === ',') {
+      let k = i + 1;
+      while (k < raw.length && /\s/.test(raw[k]!)) k++;
+      if (k >= raw.length || raw[k] === '}' || raw[k] === ']') {
+        continue;
+      }
+      out += ',';
+      continue;
+    }
+
+    if (ch === '{' || ch === '[') {
+      stack.push(ch);
+      out += ch;
+      continue;
+    }
+    if (ch === '}' || ch === ']') {
+      const expected = ch === '}' ? '{' : '[';
+      if (stack.length > 0 && stack[stack.length - 1] === expected) {
+        stack.pop();
+      }
+      out += ch;
+      continue;
+    }
+    out += ch;
+  }
+
+  // If truncated inside a string, close it cleanly (drop dangling trailing backslash)
+  if (inString) {
+    out += '"';
+  }
+
+  // Clean up truncated trailing syntax inside an open object/array (e.g. `, "key":` or `, "key"`)
+  out = out.trimEnd();
+  if (stack.length > 0) {
+    // Drop dangling trailing comma
+    out = out.replace(/,\s*$/, '');
+    // If ending with `"key":` with no value, append null
+    if (/"\s*:\s*$/.test(out)) {
+      out += 'null';
+    } else if (stack[stack.length - 1] === '{') {
+      // If truncated right after an object key without `: value` (e.g. `{..., "reflect"`), drop the dangling key
+      out = out.replace(/,\s*"(?:\\.|[^"\\])*"\s*$/, '');
+    }
+    out = out.replace(/,\s*$/, '');
+    while (stack.length > 0) {
+      const open = stack.pop()!;
+      out += open === '{' ? '}' : ']';
+    }
+  }
+
+  return out;
+}
+
+/**
+ * Fallback repair for unescaped double quotes inside JSON string values
+ * (e.g. `{"answer":"Known as "Raja Yoga" in texts."}`).
+ */
+function repairUnescapedInternalQuotes(repaired: string): string {
+  let out = '';
+  let inString = false;
+  let escaped = false;
+
+  for (let i = 0; i < repaired.length; i++) {
+    const ch = repaired[i]!;
+    if (!inString) {
       if (ch === '"') inString = true;
       out += ch;
+      continue;
     }
+    if (escaped) {
+      out += ch;
+      escaped = false;
+      continue;
+    }
+    if (ch === '\\') {
+      out += ch;
+      escaped = true;
+      continue;
+    }
+    if (ch === '"') {
+      // Look ahead past whitespace: a real closing quote in valid JSON is followed by
+      // `,`, `}`, `]`, `:`, or end-of-input.
+      let k = i + 1;
+      while (k < repaired.length && /\s/.test(repaired[k]!)) k++;
+      const next = k < repaired.length ? repaired[k] : '';
+      if (next === '' || next === ',' || next === '}' || next === ']' || next === ':') {
+        inString = false;
+        out += '"';
+      } else {
+        out += '\\"';
+      }
+      continue;
+    }
+    out += ch;
   }
   return out;
 }
 
-export function extractJsonObject(raw: string): any {
-  const trimmed = raw.trim();
-  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const candidate = fenced ? fenced[1]!.trim() : trimmed;
-  const firstBrace = candidate.indexOf('{');
-  const lastBrace = candidate.lastIndexOf('}');
-  const jsonText =
-    firstBrace >= 0 && lastBrace > firstBrace
-      ? candidate.slice(firstBrace, lastBrace + 1)
-      : candidate;
-  try {
-    return JSON.parse(jsonText);
-  } catch {
-    return JSON.parse(repairJsonCandidate(jsonText));
+function tryParseJsonObject(text: string): Record<string, any> | null {
+  const attempts = [
+    () => JSON.parse(text),
+    () => JSON.parse(repairJsonCandidate(text)),
+    () => JSON.parse(repairUnescapedInternalQuotes(repairJsonCandidate(text))),
+  ];
+  for (const attempt of attempts) {
+    try {
+      let val = attempt();
+      // Unwrap double-encoded JSON strings once
+      if (typeof val === 'string' && val.trim().startsWith('{')) {
+        val = JSON.parse(repairJsonCandidate(val.trim()));
+      }
+      if (val && typeof val === 'object' && !Array.isArray(val)) {
+        return val as Record<string, any>;
+      }
+    } catch {
+      // try next repair pass
+    }
   }
+  return null;
+}
+
+export function extractJsonObject(raw: string): any {
+  const candidate = stripOuterMarkdownFence(raw);
+  if (!candidate) {
+    throw new Error('Empty JSON response');
+  }
+
+  // 1. Direct parse (handles clean JSON and double-encoded JSON strings)
+  const direct = tryParseJsonObject(candidate);
+  if (direct) return direct;
+
+  // 2. Scan all balanced top-level { ... } blocks (handles prose before/after JSON,
+  //    or prose containing `{note}` after the JSON object)
+  const blocks = extractBalancedJsonObjects(candidate);
+  let bestObj: Record<string, any> | null = null;
+  let bestScore = -1;
+  for (const block of blocks) {
+    const parsed = tryParseJsonObject(block);
+    if (!parsed) continue;
+    let score = block.length;
+    if ('answer' in parsed || 'responseType' in parsed) score += 100_000;
+    if ('intent' in parsed || 'approved' in parsed) score += 50_000;
+    if (score > bestScore) {
+      bestScore = score;
+      bestObj = parsed;
+    }
+  }
+  if (bestObj) return bestObj;
+
+  // 3. Truncated JSON fallback: slice from the first '{' to the end and auto-close
+  const firstBrace = candidate.indexOf('{');
+  if (firstBrace >= 0) {
+    const tail = candidate.slice(firstBrace);
+    const salvaged = tryParseJsonObject(tail);
+    if (salvaged) return salvaged;
+  }
+
+  // Throw standard JSON parse error for diagnostics
+  return JSON.parse(repairJsonCandidate(candidate));
 }
 
 const RETRYABLE_HTTP_STATUS = new Set([408, 429, 500, 502, 503, 504, 529]);
@@ -614,30 +887,46 @@ export function createAnthropicCompatibleLlmClient(cfg: AnthropicCompatibleConfi
       signal,
       maxTokens,
     }): Promise<AgentTurnResult> {
-      const anthropicMessages: any[] = [];
+      const rawAnthropicMessages: any[] = [];
 
       for (const m of messages) {
         if (m.role === 'user') {
-          anthropicMessages.push({ role: 'user', content: m.content });
+          const text = (m.content ?? '').trim();
+          if (!text) continue;
+          rawAnthropicMessages.push({ role: 'user', content: [{ type: 'text', text }] });
         } else if (m.role === 'assistant') {
           const blocks: any[] = [];
-          if (m.content) blocks.push({ type: 'text', text: m.content });
+          const text = (m.content ?? '').trim();
+          if (text) blocks.push({ type: 'text', text });
           for (const tc of m.toolCalls ?? []) {
             blocks.push({ type: 'tool_use', id: tc.id, name: tc.name, input: tc.args });
           }
-          anthropicMessages.push({ role: 'assistant', content: blocks });
+          if (blocks.length === 0) continue;
+          rawAnthropicMessages.push({ role: 'assistant', content: blocks });
         } else if (m.role === 'tool') {
           const block = {
             type: 'tool_result',
             tool_use_id: m.toolCallId,
-            content: m.content,
+            content: m.content || '(empty tool output)',
           };
-          const prev = anthropicMessages[anthropicMessages.length - 1];
+          const prev = rawAnthropicMessages[rawAnthropicMessages.length - 1];
           if (prev && prev.role === 'user' && Array.isArray(prev.content)) {
             prev.content.push(block);
           } else {
-            anthropicMessages.push({ role: 'user', content: [block] });
+            rawAnthropicMessages.push({ role: 'user', content: [block] });
           }
+        }
+      }
+
+      // Anthropic strictly requires: (1) first message is 'user', (2) strict role alternation, (3) non-empty content
+      const anthropicMessages: any[] = [];
+      for (const msg of rawAnthropicMessages) {
+        if (anthropicMessages.length === 0 && msg.role !== 'user') continue;
+        const prev = anthropicMessages[anthropicMessages.length - 1];
+        if (prev && prev.role === msg.role) {
+          prev.content = [...prev.content, ...msg.content];
+        } else {
+          anthropicMessages.push({ role: msg.role, content: [...msg.content] });
         }
       }
 
@@ -690,7 +979,7 @@ export function createAnthropicCompatibleLlmClient(cfg: AnthropicCompatibleConfi
         { signal, timeoutMs: cfg.timeoutMs, maxRetries: cfg.maxRetries },
       );
 
-      if (!res.ok && res.status === 400 && (useCache || toolChoice === 'none' || wantStream)) {
+      if (!res.ok && (res.status === 400 || res.status === 422) && (useCache || toolChoice === 'none' || wantStream)) {
         await res.text().catch(() => '');
         res = await fetchWithResilience(
           endpoint,
@@ -705,7 +994,7 @@ export function createAnthropicCompatibleLlmClient(cfg: AnthropicCompatibleConfi
 
       const contentType = res.headers.get('content-type') ?? '';
       if (wantStream && contentType.includes('text/event-stream') && res.body) {
-        return await consumeAnthropicSseStream(res, onTextDelta);
+        return await consumeAnthropicSseStream(res, onTextDelta, signal);
       }
 
       const data = (await res.json()) as any;
@@ -834,7 +1123,7 @@ export function createOpenAiCompatibleLlmClient(cfg: OpenAiCompatibleConfig): Ll
       );
 
       // Graceful fallback if an OpenAI-compatible proxy rejects response_format, tool_choice, or stream_options
-      if (!res.ok && res.status === 400 && (wantJsonMode || wantStream)) {
+      if (!res.ok && (res.status === 400 || res.status === 422) && (wantJsonMode || wantStream)) {
         await res.text().catch(() => '');
         res = await fetchWithResilience(
           endpoint,
@@ -849,7 +1138,7 @@ export function createOpenAiCompatibleLlmClient(cfg: OpenAiCompatibleConfig): Ll
 
       const contentType = res.headers.get('content-type') ?? '';
       if (wantStream && contentType.includes('text/event-stream') && res.body) {
-        return await consumeOpenAiSseStream(res, onTextDelta);
+        return await consumeOpenAiSseStream(res, onTextDelta, signal);
       }
 
       const data = (await res.json()) as any;

@@ -237,6 +237,12 @@ export function verifyComposedAnswer(
     return { valid: false, errors };
   }
 
+  // Guard against raw/nested JSON leaking into the prose `answer` field on any lane
+  if (/^\s*(?:```(?:json)?\s*)?\{\s*"(?:responseType|headline|verdict|highlights|answer)"\s*:/i.test(answer.answer)) {
+    errors.push('Answer field contains raw JSON instead of plain prose.');
+    return { valid: false, errors };
+  }
+
   const cardExtras = [
     answer.headline ?? '',
     answer.highlights?.engine ?? '',

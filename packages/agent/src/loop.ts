@@ -32,6 +32,7 @@ import {
 import { autoRepairComposedAnswer, verifyComposedAnswer } from './verifier.js';
 import {
   ComposedAnswerSchema,
+  normalizeComposedAnswerCandidate,
   type AgentMessage,
   type AgentRunMetrics,
   type AgentTraceEvent,
@@ -411,6 +412,19 @@ export const DEEP_AGENT_TOOLS: ToolDefinition[] = [
       required: ['query'],
     },
   },
+  {
+    name: 'recall_memory',
+    description:
+      'Semantically search earlier conversations, thread scratchpad, verified chart conclusions, and user context (Hybrid Vector + FTS5) when the user asks about past discussions or says "summarize last conv".',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'What to recall from earlier conversations or memory' },
+        limit: { type: 'number', description: 'Max recalled items (default 5, max 8)' },
+      },
+      required: ['query'],
+    },
+  },
 ];
 
 const HOUSE_LABELS_FRIENDLY: Record<number, string> = {
@@ -572,6 +586,8 @@ function describeToolForUser(tc: NativeToolCall): string {
       return `Scanning upcoming favorable timing windows for ${String(a.theme ?? 'your focus')}`;
     case 'search_knowledge':
       return `Consulting Jyotish reference library ("${String(a.query ?? '').slice(0, 36)}")`;
+    case 'recall_memory':
+      return `Searching conversation memory ("${String(a.query ?? '').slice(0, 36)}")`;
     case 'find':
       return `Searching chart facts for "${String(a.text ?? '')}"`;
     default:
@@ -579,7 +595,11 @@ function describeToolForUser(tc: NativeToolCall): string {
   }
 }
 
-async function executeToolCall(server: ToolServer, tc: NativeToolCall): Promise<ToolResult> {
+async function executeToolCall(
+  server: ToolServer,
+  tc: NativeToolCall,
+  memoryRecallFn?: RunDeepAgentOptions['memoryRecallFn'],
+): Promise<ToolResult> {
   const a = tc.args ?? {};
   switch (tc.name) {
     case 'ls':
@@ -697,6 +717,32 @@ async function executeToolCall(server: ToolServer, tc: NativeToolCall): Promise<
         },
         Number(a.k ?? 4),
       );
+    case 'recall_memory': {
+      if (!memoryRecallFn) {
+        return {
+          items: [{ id: 'memory.unavailable', kind: 'memory', text: 'Long-term memory store is not attached for this session.', tokens: 12 }],
+          budget: server.getBudget(),
+        };
+      }
+      const query = String(a.query ?? '').trim();
+      const lim = Math.max(1, Math.min(8, Number(a.limit ?? 5) || 5));
+      const hits = await memoryRecallFn(query, lim);
+      if (hits.length === 0) {
+        return {
+          items: [{ id: 'memory.empty', kind: 'memory', text: `No earlier conversation memory matched "${query}".`, tokens: 10 }],
+          budget: server.getBudget(),
+        };
+      }
+      return {
+        items: hits.map((h, idx) => ({
+          id: `memory.${h.sourceType}.${idx + 1}`,
+          kind: 'memory',
+          text: `[${h.sourceType}${h.topic ? ` | ${h.topic}` : ''}${typeof h.score === 'number' ? ` | rel=${h.score.toFixed(2)}` : ''}] ${h.content}`,
+          tokens: Math.ceil(h.content.length / 4),
+        })),
+        budget: server.getBudget(),
+      };
+    }
     default:
       return {
         items: [{ id: 'unknown_tool', kind: 'error', text: `Unknown tool: ${tc.name}`, tokens: 4 }],
@@ -710,6 +756,7 @@ const CORE_TOOL_NAMES = new Set<string>([
   'find',
   'window_scan',
   'search_knowledge',
+  'recall_memory',
   'load_skill',
   'inspect_functional_roles',
   'inspect_dashas',
@@ -726,6 +773,7 @@ const FAST_LOOKUP_TOOLS = new Set<string>([
   'inspect_dashas',
   'inspect_functional_roles',
   'inspect_transits',
+  'recall_memory',
 ]);
 
 const ALL_TOOL_NAME_SET = new Set<string>(DEEP_AGENT_TOOLS.map((t) => t.name));
@@ -734,15 +782,19 @@ function selectToolsForTurn(
   activeSkillIds: Set<string>,
   deep: boolean | undefined,
   lane: Layer0RouteDecision['lane'],
+  hasMemoryRecall: boolean = false,
 ): ToolDefinition[] {
+  const filterMem = (list: ToolDefinition[]) =>
+    hasMemoryRecall ? list : list.filter((t) => t.name !== 'recall_memory');
+
   if (lane === 'conceptual') {
-    return DEEP_AGENT_TOOLS.filter((t) => t.name === 'search_knowledge');
+    return filterMem(DEEP_AGENT_TOOLS.filter((t) => t.name === 'search_knowledge'));
   }
   if (lane === 'fast_lookup' && !deep) {
-    return DEEP_AGENT_TOOLS.filter((t) => FAST_LOOKUP_TOOLS.has(t.name));
+    return filterMem(DEEP_AGENT_TOOLS.filter((t) => FAST_LOOKUP_TOOLS.has(t.name)));
   }
   if (deep || lane === 'ambiguous_llm_route' || lane === 'skill_compound') {
-    return DEEP_AGENT_TOOLS;
+    return filterMem(DEEP_AGENT_TOOLS);
   }
 
   const allowed = new Set<string>(CORE_TOOL_NAMES);
@@ -756,25 +808,88 @@ function selectToolsForTurn(
       }
     }
   }
-  return DEEP_AGENT_TOOLS.filter((t) => allowed.has(t.name));
+  return filterMem(DEEP_AGENT_TOOLS.filter((t) => allowed.has(t.name)));
+}
+
+function looksLikeRawJsonText(text: string): boolean {
+  const t = text.trim();
+  if (!t) return false;
+  if (/^(?:```(?:json)?\s*)?\{/i.test(t)) return true;
+  if (/"(?:responseType|headline|verdict|highlights|because|followUps)"\s*:/i.test(t)) return true;
+  return false;
+}
+
+function formatHistoryAssistantContent(h: HistoryMessageInput): string {
+  const raw = (h.content ?? '').trim();
+  if (!raw) return '';
+  // If already valid JSON, keep compact canonical JSON
+  if (raw.startsWith('{')) {
+    try {
+      const parsed = extractJsonObject(raw);
+      if (parsed && typeof parsed === 'object' && typeof parsed.answer === 'string') {
+        return JSON.stringify({
+          responseType: parsed.responseType ?? h.responseType ?? 'chart_reading',
+          ...(typeof parsed.headline === 'string' && parsed.headline ? { headline: parsed.headline } : {}),
+          answer: parsed.answer,
+        });
+      }
+    } catch {
+      // fall through
+    }
+  }
+  // Wrap plain-text prior assistant turns in compact JSON matching the output schema
+  // so multi-turn history reinforces JSON formatting instead of causing prose drift after 2-3 turns.
+  return JSON.stringify({
+    responseType: h.responseType ?? 'chart_reading',
+    ...(h.headline ? { headline: h.headline } : {}),
+    answer: raw,
+  });
 }
 
 function fitHistoryToTokenBudget(
-  history: Array<{ role: 'user' | 'assistant'; content: string }>,
-  maxTokens: number = 1800,
+  history: HistoryMessageInput[],
+  maxTokens: number = 1100,
+  maxMessages: number = 6,
 ): AgentMessage[] {
   const maxChars = maxTokens * 4;
+  // Filter out failed level2_fallback assistant turns so stale errors never pollute future prompts
+  const cleaned = history.filter((h) => !(h.role === 'assistant' && h.mode === 'level2_fallback'));
   const selected: AgentMessage[] = [];
   let usedChars = 0;
-  for (let i = history.length - 1; i >= 0; i--) {
-    const h = history[i]!;
-    const len = h.content.length;
+  for (let i = cleaned.length - 1; i >= 0; i--) {
+    const h = cleaned[i]!;
+    const content = h.role === 'assistant' ? formatHistoryAssistantContent(h) : (h.content ?? '').trim();
+    if (!content) continue;
+    const len = content.length;
     if (selected.length >= 2 && usedChars + len > maxChars) break;
-    selected.push({ role: h.role, content: h.content });
+    selected.push({ role: h.role, content });
     usedChars += len;
-    if (selected.length >= 12) break;
+    if (selected.length >= maxMessages) break;
   }
-  return selected.reverse();
+  const chronological = selected.reverse();
+
+  // Enforce strict user -> assistant alternation (required by Anthropic APIs)
+  const normalized: AgentMessage[] = [];
+  for (const msg of chronological) {
+    if (normalized.length === 0 && msg.role !== 'user') continue;
+    const prev = normalized[normalized.length - 1];
+    if (prev && prev.role === msg.role) {
+      prev.content = `${prev.content}\n\n${msg.content}`;
+    } else {
+      normalized.push({ role: msg.role, content: msg.content });
+    }
+  }
+  // Drop a dangling trailing user message so appending the current <user_query> never creates consecutive user turns
+  while (normalized.length > 0 && normalized[normalized.length - 1]!.role === 'user') {
+    normalized.pop();
+  }
+  return normalized;
+}
+
+function readPositiveIntEnv(name: string, fallback: number): number {
+  const raw = typeof process !== 'undefined' ? process.env?.[name] : undefined;
+  const parsed = raw ? Number(raw) : NaN;
+  return Number.isFinite(parsed) && parsed >= 256 ? Math.floor(parsed) : fallback;
 }
 
 function stableStringify(val: unknown): string {
@@ -907,11 +1022,23 @@ function buildLevel2Fallback(
 }
 
 export interface HistoryMessageInput {
+  id?: string;
   role: 'user' | 'assistant';
   content: string;
+  mode?: string;
+  responseType?: string;
+  headline?: string;
   evidenceIds?: string[];
   activeSkills?: string[];
   timing?: Array<{ windowId: string; startUtc: string; endUtc: string; summary: string }>;
+}
+
+export interface MemoryRecallItem {
+  id: string;
+  sourceType: string;
+  topic?: string;
+  content: string;
+  score?: number;
 }
 
 export interface RunDeepAgentOptions {
@@ -920,8 +1047,11 @@ export interface RunDeepAgentOptions {
   threadMemory?: ThreadWorkingMemory;
   precomputedRoute?: Layer0RouteDecision;
   sessionSummary?: string;
+  threadScratchpad?: string;
+  recalledEpisodicMemories?: string[];
   analyticalConclusions?: string[];
   userMemoryFacts?: Array<{ category: string; key: string; value: string }>;
+  memoryRecallFn?: (query: string, limit?: number) => Promise<MemoryRecallItem[]>;
   ws: ChartWorkspace;
   kb: KnowledgeBase;
   findings: Finding[];
@@ -997,7 +1127,7 @@ Respond ONLY with JSON:
       messages: [{ role: 'user', content: criticUser }],
       tools: [],
       signal,
-      maxTokens: 2048,
+      maxTokens: readPositiveIntEnv('LLM_CRITIC_MAX_TOKENS', 6144),
     });
     if (!res.text) return { approved: true, flaws: [], usage: res.usage };
     const parsed = extractJsonObject(res.text);
@@ -1006,7 +1136,7 @@ Respond ONLY with JSON:
     }
     let revisedAnswer: ComposedAnswer | undefined;
     if (!parsed.approved && parsed.revisedAnswer) {
-      const check = ComposedAnswerSchema.safeParse(parsed.revisedAnswer);
+      const check = ComposedAnswerSchema.safeParse(normalizeComposedAnswerCandidate(parsed.revisedAnswer));
       if (check.success) revisedAnswer = check.data;
     }
     return {
@@ -1028,8 +1158,11 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
     threadMemory,
     precomputedRoute,
     sessionSummary,
+    threadScratchpad,
+    recalledEpisodicMemories = [],
     analyticalConclusions = [],
     userMemoryFacts = [],
+    memoryRecallFn,
     ws,
     kb,
     findings,
@@ -1177,13 +1310,15 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
     cacheCreationTokens += usage.cacheCreationTokens || 0;
   };
 
-  // Optional Accuracy-First LLM Query Decomposer for ambiguous or compound queries (skip if already precomputed by Stage-0)
+  // Single LLM Router call when enablePlanner is requested and caller didn't pass precomputedRoute
   if (
     !precomputedRoute &&
     enablePlanner &&
-    (routeDecision.lane === 'ambiguous_llm_route' || routeDecision.lane === 'skill_compound' || deep)
+    routeDecision.lane !== 'greeting' &&
+    routeDecision.lane !== 'guardrail' &&
+    !routeDecision.declineMessage
   ) {
-    emitTrace('trace', `Running LLM query decomposer (Layer-0 lane=${routeDecision.lane}, conf=${routeDecision.confidence})`, 0);
+    emitTrace('trace', `Running LLM query router (fallback lane=${routeDecision.lane})`, 0);
     const refined = await refineRouteWithLlmPlanner(question, routeDecision, strongLlm ?? llm, signal);
     routeDecision = refined.decision;
     accumulateUsage(refined.usage);
@@ -1384,9 +1519,19 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
     }
   }
 
-  // Inject 4-Tier SQLite Analytical & Episodic Memory (bounded, sanitized)
-  if (sessionSummary) {
+  // Inject 4-Tier Enterprise Memory (Working Scratchpad + Semantic Episodic Recall + Analytical Verdicts + Preferences)
+  if (threadScratchpad) {
+    dynamicBlocks.push(`## Working Thread Scratchpad (Compressed Conversation State)\n${threadScratchpad.slice(0, 1200)}`);
+  } else if (sessionSummary) {
     dynamicBlocks.push(`## Earlier Conversation Summary (Episodic Memory)\n${sessionSummary.slice(0, 900)}`);
+  }
+  if (recalledEpisodicMemories.length > 0) {
+    dynamicBlocks.push(
+      `## Relevant Earlier Discussion Recalls (Hybrid Vector + FTS5)\n${recalledEpisodicMemories
+        .slice(0, 4)
+        .map((m) => `- ${m.slice(0, 360)}`)
+        .join('\n')}`,
+    );
   }
   if (analyticalConclusions.length > 0) {
     dynamicBlocks.push(
@@ -1417,7 +1562,9 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
           deep,
         );
 
-  const verbatimHistory = fitHistoryToTokenBudget(history, 1800);
+  // Hot Working Window: keep only the latest 3 clean exchanges (6 messages) verbatim;
+  // older context lives in the Thread Scratchpad & Hybrid Vector + FTS5 recall above (or via recall_memory tool).
+  const verbatimHistory = fitHistoryToTokenBudget(history, 1100, 6);
   const messages: AgentMessage[] = [
     ...verbatimHistory,
     { role: 'user', content: `<user_query>\n${question}\n</user_query>` },
@@ -1456,9 +1603,17 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
   const validateAndAccept = (
     rawText: string,
   ): { ok: true; answer: ComposedAnswer } | { ok: false; errors: string[]; draft?: ComposedAnswer } => {
+    const trimmedRaw = rawText.trim();
+    if (!trimmedRaw) {
+      return {
+        ok: false,
+        errors: ['Empty response received. Output ONLY a complete, valid JSON object matching the required schema.'],
+      };
+    }
+
     let parsedAnswer: ComposedAnswer;
     try {
-      const obj = extractJsonObject(rawText);
+      const obj = extractJsonObject(trimmedRaw);
       // Support targeted JSON-patch retries: merge partial patch keys into previous draft unless LLM returned a full ComposedAnswer
       const isFullComposed =
         obj &&
@@ -1470,16 +1625,40 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
         pendingPatchDraft && obj && typeof obj === 'object' && !isFullComposed
           ? { ...pendingPatchDraft, ...obj }
           : obj;
-      parsedAnswer = ComposedAnswerSchema.parse(mergedObj);
-    } catch {
+      const normalized = normalizeComposedAnswerCandidate(mergedObj);
+      parsedAnswer = ComposedAnswerSchema.parse(normalized);
+    } catch (parseErr: any) {
+      // NEVER leak raw/truncated JSON into `answer` or poison `pendingPatchDraft`!
+      if (looksLikeRawJsonText(trimmedRaw)) {
+        const reason = parseErr?.message ? String(parseErr.message).slice(0, 140) : 'invalid JSON syntax or schema';
+        return {
+          ok: false,
+          errors: [
+            `Malformed or incomplete JSON output (${reason}). Output ONLY one complete, valid JSON object matching the required schema with no markdown wrapper or truncated fields.`,
+          ],
+        };
+      }
+
+      // Genuine plain prose (not JSON): allow only for conceptual or 0-evidence conversational replies
+      const fallbackType: ComposedAnswer['responseType'] =
+        routeDecision.lane === 'conceptual'
+          ? 'conceptual'
+          : server.getObservedEvidence().ids.size === 0
+          ? 'conversational'
+          : 'chart_reading';
+
+      if (fallbackType === 'chart_reading') {
+        return {
+          ok: false,
+          errors: [
+            'Response was plain prose instead of the required JSON schema. Output ONLY valid JSON including "responseType", "headline", "verdict", "highlights", "answer", and grounded "because" receipts.',
+          ],
+        };
+      }
+
       parsedAnswer = {
-        responseType:
-          routeDecision.lane === 'conceptual'
-            ? 'conceptual'
-            : server.getObservedEvidence().ids.size === 0
-            ? 'conversational'
-            : 'chart_reading',
-        answer: rawText || 'How can I help explore your chart today?',
+        responseType: fallbackType,
+        answer: trimmedRaw,
         because: [],
         timing: [],
         uncertainty: '',
@@ -1534,17 +1713,22 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
   };
 
   // Freeze scoped tools ONCE per request so KV prefix cache never invalidates across turns
-  const frozenTools = selectToolsForTurn(activeSkillIds, deep, routeDecision.lane);
+  const frozenTools = selectToolsForTurn(activeSkillIds, deep, routeDecision.lane, Boolean(memoryRecallFn));
   maxToolsExposed = frozenTools.length;
 
+  // High-headroom, env-overridable max_tokens ceilings prevent thinking/reasoning models from truncating JSON
+  // while costing $0 extra when the model finishes early.
+  const standardMaxTokens = readPositiveIntEnv('LLM_MAX_TOKENS', 8192);
+  const deepMaxTokens = readPositiveIntEnv('LLM_DEEP_MAX_TOKENS', 12288);
+  const conceptualMaxTokens = readPositiveIntEnv('LLM_CONCEPTUAL_MAX_TOKENS', 4096);
+  const patchMaxTokens = readPositiveIntEnv('LLM_PATCH_MAX_TOKENS', 4096);
+
   const turnMaxTokens =
-    routeDecision.lane === 'conceptual'
-      ? 550
-      : routeDecision.lane === 'fast_lookup'
-      ? 700
-      : deep || routeDecision.lane === 'skill_compound'
-      ? 2400
-      : 1450;
+    routeDecision.lane === 'conceptual' || routeDecision.lane === 'fast_lookup'
+      ? conceptualMaxTokens
+      : deep || routeDecision.lane === 'skill_compound' || routeDecision.lane === 'ambiguous_llm_route'
+      ? deepMaxTokens
+      : standardMaxTokens;
 
   const makeStreamDeltaHandler = (step?: number) => {
     if (!onTrace) return undefined;
@@ -1617,7 +1801,7 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
         ...(turnToolChoice ? { toolChoice: turnToolChoice } : {}),
         ...(onTextDelta ? { onTextDelta } : {}),
         signal,
-        maxTokens: isPatchTurn ? 650 : turnMaxTokens,
+        maxTokens: isPatchTurn ? patchMaxTokens : turnMaxTokens,
       });
       accumulateUsage(result.usage);
 
@@ -1669,7 +1853,7 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
               return `[Loop Guard] You already called ${p.tc.name} with identical arguments on turn ${p.prevTurn}. Reuse that earlier output instead of repeating the call, or output your final JSON answer.`;
             }
             try {
-              const toolOut = await executeToolCall(server, p.tc);
+              const toolOut = await executeToolCall(server, p.tc, memoryRecallFn);
               let compactText =
                 toolOut.items.map((i) => `[${i.id}] ${i.text}`).join('\n') || '(no matching records)';
               if (toolOut.more) {
@@ -1713,7 +1897,11 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
       lastVerifierErrors = verdict.errors;
       verifierRetries++;
       emitTrace('trace', `Relational verifier flagged ${lastVerifierErrors.length} issue(s); requesting targeted JSON patch`);
-      messages.push({ role: 'assistant', content: rawText });
+      // Never push empty assistant content — Anthropic API rejects empty message blocks with HTTP 400
+      messages.push({
+        role: 'assistant',
+        content: rawText || '(no JSON text output was produced)',
+      });
       if (verdict.draft && verifierRetries <= 2) {
         pendingPatchDraft = verdict.draft;
         messages.push({
@@ -1722,9 +1910,12 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
         });
       } else {
         pendingPatchDraft = null;
+        const emptyHint = !rawText
+          ? ' Your previous turn produced no JSON text (keep internal reasoning brief so output is not cut off).'
+          : '';
         messages.push({
           role: 'user',
-          content: `Verification failed: ${lastVerifierErrors.join(' | ')}. Please correct and output ONLY valid JSON using strictly accurate placements, planets, signs, dates, and IDs observed in the tool outputs above.`,
+          content: `Verification failed: ${lastVerifierErrors.join(' | ')}.${emptyHint} Please correct and output ONLY valid, complete JSON using strictly accurate placements, planets, signs, dates, and IDs observed in the tool outputs above.`,
         });
       }
     }

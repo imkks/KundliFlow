@@ -26,6 +26,13 @@ import { AskStarIcon, getPlanetGlyph } from '../components/StudioIcons.tsx';
 import { useReading } from '../context/ReadingContext.tsx';
 import { API_BASE_URL } from '../config.ts';
 import { authHeaders } from '../services/apiClient.ts';
+import {
+  buildAssistantMessageFromResult,
+  clearServerConversation,
+  normalizeAssistantMessage,
+  streamAskCopilot,
+  type StreamingPreviewPayload,
+} from '../services/askStream.ts';
 
 type ChatMessage = AiChatMessage;
 
@@ -167,11 +174,7 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
   const [deepMode, setDeepMode] = useState<boolean>(isQuant);
   const [sending, setSending] = useState(false);
   const [liveSteps, setLiveSteps] = useState<Array<{ id: string; text: string; kind: string }>>([]);
-  const [streamingPreview, setStreamingPreview] = useState<{
-    headline?: string;
-    verdict?: { label: string; tone?: string; confidence?: string };
-    answer?: string;
-  } | null>(null);
+  const [streamingPreview, setStreamingPreview] = useState<StreamingPreviewPayload | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [evidenceVarga, setEvidenceVarga] = useState<'D1' | 'D9' | 'D10'>('D1');
   const [mobilePane, setMobilePane] = useState<'chat' | 'chart'>('chat');
@@ -192,7 +195,7 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
       const parsed = raw ? JSON.parse(raw) : [];
       if (Array.isArray(parsed) && parsed.length > 0) {
         hasLocal = true;
-        setMessages(parsed);
+        setMessages(parsed.map((item: ChatMessage) => normalizeAssistantMessage(item)));
       } else {
         setMessages([]);
       }
@@ -209,7 +212,7 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
           if (cancelled || !data || !Array.isArray(data.messages) || data.messages.length === 0) return;
           const serverMsgs: ChatMessage[] = data.messages.map((m: any, idx: number) => {
             const resp = m.structured?.response;
-            return {
+            return normalizeAssistantMessage({
               id: m.id ?? `srv-${idx}`,
               role: m.role === 'user' ? 'user' : 'assistant',
               text: m.content ?? '',
@@ -223,7 +226,7 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
               uncertainty: typeof resp?.uncertainty === 'string' && resp.uncertainty.trim() ? resp.uncertainty : undefined,
               reflect: typeof resp?.reflect === 'string' && resp.reflect.trim() ? resp.reflect : undefined,
               followUps: Array.isArray(resp?.followUps) ? resp.followUps : undefined,
-            };
+            });
           });
           setMessages(serverMsgs);
         })
@@ -297,98 +300,27 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
     setSending(true);
     setLiveSteps([{ id: 'init', text: 'Querying verified Swiss Ephemeris & Jyotish rules…', kind: 'trace' }]);
 
-    const collectedToolSteps: string[] = [];
-
     try {
-      const res = await fetch(`${apiBaseUrl}/api/ask`, {
-        method: 'POST',
-        headers: authHeaders({
-          'Content-Type': 'application/json',
-          Accept: 'text/event-stream',
-        }),
-        body: JSON.stringify(
-          profileId
-            ? { profileId, question: q, deepMode: deepMode || isQuant, deep: deepMode || isQuant }
-            : { natal: natalChart, shadbala, ashtakvarga, dashas, transits, question: q, deepMode: deepMode || isQuant, deep: deepMode || isQuant },
-        ),
+      const { data, toolSteps } = await streamAskCopilot({
+        apiBaseUrl,
+        body: profileId
+          ? { profileId, question: q, deepMode: deepMode || isQuant, deep: deepMode || isQuant }
+          : { natal: natalChart, shadbala, ashtakvarga, dashas, transits, question: q, deepMode: deepMode || isQuant, deep: deepMode || isQuant },
+        onPartial: (preview) => setStreamingPreview(preview),
+        onStep: ({ kind, message }) => {
+          setLiveSteps((prev) => {
+            const filtered = prev.filter((s) => s.id !== 'init');
+            if (filtered.some((s) => s.text === message)) return filtered;
+            return [...filtered, { id: `${Date.now()}-${Math.random()}`, text: message, kind }];
+          });
+        },
       });
-      if (!res.ok) throw new Error(`API HTTP ${res.status}`);
 
-      let finalData: any = null;
-      const contentType = res.headers.get('content-type') || '';
-
-      if (contentType.includes('text/event-stream') && res.body) {
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
-        let currentEvent = 'message';
-
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split('\n');
-          buffer = lines.pop() ?? '';
-
-          for (const rawLine of lines) {
-            const line = rawLine.trim();
-            if (!line) {
-              currentEvent = 'message';
-              continue;
-            }
-            if (line.startsWith('event:')) {
-              currentEvent = line.slice(6).trim();
-            } else if (line.startsWith('data:')) {
-              const jsonStr = line.slice(5).trim();
-              try {
-                const payload = JSON.parse(jsonStr);
-                if (currentEvent === 'result') {
-                  finalData = payload;
-                } else if (currentEvent === 'partial' && payload?.data) {
-                  setStreamingPreview(payload.data);
-                } else if (currentEvent === 'error') {
-                  throw new Error(payload?.error || 'Stream error');
-                } else if (payload?.message) {
-                  if (currentEvent === 'tool_call') collectedToolSteps.push(String(payload.message));
-                  setLiveSteps((prev) => {
-                    const filtered = prev.filter((s) => s.id !== 'init');
-                    if (filtered.some((s) => s.text === payload.message)) return filtered;
-                    return [...filtered, { id: `${Date.now()}-${Math.random()}`, text: String(payload.message), kind: currentEvent }];
-                  });
-                }
-              } catch (parseErr: any) {
-                if (currentEvent === 'error') throw parseErr;
-              }
-            }
-          }
-        }
-      } else {
-        finalData = await res.json();
-      }
-
-      const data = finalData ?? {};
-      const resp = data.response ?? {};
-      const answerText = resp.answer || 'No response received.';
-      const ansCtx = detectChartContextFromText(answerText);
+      const assistantMsg = buildAssistantMessageFromResult(data, toolSteps);
+      const ansCtx = detectChartContextFromText(assistantMsg.text);
       if (ansCtx.house) setSelectedHouse(ansCtx.house);
       if (ansCtx.planet) setSelectedPlanet(ansCtx.planet);
 
-      const assistantMsg: ChatMessage = {
-        id: `a-${Date.now()}`,
-        role: 'assistant',
-        text: answerText,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        mode: data.mode,
-        headline: typeof resp.headline === 'string' && resp.headline.trim() ? resp.headline : undefined,
-        verdict: resp.verdict,
-        highlights: resp.highlights,
-        because: resp.because,
-        timing: resp.timing,
-        uncertainty: typeof resp.uncertainty === 'string' && resp.uncertainty.trim() ? resp.uncertainty : undefined,
-        reflect: resp.reflect,
-        followUps: resp.followUps,
-        steps: collectedToolSteps.length > 0 ? collectedToolSteps : undefined,
-      };
       setMessages((prev) => [...prev, assistantMsg]);
     } catch (err: any) {
       setMessages((prev) => [
@@ -549,7 +481,10 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
             {messages.length > 0 && (
               <button
                 type="button"
-                onClick={() => setMessages([])}
+                onClick={() => {
+                  setMessages([]);
+                  clearServerConversation(apiBaseUrl, profileId);
+                }}
                 title="Clear conversation"
                 style={{ padding: 5, color: 'var(--text-muted)', borderRadius: 6 }}
               >

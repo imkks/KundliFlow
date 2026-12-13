@@ -4,8 +4,7 @@ import { buildChartWorkspace, type ChartWorkspace } from '@astro/facts';
 import { evaluateRules, type Finding } from '@astro/rules';
 import { EngineSession } from '@astro/tools';
 import {
-  refineRouteWithLlmPlanner,
-  routeLayer0,
+  routeQueryWithLlm,
   runAgentQuery,
   type AskResult,
   type SkillId,
@@ -13,6 +12,7 @@ import {
 } from '@astro/agent';
 import type { AppRouter } from '../router/router.js';
 import type { ServerContext } from '../types.js';
+import { emptyThreadScratchpad, type ThreadScratchpad } from '../db.js';
 import { schedulePostTurnMemoryExtraction } from '../memoryWorker.js';
 
 const MAX_QUESTION_CHARS = 2000;
@@ -33,6 +33,13 @@ function normalizeConceptualQuery(q: string): string {
     .replace(/[^\p{L}\p{N}\s]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function isPoisonedConceptualAnswer(answer: unknown): boolean {
+  if (typeof answer !== 'string') return true;
+  const t = answer.trim();
+  if (!t) return true;
+  return /^(?:```(?:json)?\s*)?\{\s*"(?:responseType|headline|verdict|answer)"\s*:/i.test(t);
 }
 
 function hashConceptualQuery(q: string): string {
@@ -84,6 +91,27 @@ function extractUserGoalSnippet(question: string): string | null {
   return m[0].replace(/\s+/g, ' ').trim().slice(0, 110);
 }
 
+function formatScratchpadForPrompt(sp: ThreadScratchpad | null | undefined): string | undefined {
+  if (!sp) return undefined;
+  const lines: string[] = [];
+  if (sp.activeTopics.length > 0) {
+    lines.push(`Active topics: ${sp.activeTopics.join(', ')}`);
+  }
+  if (sp.userSituation.length > 0) {
+    lines.push(`User situation:\n${sp.userSituation.map((s) => `- ${s}`).join('\n')}`);
+  }
+  if (sp.runningSummary.length > 0) {
+    lines.push(`Established thread notes:\n${sp.runningSummary.map((s) => `- ${s}`).join('\n')}`);
+  }
+  if (sp.keyChartFindings.length > 0) {
+    lines.push(`Verified findings so far:\n${sp.keyChartFindings.map((s) => `- ${s}`).join('\n')}`);
+  }
+  if (sp.openQuestions.length > 0) {
+    lines.push(`Open threads / follow-ups:\n${sp.openQuestions.map((s) => `- ${s}`).join('\n')}`);
+  }
+  return lines.length > 0 ? lines.join('\n') : undefined;
+}
+
 function formatSessionSummaryForPrompt(summary: Record<string, any> | null | undefined): string | undefined {
   if (!summary || typeof summary !== 'object') return undefined;
   const parts: string[] = [];
@@ -103,8 +131,25 @@ function formatSessionSummaryForPrompt(summary: Record<string, any> | null | und
   return parts.length > 0 ? parts.join('\n') : undefined;
 }
 
+function beginSseStream(res: {
+  writeHead: (status: number, headers: Record<string, string>) => void;
+  flushHeaders?: () => void;
+  write: (chunk: string) => void;
+}) {
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Headers': 'Content-Type, Accept, Authorization, If-None-Match',
+  });
+  res.flushHeaders?.();
+  res.write(': connected\n\n');
+}
+
 export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
-  const { appDb, rules, rulesVersion, strengthConfig, kb, getLlmClient, getStrongLlmClient, canAccessProfile } = ctx;
+  const { appDb, rules, rulesVersion, strengthConfig, kb, getLlmClient, getRouterLlmClient, getStrongLlmClient, canAccessProfile } = ctx;
 
   // Per-user/IP sliding-window rate limiter, in-flight guard, 15-min transit cache & Profile LRU cache
   const rateBuckets = new Map<string, number[]>();
@@ -202,9 +247,11 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
     const deletedCount = appDb.clearQaMessages(profileId, threadId);
     if (threadId) {
       appDb.saveThreadSummary(threadId, {});
+      appDb.saveThreadScratchpad(threadId, emptyThreadScratchpad());
     } else {
       const def = appDb.getOrCreateDefaultThread(profileId);
       appDb.saveThreadSummary(def.id, {});
+      appDb.saveThreadScratchpad(def.id, emptyThreadScratchpad());
       appDb.saveSessionMemory(profileId, {});
     }
     c.json({ ok: true, deletedCount });
@@ -222,9 +269,17 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
       c.error('Forbidden', 403);
       return;
     }
+    const threads = appDb.listThreads(profileId);
+    const defaultThread = threads.find((t) => t.isDefault) ?? threads[0] ?? null;
     c.json({
       sessionMemory: appDb.getSessionMemory(profileId),
-      threads: appDb.listThreads(profileId),
+      scratchpad: defaultThread?.scratchpad ?? emptyThreadScratchpad(),
+      vectorMemory: {
+        modelId: appDb.vectorStore.modelId,
+        dimensions: appDb.vectorStore.dimensions,
+        indexedChunks: appDb.vectorStore.countByProfile(profileId),
+      },
+      threads,
       analyticalConclusions: appDb.getAnalyticalConclusions(profileId, 15, {
         bundleVersion: profile.bundleVersion ?? 1,
       }),
@@ -426,7 +481,9 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
           activeThread && Object.keys(activeThread.summary ?? {}).length > 0
             ? activeThread.summary
             : sessionMem?.summary;
-        const storedHistory = persistProfileId ? appDb.getQaMessages(persistProfileId, 16, activeThreadId) : [];
+        // Hot working window: load only latest 8 messages (last 3 clean exchanges fit verbatim;
+        // older turns are recalled semantically via Hybrid Vector + FTS5 RRF & Thread Scratchpad).
+        const storedHistory = persistProfileId ? appDb.getQaMessages(persistProfileId, 8, activeThreadId) : [];
 
         // Build ThreadWorkingMemory from active thread summary (falling back to most recent assistant turn)
         let threadMemory: ThreadWorkingMemory | undefined;
@@ -467,7 +524,12 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
         // Fast-path 0: Exact SQLite Conceptual Cache Check BEFORE spending tokens on Flash router!
         const earlyConceptualHash = hashConceptualQuery(question);
         const earlyCachedConceptual = appDb.getConceptualCache(earlyConceptualHash) as AskResult | null;
-        if (earlyCachedConceptual && earlyCachedConceptual.response?.answer) {
+        if (
+          earlyCachedConceptual &&
+          earlyCachedConceptual.response?.answer &&
+          !isPoisonedConceptualAnswer(earlyCachedConceptual.response.answer) &&
+          !/^\s*(explain\s+more|elaborate|tell\s+me\s+more|more\s+details|why|how\s+about)\b/i.test(question)
+        ) {
           c.res.off('close', onSocketClose);
           const cachedResult: AskResult = {
             ...earlyCachedConceptual,
@@ -496,13 +558,7 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
             },
           };
           if (wantsSse) {
-            c.res.writeHead(200, {
-              'Content-Type': 'text/event-stream',
-              'Cache-Control': 'no-cache',
-              Connection: 'keep-alive',
-              'Access-Control-Allow-Origin': '*',
-              'Access-Control-Allow-Headers': 'Content-Type, Accept, Authorization',
-            });
+            beginSseStream(c.res);
             c.res.write(
               `event: trace\ndata: ${JSON.stringify({ type: 'trace', message: 'Served verified conceptual explanation from SQLite cache' })}\n\n`,
             );
@@ -547,44 +603,30 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
           return;
         }
 
-        // Layer-0 Confidence-Gated Routing BEFORE building SQLite ChartWorkspace or running 537 YAML rules
-        let preRoute = routeLayer0(question, kb, threadMemory);
-
-        // Sequential Flash Intent Router & Query Rewriter for non-greeting/non-guardrail/non-obvious-conceptual queries
-        // Runs BEFORE ephemeris, ChartWorkspace, or 537 YAML rules so conceptual questions incur 0ms chart CPU!
-        let routerUsageTokens: { inputTokens: number; outputTokens: number } | undefined;
-        if (
-          preRoute.lane !== 'greeting' &&
-          preRoute.lane !== 'guardrail' &&
-          !preRoute.declineMessage &&
-          preRoute.lane !== 'conceptual'
-        ) {
-          const historySnippet = storedHistory
-            .slice(-4)
-            .map((m) => `${m.role === 'user' ? 'U' : 'A'}: ${m.content.slice(0, 140)}`)
-            .join('\n');
-          const refined = await refineRouteWithLlmPlanner(
-            question,
-            preRoute,
-            primaryLlm,
-            abortController.signal,
-            { historySnippet: historySnippet || undefined, timeoutMs: 1200 },
-          );
-          if (abortController.signal.aborted) return;
-          preRoute = refined.decision;
-          routerUsageTokens = refined.usage;
-        }
+        // Simplified 2-Step Routing BEFORE ephemeris / ChartWorkspace / 537 YAML rules:
+        // 1) Obvious 3-regex fast-gate (greetings, crisis guardrail, other-person guardrail -> 0ms, $0)
+        // 2) ONE cheap LLM router call for everything else (uses ANTHROPIC_ROUTER_MODEL / LLM_ROUTER_MODEL if set)
+        const routerLlm = getRouterLlmClient ? getRouterLlmClient() : primaryLlm;
+        const historySnippet = storedHistory
+          .slice(-4)
+          .map((m) => `${m.role === 'user' ? 'U' : 'A'}: ${m.content.slice(0, 140)}`)
+          .join('\n');
+        const routed = await routeQueryWithLlm(question, {
+          llm: routerLlm,
+          kb,
+          threadMemory,
+          historySnippet: historySnippet || undefined,
+          signal: abortController.signal,
+          timeoutMs: 3000,
+        });
+        if (abortController.signal.aborted) return;
+        const preRoute = routed.decision;
+        const routerUsageTokens = routed.usage;
 
         // Fast-path 1: Greeting or Guardrail
         if (preRoute.lane === 'greeting' || preRoute.lane === 'guardrail' || preRoute.declineMessage) {
           if (wantsSse) {
-            c.res.writeHead(200, {
-              'Content-Type': 'text/event-stream',
-              'Cache-Control': 'no-cache',
-              Connection: 'keep-alive',
-              'Access-Control-Allow-Origin': '*',
-              'Access-Control-Allow-Headers': 'Content-Type, Accept, Authorization',
-            });
+            beginSseStream(c.res);
           }
           const fastResult = await runAgentQuery({
             question,
@@ -645,15 +687,13 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
         const conceptualHash = preRoute.lane === 'conceptual' ? hashConceptualQuery(conceptualLookupText) : null;
         if (conceptualHash) {
           const cachedConceptual = appDb.getConceptualCache(conceptualHash) as AskResult | null;
-          if (cachedConceptual && cachedConceptual.response?.answer) {
+          if (
+            cachedConceptual &&
+            cachedConceptual.response?.answer &&
+            !isPoisonedConceptualAnswer(cachedConceptual.response.answer)
+          ) {
             if (wantsSse) {
-              c.res.writeHead(200, {
-                'Content-Type': 'text/event-stream',
-                'Cache-Control': 'no-cache',
-                Connection: 'keep-alive',
-                'Access-Control-Allow-Origin': '*',
-                'Access-Control-Allow-Headers': 'Content-Type, Accept, Authorization',
-              });
+              beginSseStream(c.res);
               c.res.write(
                 `event: trace\ndata: ${JSON.stringify({ type: 'trace', message: 'Served verified conceptual explanation from SQLite cache' })}\n\n`,
               );
@@ -727,8 +767,12 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
 
         // Preserve structured activeSkills & timing windows from prior assistant turns for follow-up re-seeding
         const history = storedHistory.map((m) => ({
+          id: m.id,
           role: m.role,
           content: m.content,
+          mode: typeof m.structured?.mode === 'string' ? m.structured.mode : undefined,
+          responseType: m.responseType,
+          headline: typeof m.structured?.response?.headline === 'string' ? m.structured.response.headline : undefined,
           evidenceIds: m.evidenceIds,
           activeSkills: Array.isArray(m.structured?.activeSkills) ? (m.structured.activeSkills as string[]) : undefined,
           timing: Array.isArray(m.structured?.response?.timing) ? m.structured.response.timing : undefined,
@@ -740,20 +784,48 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
           c.error('Missing chart data (pass profileId or natal)', 400);
           return;
         }
-        // Hybrid FTS5 + Domain + Recency memory retrieval (versioned by bundleVersion & TTL-filtered, <=450 tokens)
+        // Exclude messages already present in the hot verbatim window from episodic vector recall
+        const hotTurnIds = new Set<string>(
+          storedHistory.flatMap((m) => [m.id, `turn_${m.id}`]),
+        );
+        // Enterprise Hybrid Vector + FTS5 RRF memory retrieval (versioned by bundleVersion & TTL-filtered, <=650 tokens)
         const retrievedMemory =
           !isConceptualLane && persistProfileId
-            ? appDb.retrieveRelevantMemory(persistProfileId, preRoute.rewrittenQuery ?? question, {
+            ? await appDb.retrieveHybridMemory(persistProfileId, preRoute.rewrittenQuery ?? question, {
                 topic: preRoute.topicId,
                 bundleVersion: profileBundleVersion,
-                maxTokens: 450,
+                maxTokens: 650,
+                excludeTurnIds: hotTurnIds,
               })
-            : { conclusions: [], userFacts: [], usedTokens: 0 };
+            : { conclusions: [], userFacts: [], episodicTurns: [], usedTokens: 0 };
         const analyticalConclusions = retrievedMemory.conclusions.map(
           (r) => `[${r.topic} | ${r.confidence}] ${r.verdict} (IDs: ${r.evidenceIds.join(', ')})`,
         );
         const userMemoryFacts = retrievedMemory.userFacts;
+        const recalledEpisodicMemories = retrievedMemory.episodicTurns.map(
+          (t) => `[${t.topic || 'past'} | ${t.createdAt.slice(0, 10)}] ${t.content}`,
+        );
+        const threadScratchpad = !isConceptualLane
+          ? formatScratchpadForPrompt(activeThread?.scratchpad)
+          : undefined;
         const sessionSummary = !isConceptualLane ? formatSessionSummaryForPrompt(activeSummary) : undefined;
+        const memoryRecallFn =
+          !isConceptualLane && persistProfileId
+            ? async (recallQuery: string, limit: number = 5) => {
+                const hits = await appDb.vectorStore.search(persistProfileId, recallQuery, {
+                  bundleVersion: profileBundleVersion,
+                  limit,
+                  minScore: 0.06,
+                });
+                return hits.map((h) => ({
+                  id: h.id,
+                  sourceType: h.sourceType,
+                  topic: h.topic,
+                  content: h.content,
+                  score: h.score,
+                }));
+              }
+            : undefined;
 
         let liveEphemeris: Awaited<ReturnType<typeof ctx.getServerEphemeris>> | undefined;
         let findings: Finding[] = [];
@@ -847,18 +919,12 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
         }
 
         if (wantsSse) {
-          c.res.writeHead(200, {
-            'Content-Type': 'text/event-stream',
-            'Cache-Control': 'no-cache',
-            Connection: 'keep-alive',
-            'Access-Control-Allow-Origin': '*',
-            'Access-Control-Allow-Headers': 'Content-Type, Accept, Authorization',
-          });
+          beginSseStream(c.res);
           heartbeatTimer = setInterval(() => {
             if (!c.res.writableEnded) {
               c.res.write(': ping\n\n');
             }
-          }, 15_000);
+          }, 10_000);
         }
 
         const result: AskResult = await runAgentQuery({
@@ -867,8 +933,11 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
             threadMemory,
             precomputedRoute: preRoute,
             sessionSummary,
+            threadScratchpad,
+            recalledEpisodicMemories,
             analyticalConclusions,
             userMemoryFacts,
+            memoryRecallFn,
             ws,
             kb,
             findings,
@@ -1013,8 +1082,13 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
             }
           }
 
-          // Cache verified conceptual definitions (including clean self-downgrades!) in SQLite for $0 repeat lookups
-          if (result.mode === 'conceptual' && result.response?.answer) {
+          // Cache verified conceptual definitions (never cache poisoned raw JSON or thread follow-ups like "Explain more")
+          if (
+            result.mode === 'conceptual' &&
+            result.response?.answer &&
+            !isPoisonedConceptualAnswer(result.response.answer) &&
+            !preRoute.isFollowUp
+          ) {
             appDb.setConceptualCache(earlyConceptualHash, question, result, 7);
             if (conceptualHash && conceptualHash !== earlyConceptualHash) {
               appDb.setConceptualCache(conceptualHash, conceptualLookupText, result, 7);
@@ -1061,15 +1135,21 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
             c.json({ ...result, threadId: activeThreadId });
           }
 
-          // Detached post-turn Flash memory extraction (0ms user latency)
+          // Detached post-turn Flash memory extraction, vector indexing & scratchpad compaction (0ms user latency)
           if (persistProfileId && assistantMsgId) {
             schedulePostTurnMemoryExtraction({
               appDb,
               llm: primaryLlm,
               profileId: persistProfileId,
+              threadId: activeThreadId,
               userId: c.authUser?.sub ?? null,
               messageId: assistantMsgId,
               question,
+              answer: result.response.answer,
+              headline: result.response.headline,
+              topic: result.activeSkills?.[0] ?? preRoute.topicId,
+              verdictLabel: result.response.verdict?.label,
+              bundleVersion: profileBundleVersion,
               mode: result.mode,
             });
           }
