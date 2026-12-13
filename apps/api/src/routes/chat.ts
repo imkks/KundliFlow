@@ -927,6 +927,11 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
           }, 10_000);
         }
 
+        const requestedDepth =
+          body.depth === 'simple' || body.depth === 'standard' || body.depth === 'detailed'
+            ? body.depth
+            : undefined;
+
         const result: AskResult = await runAgentQuery({
             question,
             history,
@@ -945,6 +950,7 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
             strongLlm: getStrongLlmClient?.(),
             engineSession,
             deep: Boolean(body.deep ?? body.deepMode),
+            depth: requestedDepth,
             enablePrefetch: true,
             enablePlanner: false,
             enableCritic: true,

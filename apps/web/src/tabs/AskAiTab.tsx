@@ -157,6 +157,7 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
   onOpenDossier,
 }) => {
   const {
+    depth,
     askPrefill,
     setAskPrefill,
     isGuided,
@@ -304,8 +305,8 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
       const { data, toolSteps } = await streamAskCopilot({
         apiBaseUrl,
         body: profileId
-          ? { profileId, question: q, deepMode: deepMode || isQuant, deep: deepMode || isQuant }
-          : { natal: natalChart, shadbala, ashtakvarga, dashas, transits, question: q, deepMode: deepMode || isQuant, deep: deepMode || isQuant },
+          ? { profileId, question: q, deepMode: deepMode || isQuant, deep: deepMode || isQuant, depth }
+          : { natal: natalChart, shadbala, ashtakvarga, dashas, transits, question: q, deepMode: deepMode || isQuant, deep: deepMode || isQuant, depth },
         onPartial: (preview) => setStreamingPreview(preview),
         onStep: ({ kind, message }) => {
           setLiveSteps((prev) => {

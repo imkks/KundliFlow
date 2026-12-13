@@ -82,6 +82,7 @@ export const AskCopilotDrawer: React.FC<AskCopilotDrawerProps> = ({
   onOpenDossier,
 }) => {
   const {
+    depth,
     askOpen,
     setAskOpen,
     askPrefill,
@@ -207,8 +208,8 @@ export const AskCopilotDrawer: React.FC<AskCopilotDrawerProps> = ({
       const { data, toolSteps } = await streamAskCopilot({
         apiBaseUrl,
         body: profileId
-          ? { profileId, question: q, deepMode: deepMode || isQuant, deep: deepMode || isQuant }
-          : { natal: natalChart, shadbala, ashtakvarga, dashas, transits, question: q, deepMode: deepMode || isQuant, deep: deepMode || isQuant },
+          ? { profileId, question: q, deepMode: deepMode || isQuant, deep: deepMode || isQuant, depth }
+          : { natal: natalChart, shadbala, ashtakvarga, dashas, transits, question: q, deepMode: deepMode || isQuant, deep: deepMode || isQuant, depth },
         onPartial: (preview) => setStreamingPreview(preview),
         onStep: ({ kind, message }) => {
           setLiveSteps((prev) => {

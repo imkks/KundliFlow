@@ -912,7 +912,7 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
     it('pinpoints exact future Jupiter/Saturn sign ingresses and builds a strictly chronological 18-month Forward Timeline', async () => {
       const { ws, engineSession } = setupGoldenChart();
       try {
-        expect(PROMPT_VERSION).toBe('v5.0-core');
+        expect(PROMPT_VERSION).toBe('v5.1-kb-writing');
 
         // 1. Real future slow-mover ingresses between 2026-12-01 and 2028-06-01
         const ingresses = await engineSession.getSlowTransitIngresses('2026-12-01', '2028-06-01');
@@ -2084,6 +2084,113 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
         expect(capturedSysDynamic).toContain('Bengaluru relocation');
         expect(capturedSysDynamic).toContain('Relevant Earlier Discussion Recalls');
       } finally {
+        ws.close();
+      }
+    });
+
+    it('prefetches grounded Knowledge Layer treatises + master exemplars and adapts Writing Layer by depth without mutating static prefix', async () => {
+      const { ws, findings, engineSession } = setupGoldenChart();
+      const fullKb = createKnowledgeBase(':memory:');
+      fullKb.syncContentDirectory(
+        path.join(ROOT_DIR, 'packages/content/kb'),
+        path.join(ROOT_DIR, 'packages/content/topics/topics.yaml'),
+      );
+      try {
+        // 1. Conceptual query gets pre-fetched classical treatise reference + Guided Writing Layer voice
+        let conceptualDynamic = '';
+        let conceptualStatic = '';
+        const conceptualMock: LlmClient = {
+          async runAgentTurn(ctx) {
+            conceptualStatic = ctx.staticSystemPrompt ?? '';
+            conceptualDynamic = ctx.dynamicSystemContext ?? '';
+            return {
+              text: JSON.stringify({
+                responseType: 'conceptual',
+                headline: 'Kemadruma Yoga often cancels through Kendra support',
+                answer:
+                  'Kemadruma Yoga happens when the Moon has no planets beside it, yet Dr. K.S. Charak notes it frequently cancels when planets occupy Kendras from Lagna or Moon.',
+                because: [],
+                timing: [],
+                uncertainty: '',
+                reflect: 'Would you like to check if your Moon has strong Kendra support?',
+                followUps: ['Check my Moon placements'],
+              }),
+            };
+          },
+        };
+
+        const conceptRes = await runAgentQuery({
+          question: 'What is Kemadruma Yoga and how does it cancel?',
+          precomputedRoute: {
+            ...routeLayer0('What is Kemadruma Yoga and how does it cancel?', fullKb),
+            lane: 'conceptual',
+            intent: 'conceptual',
+          },
+          ws,
+          kb: fullKb,
+          findings,
+          llm: conceptualMock,
+          engineSession,
+          depth: 'simple',
+          enableCritic: false,
+        });
+        expect(conceptRes.mode).toBe('conceptual');
+        expect(conceptualStatic).not.toContain('charak.yoga.chandra_kemadruma_bhanga');
+        expect(conceptualDynamic).toContain('Classical Treatise Reference (Knowledge Layer)');
+        expect(conceptualDynamic).toContain('charak.yoga.chandra_kemadruma_bhanga');
+        expect(conceptualDynamic).toContain('Writing Layer Voice (Guided Mode)');
+
+        // 2. Deep timing query gets classical rules + worked exemplar_plan + Quant Writing Layer voice
+        let deepDynamic = '';
+        let deepStatic = '';
+        const deepMock: LlmClient = {
+          async runAgentTurn(ctx) {
+            deepStatic = ctx.staticSystemPrompt ?? '';
+            deepDynamic = ctx.dynamicSystemContext ?? '';
+            return {
+              text: JSON.stringify({
+                responseType: 'chart_reading',
+                headline: 'Marriage timing aligns through D9 and Dasha',
+                verdict: { label: 'Measured Window', tone: 'mixed', confidence: 'Moderate' },
+                highlights: {
+                  engine: 'Active Dasha supports partnership alignment.',
+                  brake: 'Pace expectations until double transit confirms.',
+                  nextMove: 'Focus on shared long-term values this quarter.',
+                },
+                answer: 'Your Taurus Lagna chart balances partnership promise with steady timing cues.',
+                because: [
+                  {
+                    claim: 'Taurus Lagna sets the partnership baseline.',
+                    evidenceIds: ['lagna.sign'],
+                  },
+                ],
+                timing: [],
+                uncertainty: '',
+                reflect: 'Has partnership clarity been building over the last year?',
+                followUps: ['What does my D9 Navamsha show?'],
+              }),
+            };
+          },
+        };
+
+        const deepRes = await runAgentQuery({
+          question: 'When will marriage happen in my chart with Navamsha confirmation?',
+          ws,
+          kb: fullKb,
+          findings,
+          llm: deepMock,
+          engineSession,
+          deep: true,
+          depth: 'detailed',
+          enableCritic: false,
+        });
+        expect(deepRes.mode).toBe('level3_verified');
+        expect(deepStatic).not.toContain('Master Case Reasoning Pattern');
+        expect(deepDynamic).toContain('Classical Treatise Rules & Cancellations');
+        expect(deepDynamic).toContain('Master Case Reasoning Pattern');
+        expect(deepDynamic).toContain('Writing Layer Voice (Quant / Deep Jyotish Mode)');
+      } finally {
+        fullKb.close();
         ws.close();
       }
     });

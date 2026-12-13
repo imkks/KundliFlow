@@ -318,7 +318,14 @@ export class ToolServer {
   search_knowledge(query: string, filters: KbSearchFilters = {}, k: number = 5): ToolResult {
     const rows = this.kb.searchKnowledge(query, filters, Math.min(10, k));
     const items: ToolItem[] = rows.map((r) => {
-      const text = capWords(r.text, 42);
+      const body = capWords(r.text, 165);
+      const metaTags = [
+        r.polarity ? `polarity=${r.polarity}` : '',
+        r.source ? `Source: ${r.source}` : '',
+      ]
+        .filter(Boolean)
+        .join(' | ');
+      const text = metaTags ? `${body} [${metaTags}]` : body;
       return {
         id: r.id,
         kind: r.type,

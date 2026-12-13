@@ -56,17 +56,11 @@ import { registerJournalRoutes } from './routes/journal.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '../../..');
 const DB_PATH = process.env.DB_PATH || path.join(ROOT_DIR, 'data/myastro.db');
+const KB_DB_PATH = process.env.KB_DB_PATH || path.join(ROOT_DIR, 'data/kb.sqlite');
 const STRENGTH_PATH = path.join(ROOT_DIR, 'packages/content/strength.yaml');
 const RULES_DIR = path.join(ROOT_DIR, 'packages/content/rules');
 const TOPICS_PATH = path.join(ROOT_DIR, 'packages/content/topics/topics.yaml');
-const CONCEPTS_PATH = path.join(ROOT_DIR, 'packages/content/kb/concepts.yaml');
-const LORE_PATH = path.join(ROOT_DIR, 'packages/content/kb/jyotish_lore.yaml');
-const NAKSHATRAS_PATH = path.join(ROOT_DIR, 'packages/content/kb/nakshatras.yaml');
-const PRINCIPLES_PATH = path.join(ROOT_DIR, 'packages/content/kb/yogas_and_principles.yaml');
-const MEDICAL_PATH = path.join(ROOT_DIR, 'packages/content/kb/medical_astrology.yaml');
-const MUHURTA_KB_PATH = path.join(ROOT_DIR, 'packages/content/kb/muhurta_principles.yaml');
-const KN_RAO_KB_PATH = path.join(ROOT_DIR, 'packages/content/kb/kn_rao_principles.yaml');
-const TAJAKA_ADV_KB_PATH = path.join(ROOT_DIR, 'packages/content/kb/tajaka_advanced_principles.yaml');
+const KB_DIR = path.join(ROOT_DIR, 'packages/content/kb');
 
 function canAccessProfile(profile: { userId?: string | null } | null, authUser: { sub: string } | null): boolean {
   if (!profile) return false;
@@ -79,16 +73,13 @@ export function createApiServer() {
   const strengthConfig = loadStrengthConfig(STRENGTH_PATH);
   const { rules, version } = loadAllRulesFromDir(RULES_DIR);
 
-  const kb = createKnowledgeBase(':memory:');
-  kb.ingestTopicsFile(TOPICS_PATH);
-  kb.ingestConceptsFile(CONCEPTS_PATH);
-  kb.ingestConceptsFile(LORE_PATH);
-  kb.ingestConceptsFile(NAKSHATRAS_PATH);
-  kb.ingestConceptsFile(PRINCIPLES_PATH);
-  kb.ingestConceptsFile(MEDICAL_PATH);
-  kb.ingestConceptsFile(MUHURTA_KB_PATH);
-  kb.ingestConceptsFile(KN_RAO_KB_PATH);
-  kb.ingestConceptsFile(TAJAKA_ADV_KB_PATH);
+  const kb = createKnowledgeBase(KB_DB_PATH);
+  const kbSync = kb.syncContentDirectory(KB_DIR, TOPICS_PATH);
+  console.log(
+    `[API KB] Knowledge Layer ready (${kbSync.itemCount} vetted items, ${kbSync.topicCount} topics, ${
+      kbSync.rebuilt ? 'rebuilt index' : 'cached SQLite FTS5'
+    })`,
+  );
 
   const defaultProvider = (process.env.EPHEMERIS_PROVIDER || 'swisseph') as any;
   const serverEphMap = new Map<string, any>();

@@ -290,7 +290,7 @@ export function routeLayer0(
   const carriedSecondary = (threadMemory?.lastActiveSkills ?? [])
     .slice(1, 3)
     .map((id) => AGENT_SKILL_MAP.get(id))
-    .filter((s): s is AgentSkill => Boolean(s) && s.id !== carriedPrimary.id);
+    .filter((s): s is AgentSkill => Boolean(s && s.id !== carriedPrimary.id));
 
   const hasTimingCue = entities.years.length > 0 || entities.dates.length > 0;
   const timescale: SkillTimescale = hasTimingCue ? 'annual_window' : 'macro_natal';
