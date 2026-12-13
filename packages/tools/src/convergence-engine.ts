@@ -634,13 +634,20 @@ export async function buildForwardTimeline(
   let fromIso = refIso;
   let toIso = addMonthsIso(refIso, horizonMonths);
   if (opts.targetYear) {
+    const refYear = Number(refIso.slice(0, 4));
     const yrStart = `${opts.targetYear}-01-01`;
     const yrEnd = `${opts.targetYear}-12-31`;
-    if (yrStart < fromIso) fromIso = yrStart;
-    if (yrEnd > toIso) toIso = yrEnd;
-    // Cap span at 30 months for sharp focus
-    const maxEnd = addMonthsIso(fromIso, 30);
-    if (toIso > maxEnd) toIso = maxEnd;
+    if (opts.targetYear > refYear) {
+      // Strictly future target year (e.g. "next year" / "2027"): anchor directly on full calendar year Q1..Q4
+      fromIso = yrStart;
+      toIso = yrEnd;
+    } else {
+      if (yrStart < fromIso) fromIso = yrStart;
+      if (yrEnd > toIso) toIso = yrEnd;
+      // Cap span at 30 months for sharp focus
+      const maxEnd = addMonthsIso(fromIso, 30);
+      if (toIso > maxEnd) toIso = maxEnd;
+    }
   }
 
   const targetHouseSet = new Set<number>(contract.primaryHouses);
@@ -975,34 +982,60 @@ export async function buildForwardTimeline(
     });
   }
 
-  // Pick 3-4 highest-signal milestones while strictly preserving chronological order!
+  // Pick 4 highest-signal milestones spread across all 4 chronological quarters (Q1..Q4)
+  // so full-year / 18-month forecasts ALWAYS cover both H1 and H2 instead of clustering in the first 6 months!
   const pickedIdx = new Set<number>();
   if (scoredPhases.length <= 4) {
     for (let i = 0; i < scoredPhases.length; i++) pickedIdx.add(i);
   } else {
-    // 1. Always include current active slice (or earliest slice if targetYear is strictly in the future)
-    const curIdx = scoredPhases.findIndex((p) => p.isCurrent);
-    pickedIdx.add(curIdx >= 0 ? curIdx : 0);
+    const spanStartMs = Date.parse(`${fromIso}T12:00:00Z`);
+    const spanEndMs = Date.parse(`${toIso}T12:00:00Z`);
+    const spanMs = Math.max(1, spanEndMs - spanStartMs);
+    const isFutureTargetYear = Boolean(opts.targetYear && opts.targetYear > Number(refIso.slice(0, 4)));
 
-    // 2. Always include the #1 highest-scoring Peak Window across the horizon
-    let bestIdx = 0;
-    for (let i = 1; i < scoredPhases.length; i++) {
-      if (scoredPhases[i]!.score > scoredPhases[bestIdx]!.score) bestIdx = i;
+    // Partition slices into 4 equal chronological buckets (Q1, Q2, Q3, Q4 of [fromIso, toIso])
+    const buckets: number[][] = [[], [], [], []];
+    scoredPhases.forEach((p, idx) => {
+      const midMs = Date.parse(`${midpointIso(p.startUtc, p.endUtc)}T12:00:00Z`);
+      const ratio = Number.isFinite(midMs) ? Math.max(0, Math.min(0.9999, (midMs - spanStartMs) / spanMs)) : idx / scoredPhases.length;
+      const b = Math.min(3, Math.floor(ratio * 4));
+      buckets[b]!.push(idx);
+    });
+
+    // Pick the strongest signal in each quarter (preferring active current slice in Q1 only when not strictly future targetYear)
+    for (let b = 0; b < 4; b++) {
+      const idxs = buckets[b]!;
+      if (idxs.length === 0) continue;
+      if (b === 0 && !isFutureTargetYear) {
+        const curInBucket = idxs.find((idx) => scoredPhases[idx]!.isCurrent);
+        if (curInBucket !== undefined) {
+          pickedIdx.add(curInBucket);
+          continue;
+        }
+      }
+      let best = idxs[0]!;
+      let bestRank = -Infinity;
+      for (const idx of idxs) {
+        const p = scoredPhases[idx]!;
+        const rank = p.score + (p.hasIngress ? 8 : 0) + (p.isAdTransition ? 6 : 0);
+        if (rank > bestRank) {
+          bestRank = rank;
+          best = idx;
+        }
+      }
+      pickedIdx.add(best);
     }
-    pickedIdx.add(bestIdx);
 
-    // 3. Include the first major AD transition or Jupiter/Saturn ingress slice (if not already picked)
-    const inflectionIdx = scoredPhases.findIndex((p, idx) => !pickedIdx.has(idx) && (p.isAdTransition || p.hasIngress));
-    if (inflectionIdx >= 0) pickedIdx.add(inflectionIdx);
-
-    // 4. Fill up to 4 phases with next highest-scoring distinct phase (or a contrasting Caution/Final horizon slice)
-    const remaining = scoredPhases
-      .map((p, idx) => ({ p, idx }))
-      .filter(({ idx }) => !pickedIdx.has(idx))
-      .sort((a, b) => b.p.score - a.p.score);
-    for (const r of remaining) {
-      if (pickedIdx.size >= 4) break;
-      pickedIdx.add(r.idx);
+    // If any quarter was empty (e.g., long AD with no PD split), fill remaining slots up to 4 by score
+    if (pickedIdx.size < 4) {
+      const remaining = scoredPhases
+        .map((p, idx) => ({ p, idx }))
+        .filter(({ idx }) => !pickedIdx.has(idx))
+        .sort((a, b) => b.p.score - a.p.score);
+      for (const r of remaining) {
+        if (pickedIdx.size >= 4) break;
+        pickedIdx.add(r.idx);
+      }
     }
   }
 

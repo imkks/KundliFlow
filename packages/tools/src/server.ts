@@ -370,7 +370,7 @@ export class ToolServer {
     if (targetHouses.size === 0) targetHouses.add(1);
 
     const periodRows = this.ws.db
-      .prepare('SELECT * FROM period WHERE level >= 2 AND end_utc >= ? AND start_utc <= ? ORDER BY start_utc ASC LIMIT 30')
+      .prepare('SELECT * FROM period WHERE level >= 2 AND end_utc >= ? AND start_utc <= ? ORDER BY start_utc ASC LIMIT 80')
       .all(from, to) as any[];
 
     const yoginiPeriods = this.engineSession ? this.engineSession.getYogini().periods : [];
@@ -504,9 +504,38 @@ export class ToolServer {
       });
     }
 
-    // Select highest-signal windows, then restore strict chronological order for clear timeline narration
-    windows.sort((a, b) => b.score - a.score);
-    const topBatch = windows.slice(0, 5).sort((a, b) => a.startUtc.localeCompare(b.startUtc));
+    // Select highest-signal windows spread across all 4 quarters of [from, to] so H2 is never crowded out by H1,
+    // then restore strict chronological order for clear timeline narration.
+    const spanStartMs = Date.parse(`${from.slice(0, 10)}T12:00:00Z`);
+    const spanEndMs = Date.parse(`${to.slice(0, 10)}T12:00:00Z`);
+    const spanMs = Math.max(1, spanEndMs - spanStartMs);
+    const maxWins = 6;
+    const pickedWin = new Set<TimingWindow>();
+
+    if (windows.length <= maxWins) {
+      for (const w of windows) pickedWin.add(w);
+    } else {
+      const buckets: TimingWindow[][] = [[], [], [], []];
+      for (const w of windows) {
+        const sMs = Date.parse(`${w.startUtc.slice(0, 10)}T12:00:00Z`);
+        const eMs = Date.parse(`${w.endUtc.slice(0, 10)}T12:00:00Z`);
+        const midMs = Number.isFinite(sMs) && Number.isFinite(eMs) ? (sMs + eMs) / 2 : sMs;
+        const ratio = Number.isFinite(midMs) ? Math.max(0, Math.min(0.9999, (midMs - spanStartMs) / spanMs)) : 0;
+        buckets[Math.min(3, Math.floor(ratio * 4))]!.push(w);
+      }
+      for (const b of buckets) {
+        if (b.length === 0) continue;
+        b.sort((a, x) => x.score - a.score);
+        pickedWin.add(b[0]!);
+      }
+      const byScore = [...windows].sort((a, b) => b.score - a.score);
+      for (const w of byScore) {
+        if (pickedWin.size >= maxWins) break;
+        pickedWin.add(w);
+      }
+    }
+
+    const topBatch = Array.from(pickedWin).sort((a, b) => a.startUtc.localeCompare(b.startUtc));
     const existingIds = new Set(this.scannedWindows.map((w) => w.id));
     for (const w of topBatch) {
       if (!existingIds.has(w.id)) {
@@ -1159,22 +1188,23 @@ export class ToolServer {
     varga?: string,
   ): ToolResult {
     if (!this.engineSession) return this.read('/periods/current');
-    // Smart default horizon when omitted: [today - 6m .. today + 24m] so Vimshottari never truncates in childhood!
+    // Smart forward default horizon when omitted: [today .. today + 24m] (PDs up to +18m)
+    // so forward lookups NEVER waste half the page budget on past months and always cover full next-year H1+H2!
     const nowDt = new Date();
-    const defaultFromDt = new Date(nowDt);
-    defaultFromDt.setUTCMonth(defaultFromDt.getUTCMonth() - 6);
     const defaultToDt = new Date(nowDt);
     defaultToDt.setUTCMonth(defaultToDt.getUTCMonth() + 24);
     const pdToDt = new Date(nowDt);
     pdToDt.setUTCMonth(pdToDt.getUTCMonth() + 18);
 
-    const from = fromIso ?? (system === 'vimshottari' ? defaultFromDt.toISOString().slice(0, 10) : '1900-01-01');
+    const from = fromIso ?? (system === 'vimshottari' ? nowDt.toISOString().slice(0, 10) : '1900-01-01');
     const to = toIso ?? (system === 'vimshottari' ? defaultToDt.toISOString().slice(0, 10) : '2150-01-01');
     const pdCutoff = toIso ?? pdToDt.toISOString().slice(0, 10);
     const items: ToolItem[] = [];
 
     if (system === 'vimshottari') {
       const tree = this.engineSession.getVimshottari();
+      const mdAdItems: ToolItem[] = [];
+      const pdItems: ToolItem[] = [];
       for (const m of tree.periods) {
         if (m.endDateIso < from || m.startDateIso > to) continue;
         const mdLord = m.lord.toLowerCase() as PlanetId;
@@ -1187,7 +1217,7 @@ export class ToolServer {
           `Vimshottari MD ${m.lord} (H${mdHouse || '?'} Lagna, H${tripod.mdFromSun} Sun, peak ${tripod.mdDrekkanaTiming}): ${m.startDateIso.slice(0, 10)}..${m.endDateIso.slice(0, 10)}${mdFlagNote}.`,
           52,
         );
-        items.push({ id: mId, kind: 'dasha', text: mText, evidence: [mId], tokens: estimateTokens(mText) });
+        mdAdItems.push({ id: mId, kind: 'dasha', text: mText, evidence: [mId], tokens: estimateTokens(mText) });
         for (const a of m.subPeriods ?? []) {
           if (a.endDateIso < from || a.startDateIso > to) continue;
           const adLord = a.lord.toLowerCase() as PlanetId;
@@ -1207,7 +1237,7 @@ export class ToolServer {
             `Vimshottari ${m.lord}-${a.lord} AD: ${a.startDateIso.slice(0, 10)}..${a.endDateIso.slice(0, 10)}${axisNote}.`,
             56,
           );
-          items.push({ id: aId, kind: 'dasha', text: aText, evidence: [aId], tokens: estimateTokens(aText) });
+          mdAdItems.push({ id: aId, kind: 'dasha', text: aText, evidence: [aId], tokens: estimateTokens(aText) });
           for (const pr of a.subPeriods ?? []) {
             if (pr.endDateIso < from || pr.startDateIso > pdCutoff) continue;
             const pId = `vim.l3.${pr.lord}.${pr.startDateIso.slice(0, 10)}`;
@@ -1215,10 +1245,12 @@ export class ToolServer {
               `Vimshottari ${m.lord}-${a.lord}-${pr.lord} PD: ${pr.startDateIso.slice(0, 10)}..${pr.endDateIso.slice(0, 10)}.`,
               42,
             );
-            items.push({ id: pId, kind: 'dasha', text: pText, evidence: [pId], tokens: estimateTokens(pText) });
+            pdItems.push({ id: pId, kind: 'dasha', text: pText, evidence: [pId], tokens: estimateTokens(pText) });
           }
         }
       }
+      // Emit ALL MDs & ADs across the full 24-month horizon FIRST, followed by Level-3 PDs
+      items.push(...mdAdItems, ...pdItems);
     } else if (system === 'yogini') {
       const tree = this.engineSession.getYogini();
       for (const p of tree.periods) {
@@ -1350,7 +1382,7 @@ export class ToolServer {
         items.push({ id, kind: 'dasha', text, evidence: [id], tokens: estimateTokens(text) });
       }
     }
-    return this.paginate(items, 12);
+    return this.paginate(items, 24);
   }
 
   inspect_transits(): ToolResult {
@@ -1797,49 +1829,49 @@ export class ToolServer {
         evidence: [`varshaphal.${y}.saham_audit`],
         tokens: 48,
       },
-      // Varsha Narayana Dasa (Muntha-seeded compressed Narayana Dasa — PVR Ch. 30.4)
+      // Varsha Narayana Dasa (all 12 signs across full 365-day solar year — PVR Ch. 30.4)
       {
         id: `varshaphal.${y}.varsha_narayana.${vnVarga.toLowerCase()}`,
         kind: 'varshaphal',
         text: capWords(
-          `Varsha Narayana Dasa ${y} (${vnVarga}, Muntha=${ext.varshaNarayana.munthaSign}, seed=${ext.varshaNarayana.seedSign}): ${ext.varshaNarayana.periods.slice(0, 10).map((p) => `${p.sign}(${p.days}d:${p.startIso}..${p.endIso})`).join(', ')}.`,
-          64,
+          `Varsha Narayana Dasa ${y} (${vnVarga}, Muntha=${ext.varshaNarayana.munthaSign}, seed=${ext.varshaNarayana.seedSign}): ${ext.varshaNarayana.periods.map((p) => `${p.sign}(${p.days}d:${p.startIso}..${p.endIso})`).join(', ')}.`,
+          110,
         ),
         evidence: [`varshaphal.${y}.varsha_narayana.${vnVarga.toLowerCase()}`],
-        tokens: 46,
+        tokens: 68,
       },
-      // Annual Yogini Dasa (360-day cycle — R-20 Sec. 2.5)
+      // Annual Yogini Dasa (full 360-day cycle — R-20 Sec. 2.5)
       {
         id: `varshaphal.${y}.annual_yogini`,
         kind: 'varshaphal',
         text: capWords(
           `Annual Yogini Dasa ${y}: ${adv.annualYogini.map((p) => `${p.yogini}/${p.lord}(${p.startIso}..${p.endIso})`).join(', ')}.`,
-          60,
+          110,
         ),
         evidence: [`varshaphal.${y}.annual_yogini`],
-        tokens: 42,
+        tokens: 58,
       },
-      // Patyayini Annual Dasa windows
+      // Patyayini Annual Dasa windows (full year)
       {
         id: `varshaphal.${y}.patyayini`,
         kind: 'varshaphal',
         text: capWords(
           `Patyayini Dasa ${y}: ${ext.patyayini.map((p) => `${p.planet}(${p.startIso}..${p.endIso})`).join(', ')}.`,
-          56,
+          110,
         ),
         evidence: [`varshaphal.${y}.patyayini`],
-        tokens: 40,
+        tokens: 54,
       },
-      // Mudda Annual Dasa windows
+      // Mudda Annual Dasa windows (all 9 planets across the full 365-day solar year)
       {
         id: `varshaphal.${y}.mudda`,
         kind: 'varshaphal',
         text: capWords(
-          `Mudda Dasa ${y}: ${ext.mudda.slice(0, 6).map((m) => `${m.lord}(${m.startIso}..${m.endIso})`).join(', ')}.`,
-          52,
+          `Mudda Dasa ${y}: ${ext.mudda.map((m) => `${m.lord}(${m.startIso}..${m.endIso})`).join(', ')}.`,
+          110,
         ),
         evidence: [`varshaphal.${y}.mudda`],
-        tokens: 36,
+        tokens: 54,
       },
       // Tajaka Ithasala / Kamboola / Manahoo + R-20 Graded Kamboola / Rashi-Anta / Duphalikuttha / Khallasar
       ...ext.yogas.slice(0, 4).map((ty) => {
@@ -2680,7 +2712,7 @@ export class ToolServer {
       },
     ];
 
-    for (const ing of rep.ingresses.slice(0, 6)) {
+    for (const ing of rep.ingresses.slice(0, 10)) {
       const id = `precision_transit.ingress.${ing.planet}.${ing.dateIso}`;
       items.push({
         id,
@@ -2694,7 +2726,34 @@ export class ToolServer {
       });
     }
 
-    for (const hit of rep.exactHits.slice(0, 8)) {
+    // Spread exact degree hits across all 4 quarters of [start, end] so H2 hits aren't sliced off by early H1 hits
+    const hitStartMs = Date.parse(`${rep.fromIso.slice(0, 10)}T12:00:00Z`);
+    const hitEndMs = Date.parse(`${rep.toIso.slice(0, 10)}T12:00:00Z`);
+    const hitSpanMs = Math.max(1, hitEndMs - hitStartMs);
+    const maxHits = 12;
+    let selectedHits = rep.exactHits;
+    if (rep.exactHits.length > maxHits) {
+      const hitBuckets: Array<typeof rep.exactHits> = [[], [], [], []];
+      for (const h of rep.exactHits) {
+        const ms = Date.parse(`${h.exactDateIso.slice(0, 10)}T12:00:00Z`);
+        const ratio = Number.isFinite(ms) ? Math.max(0, Math.min(0.9999, (ms - hitStartMs) / hitSpanMs)) : 0;
+        hitBuckets[Math.min(3, Math.floor(ratio * 4))]!.push(h);
+      }
+      const pickedSet = new Set<(typeof rep.exactHits)[number]>();
+      // Up to 2 tightest-orb hits per quarter first
+      for (const b of hitBuckets) {
+        const sorted = [...b].sort((a, x) => a.minOrbDeg - x.minOrbDeg);
+        for (const h of sorted.slice(0, 2)) pickedSet.add(h);
+      }
+      // Fill remaining slots up to maxHits by tightest orb
+      for (const h of [...rep.exactHits].sort((a, x) => a.minOrbDeg - x.minOrbDeg)) {
+        if (pickedSet.size >= maxHits) break;
+        pickedSet.add(h);
+      }
+      selectedHits = Array.from(pickedSet).sort((a, b) => a.exactDateIso.localeCompare(b.exactDateIso));
+    }
+
+    for (const hit of selectedHits) {
       const id = `precision_transit.hit.${hit.transitPlanet}.${hit.targetPoint}.${hit.exactDateIso}`;
       items.push({
         id,
@@ -2708,7 +2767,7 @@ export class ToolServer {
       });
     }
 
-    for (const st of rep.stations.slice(0, 4)) {
+    for (const st of rep.stations.slice(0, 6)) {
       const id = `precision_transit.station.${st.planet}.${st.dateIso}`;
       items.push({
         id,
@@ -2739,7 +2798,7 @@ export class ToolServer {
       });
     }
 
-    return this.paginate(items, 16);
+    return this.paginate(items, 24);
   }
 
   /**
@@ -2976,14 +3035,19 @@ export class ToolServer {
             },
           ]
         : []),
-      ...(ingressLine
+      ...(tl
         ? [
             {
               id: `${prefix}.transit_ingresses`,
-              kind: 'convergence',
-              text: capWords(`Upcoming Slow-Mover Sign Ingresses (${tl!.fromIso}..${tl!.toIso}): ${ingressLine}.`, 64),
+              kind: 'convergence' as const,
+              text: capWords(
+                ingressLine
+                  ? `Forward Horizon (${tl.fromIso}..${tl.toIso}) — Slow-Mover Sign Ingresses: ${ingressLine}.`
+                  : `Forward Horizon (${tl.fromIso}..${tl.toIso}) — No Jupiter/Saturn sign ingress inside this span; shifts driven by Dasha & transit aspects.`,
+                72,
+              ),
               evidence: [`${prefix}.transit_ingresses`],
-              tokens: 44,
+              tokens: 46,
             },
           ]
         : []),
