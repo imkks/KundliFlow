@@ -33,6 +33,11 @@ import {
 } from './skills/index.js';
 import { autoRepairComposedAnswer, verifyComposedAnswer } from './verifier.js';
 import {
+  extractActiveChartSignatures,
+  runParallelSpecialistAnalysts,
+  runShastraLibrarian,
+} from './subordinates.js';
+import {
   ComposedAnswerSchema,
   normalizeComposedAnswerCandidate,
   type AgentMessage,
@@ -1074,6 +1079,7 @@ export interface RunDeepAgentOptions {
   enablePrefetch?: boolean;
   enablePlanner?: boolean;
   enableCritic?: boolean;
+  enableSpecialists?: boolean;
   signal?: AbortSignal;
   requestId?: string;
   referenceDateIso?: string;
@@ -1085,6 +1091,7 @@ async function runAdversarialCritic(opts: {
   draft: ComposedAnswer;
   convergenceReports: DomainConvergenceReport[];
   observedCorpusSummary: string;
+  kbExceptionSummary?: string;
   criticLlm: LlmClient;
   signal?: AbortSignal;
 }): Promise<{
@@ -1093,7 +1100,7 @@ async function runAdversarialCritic(opts: {
   revisedAnswer?: ComposedAnswer;
   usage?: { inputTokens: number; outputTokens: number; cacheReadTokens?: number; cacheCreationTokens?: number };
 }> {
-  const { question, draft, convergenceReports, observedCorpusSummary, criticLlm, signal } = opts;
+  const { question, draft, convergenceReports, observedCorpusSummary, kbExceptionSummary, criticLlm, signal } = opts;
   const mustDiscloseLines = convergenceReports
     .flatMap((r) => r.mustDisclose.map((m) => `[${m.severity.toUpperCase()} ${m.code}] ${m.summary}`))
     .join('\n');
@@ -1112,12 +1119,12 @@ async function runAdversarialCritic(opts: {
 
   const criticPrompt = `You are a strict Senior Jyotish Accuracy Auditor & UX Editor reviewing a draft AI response before it reaches the user.
 Audit against 7 criteria:
-1. Omission Check: Did the draft ignore any MUST_DISCLOSE contradiction, cancellation (Bhanga/Manahoo/Shoola AK shield/Dwi-Janma), or 3-Plane disconnect?
+1. Omission & KB Exception Check: Did the draft ignore any MUST_DISCLOSE contradiction, chart-triggered Shastra cancellation (Bhanga/Neecha-Bhanga/Manahoo/Shoola AK shield/Dwi-Janma), Lagna/Dasha quirk, or 3-Plane disconnect?
 2. Subordination & Overclaiming Check: Does the confidence/verdict match the deterministic Convergence Matrix (no overpromising from Varshaphal when Natal Promise/Dashas are weak)?
 3. Timescale & Logic Check: Did it respect functional roles (never calling Yogakaraka malefic, never recommending malefic gemstones) and PVR Ch. 33 timescale matching?
 4. Grounding Check: Every planet, sign, date, and evidenceId in revisedAnswer MUST stay strictly within observed evidence.
 5. Timeline Specificity Audit: If the user asked a future/timing/decision question and observed evidence contains exact TIMELINE PHASE or Sign Ingress dates, ensure concrete windows appear in "timing" and the narrative states what shifts.
-6. Anti-Fluff & Insight Audit: If the draft relies on generic horoscope clichés instead of naming the chart's actual Engine vs. Brake and a crisp calibration question in "reflect", tighten it cleanly without inventing facts.
+6. Anti-Fluff & Modernization Audit: If the draft relies on generic horoscope clichés OR archaic fatalistic textbook phrasing ("destitution, humiliation, widowhood") instead of naming the chart's actual Engine vs. Brake in modern psychological terms, tighten it cleanly without inventing facts.
 7. Scan-First Brevity & Anti-Wall-of-Text Audit: Flag if "answer" exceeds ~125 words, dumps parenthetical Sanskrit jargon in prose, or duplicates "timing[]" bullets inside "answer". When revising, keep "answer" to 55–110 words and include crisp "headline", "verdict", and "highlights" ("engine", "brake", "nextMove").
 
 Respond ONLY with JSON:
@@ -1127,6 +1134,7 @@ Respond ONLY with JSON:
     `<user_query>${question}</user_query>`,
     convergenceSummary ? `Deterministic Convergence Matrix:\n${convergenceSummary}` : '',
     mustDiscloseLines ? `Mandatory Disclosures:\n${mustDiscloseLines}` : '',
+    kbExceptionSummary ? `Chart-Triggered Classical Exceptions & Cancellations (Shastra Librarian):\n${kbExceptionSummary}` : '',
     `Observed Evidence Excerpt:\n${observedCorpusSummary.slice(0, 2400)}`,
     `Draft JSON:\n${JSON.stringify(draft)}`,
   ]
@@ -1186,6 +1194,7 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
     enablePrefetch = true,
     enablePlanner = false,
     enableCritic = false,
+    enableSpecialists = false,
     signal,
     requestId,
     referenceDateIso = new Date().toISOString().slice(0, 10),
@@ -1309,6 +1318,8 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
   let cacheCreationTokens = 0;
   let maxToolsExposed = 0;
   const prefetchedTools: string[] = [];
+  let chartSignaturesMatched: string[] = [];
+  let specialistDelegations = 0;
 
   const accumulateUsage = (usage?: {
     inputTokens: number;
@@ -1394,10 +1405,12 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
   // Stage 1: Split Immutable Profile Block (Cache BP2) vs Live/Turn Delta (dynamicSystemContext)
   const profileBlocks: string[] = [];
   const dynamicBlocks: string[] = [];
+  let orientationImmutableSnippet = '';
 
   if (routeDecision.lane !== 'conceptual' && ws) {
     const orientationCard = buildChartOrientationCard(ws, engineSession, referenceDateIso);
     server.seedObservedEvidence(orientationCard.seededFactIds, orientationCard.seededCorpusLines);
+    orientationImmutableSnippet = orientationCard.immutableNatalText;
     profileBlocks.push(orientationCard.immutableNatalText);
     dynamicBlocks.push(orientationCard.liveDynamicText);
 
@@ -1531,82 +1544,90 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
     }
   }
 
-  // Stage 1b: Knowledge Layer Prefetch (cache-safe dynamic block, <= 520 tokens; never pollutes Tier-1/Tier-2 KV prefix)
-  const effectiveKbQuery = [
-    routeDecision.rewrittenQuery ?? question,
-    routeDecision.lane !== 'conceptual' ? routeDecision.primarySkill.title : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
-
-  if (routeDecision.lane === 'conceptual') {
-    const conceptualHits = kb.searchKnowledge(effectiveKbQuery, { excludeType: 'exemplar_plan' }, 3);
-    if (conceptualHits.length > 0) {
-      prefetchedTools.push('kb_prefetch(conceptual)');
-      const kbLines = conceptualHits
-        .map((item) => {
-          const words = item.text.split(/\s+/);
-          const snippet = words.length > 125 ? `${words.slice(0, 125).join(' ')}…` : item.text;
-          return `[${item.id}] ${snippet}${item.source ? ` [Source: ${item.source}]` : ''}`;
+  // Stage 1b: Subordinate A (Chart-Signature Extractor) + Subordinate B (Shastra Librarian)
+  // Cache-safe dynamic block (<= 550 tokens) — never mutates Tier-1/Tier-2 KV prefix
+  const chartSignatures =
+    routeDecision.lane !== 'conceptual' && enablePrefetch && routeDecision.lane !== 'fast_lookup'
+      ? extractActiveChartSignatures({
+          ws,
+          engineSession,
+          findings,
+          convergenceReports: server.getConvergenceReports(),
+          routeDecision,
+          referenceDateIso,
         })
-        .join('\n');
-      dynamicBlocks.push(`## Classical Treatise Reference (Knowledge Layer)\n${kbLines}`);
-    }
-  } else if (enablePrefetch && routeDecision.lane !== 'fast_lookup') {
-    const lagnaSign = String(
-      ws?.getFact?.('lagna.sign')?.args?.sign ?? engineSession?.natal.lagna?.sign ?? '',
-    ).toLowerCase();
+      : [];
 
-    const kbRuleHits = kb.searchKnowledge(effectiveKbQuery, { excludeType: 'exemplar_plan' }, 2);
-    // Add 1 Lagna-specific classical caveat if a relevant rule explicitly targets this Ascendant sign
-    if (lagnaSign && kbRuleHits.length < 3) {
-      const lagnaHits = kb.searchKnowledge(
-        `${effectiveKbQuery} ${lagnaSign}`,
-        { sign: lagnaSign, excludeType: 'exemplar_plan' },
-        1,
-      );
-      for (const lh of lagnaHits) {
-        if (!kbRuleHits.some((x) => x.id === lh.id)) kbRuleHits.push(lh);
-      }
-    }
+  const shastraReport =
+    routeDecision.lane === 'conceptual' || (enablePrefetch && routeDecision.lane !== 'fast_lookup')
+      ? runShastraLibrarian({
+          kb,
+          question,
+          routeDecision,
+          chartSignatures,
+          deep,
+        })
+      : null;
 
-    if (kbRuleHits.length > 0) {
+  if (shastraReport) {
+    chartSignaturesMatched = shastraReport.matchedSignatures;
+    if (shastraReport.ruleIds.length > 0 && routeDecision.lane !== 'conceptual') {
       // Seed ONLY classical rule IDs (never prose corpus) so book citations verify cleanly without contaminating chart facts
-      server.seedObservedEvidence(
-        kbRuleHits.map((r) => r.id),
-        [],
-      );
-      prefetchedTools.push(`kb_prefetch(rules:${kbRuleHits.length})`);
-      const kbRuleLines = kbRuleHits
-        .slice(0, 2)
-        .map((item) => {
-          const words = item.text.split(/\s+/);
-          const snippet = words.length > 105 ? `${words.slice(0, 105).join(' ')}…` : item.text;
-          return `[${item.id}] ${snippet}${item.source ? ` [Source: ${item.source}]` : ''}`;
-        })
-        .join('\n');
-      dynamicBlocks.push(
-        `## Classical Treatise Rules & Cancellations (Knowledge Layer — Apply to Chart Evidence Above)\n${kbRuleLines}`,
+      server.seedObservedEvidence(shastraReport.ruleIds, []);
+    }
+    if (shastraReport.rules.length > 0) {
+      prefetchedTools.push(
+        routeDecision.lane === 'conceptual'
+          ? 'kb_prefetch(conceptual)'
+          : `kb_prefetch(rules:${shastraReport.rules.length}${
+              shastraReport.matchedSignatures.length ? `,sigs:${shastraReport.matchedSignatures.length}` : ''
+            })`,
       );
     }
+    if (shastraReport.exemplar) {
+      prefetchedTools.push('kb_prefetch(exemplar)');
+    }
+    if (shastraReport.formattedBlock) {
+      dynamicBlocks.push(shastraReport.formattedBlock);
+      emitTrace(
+        'trace',
+        `Shastra Librarian matched ${shastraReport.rules.length} classical rule(s)${
+          shastraReport.matchedSignatures.length ? ` (${shastraReport.matchedSignatures.slice(0, 2).join(', ')})` : ''
+        }`,
+        0,
+      );
+    }
+  }
 
-    // For deep / compound / timing / decision queries, inject 1 worked master reasoning blueprint (exemplar_plan)
-    const wantExemplar =
-      Boolean(deep) ||
-      routeDecision.lane === 'skill_compound' ||
-      routeDecision.intent === 'timing_prediction' ||
-      routeDecision.intent === 'decision';
-    if (wantExemplar) {
-      const exemplarHits = kb.searchKnowledge(effectiveKbQuery, { type: 'exemplar_plan' }, 1);
-      if (exemplarHits.length > 0) {
-        const ex = exemplarHits[0]!;
-        prefetchedTools.push('kb_prefetch(exemplar)');
-        const words = ex.text.split(/\s+/);
-        const snippet = words.length > 135 ? `${words.slice(0, 135).join(' ')}…` : ex.text;
-        dynamicBlocks.push(
-          `## Master Case Reasoning Pattern (Method Blueprint Only — Do NOT Reuse Example Planets/Dates)\n${snippet}${ex.source ? ` [Source: ${ex.source}]` : ''}`,
-        );
-      }
+  // Stage 1b-2: Subordinate C (Parallel Flash Domain Specialist Analysts — ONLY on deep / compound multi-domain queries)
+  const shouldDelegateSpecialists =
+    enableSpecialists &&
+    routeDecision.lane !== 'conceptual' &&
+    routeDecision.lane !== 'fast_lookup' &&
+    !signal?.aborted &&
+    routeDecision.secondarySkills.length > 0 &&
+    (routeDecision.lane === 'skill_compound' || Boolean(deep));
+
+  if (shouldDelegateSpecialists) {
+    const domainNames = [routeDecision.primarySkill, ...routeDecision.secondarySkills]
+      .slice(0, 3)
+      .map((s) => s.title)
+      .join(' + ');
+    emitTrace('trace', `Delegating parallel domain specialists (${domainNames})…`, 0);
+    const specResult = await runParallelSpecialistAnalysts({
+      question,
+      routeDecision,
+      convergenceReports: server.getConvergenceReports(),
+      orientationSnippet: orientationImmutableSnippet,
+      kb,
+      specialistLlm: llm,
+      signal,
+    });
+    accumulateUsage(specResult.usage);
+    if (specResult.briefs.length > 0 && specResult.formattedBlock) {
+      specialistDelegations = specResult.briefs.length;
+      prefetchedTools.push(`specialists(${specResult.briefs.length})`);
+      dynamicBlocks.push(specResult.formattedBlock);
     }
   }
 
@@ -1682,6 +1703,8 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
     routerMiss: routerMiss || undefined,
     autoRepaired: autoRepaired || undefined,
     prefetchedTools: prefetchedTools.length > 0 ? prefetchedTools : undefined,
+    chartSignaturesMatched: chartSignaturesMatched.length > 0 ? chartSignaturesMatched : undefined,
+    specialistDelegations: specialistDelegations > 0 ? specialistDelegations : undefined,
     turns: turnsExecuted,
     toolCalls: totalToolCalls,
     dedupedCalls,
@@ -2069,17 +2092,19 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
       (Boolean(deep) ||
         routeDecision.lane === 'skill_compound' ||
         verifierRetries > 0 ||
+        (Boolean(shastraReport?.hasCriticalException) && routeDecision.intent !== 'natal_portrait') ||
         HIGH_STAKES_CRITIC_SKILLS.has(routeDecision.primarySkill.id) ||
         convReports.some((r) => r.mustDisclose.some((m) => m.severity === 'critical')));
 
     if (shouldRunCritic && finalComposed) {
       criticTriggered = true;
-      emitTrace('trace', 'Running Adversarial Jyotish Critic audit for omissions & contradictions…');
+      emitTrace('trace', 'Running Adversarial Jyotish Critic audit for omissions & cancellations…');
       const criticRes = await runAdversarialCritic({
         question,
         draft: finalComposed,
         convergenceReports: convReports,
         observedCorpusSummary: server.getObservedEvidence().corpus,
+        kbExceptionSummary: shastraReport?.criticExceptionSummary || undefined,
         criticLlm: strongLlm ?? llm,
         signal,
       });
