@@ -136,9 +136,30 @@ export function renderFormattedProse(text: string, compact: boolean = false): Re
       bulletGroup.push(trimmed.replace(/^[-•*]\s+/, ''));
       return;
     }
+    const headingMatch = trimmed.match(/^#{2,4}\s+(.+)$/);
+    if (headingMatch) {
+      flushBullets(`h-${i}`);
+      blocks.push(
+        <h4
+          key={`h-${i}`}
+          style={{
+            margin: blocks.length === 0 ? '2px 0 6px 0' : '12px 0 6px 0',
+            fontFamily: 'var(--font-serif)',
+            fontSize: compact ? 13.8 : 15,
+            fontWeight: 600,
+            lineHeight: 1.35,
+            color: 'var(--gold)',
+            letterSpacing: '-0.005em',
+          }}
+        >
+          {renderInlineBold(headingMatch[1]!.trim())}
+        </h4>,
+      );
+      return;
+    }
     flushBullets(`p-${i}`);
     blocks.push(
-      <p key={`p-${i}`} style={{ margin: '0 0 8px 0', lineHeight: compact ? 1.56 : 1.64 }}>
+      <p key={`p-${i}`} style={{ margin: '0 0 9px 0', lineHeight: compact ? 1.58 : 1.68 }}>
         {renderInlineBold(trimmed)}
       </p>,
     );
@@ -365,7 +386,7 @@ export const AiReadingCard: React.FC<AiReadingCardProps> = ({
           <div className="mono-num" style={{ fontSize: 10, fontWeight: 700, color: 'var(--teal)', letterSpacing: '0.06em' }}>
             KEY WINDOWS
           </div>
-          {msg.timing.slice(0, 4).map((t) => {
+          {msg.timing.slice(0, 5).map((t) => {
             const badge = getTimingBadgeStyle(t.summary);
             return (
               <div
@@ -538,7 +559,7 @@ export const AiReadingCard: React.FC<AiReadingCardProps> = ({
                 gap: 7,
               }}
             >
-              {msg.because?.slice(0, isQuant ? 5 : 4).map((b, i) => (
+              {msg.because?.slice(0, isQuant ? 6 : 5).map((b, i) => (
                 <div key={i} style={{ fontSize: 12.5, lineHeight: 1.5, color: 'var(--text-secondary)' }}>
                   <span>• {b.claim}</span>
                   {b.evidenceIds?.length > 0 && (

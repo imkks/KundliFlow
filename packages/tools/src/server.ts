@@ -1200,6 +1200,7 @@ export class ToolServer {
     const to = toIso ?? (system === 'vimshottari' ? defaultToDt.toISOString().slice(0, 10) : '2150-01-01');
     const pdCutoff = toIso ?? pdToDt.toISOString().slice(0, 10);
     const items: ToolItem[] = [];
+    const discoveredWindows: TimingWindow[] = [];
 
     if (system === 'vimshottari') {
       const tree = this.engineSession.getVimshottari();
@@ -1218,6 +1219,16 @@ export class ToolServer {
           52,
         );
         mdAdItems.push({ id: mId, kind: 'dasha', text: mText, evidence: [mId], tokens: estimateTokens(mText) });
+        discoveredWindows.push({
+          id: mId,
+          startUtc: m.startDateIso.slice(0, 10),
+          endUtc: m.endDateIso.slice(0, 10),
+          lord: m.lord,
+          level: 1,
+          score: 70,
+          activatedHouses: mdHouse ? [mdHouse] : [],
+          reason: `Vimshottari ${m.lord} Mahadasha`,
+        });
         for (const a of m.subPeriods ?? []) {
           if (a.endDateIso < from || a.startDateIso > to) continue;
           const adLord = a.lord.toLowerCase() as PlanetId;
@@ -1238,6 +1249,16 @@ export class ToolServer {
             56,
           );
           mdAdItems.push({ id: aId, kind: 'dasha', text: aText, evidence: [aId], tokens: estimateTokens(aText) });
+          discoveredWindows.push({
+            id: aId,
+            startUtc: a.startDateIso.slice(0, 10),
+            endUtc: a.endDateIso.slice(0, 10),
+            lord: `${m.lord}-${a.lord}`,
+            level: 2,
+            score: 75,
+            activatedHouses: [mdHouse, adHouse].filter((h) => h >= 1),
+            reason: `Vimshottari ${m.lord}-${a.lord} Antardasha`,
+          });
           for (const pr of a.subPeriods ?? []) {
             if (pr.endDateIso < from || pr.startDateIso > pdCutoff) continue;
             const pId = `vim.l3.${pr.lord}.${pr.startDateIso.slice(0, 10)}`;
@@ -1246,6 +1267,16 @@ export class ToolServer {
               42,
             );
             pdItems.push({ id: pId, kind: 'dasha', text: pText, evidence: [pId], tokens: estimateTokens(pText) });
+            discoveredWindows.push({
+              id: pId,
+              startUtc: pr.startDateIso.slice(0, 10),
+              endUtc: pr.endDateIso.slice(0, 10),
+              lord: `${m.lord}-${a.lord}-${pr.lord}`,
+              level: 3,
+              score: 68,
+              activatedHouses: [mdHouse, adHouse].filter((h) => h >= 1),
+              reason: `Vimshottari ${m.lord}-${a.lord}-${pr.lord} Pratyantardasha`,
+            });
           }
         }
       }
@@ -1258,6 +1289,16 @@ export class ToolServer {
         const id = `yogini.${p.name.toLowerCase()}.${p.startDateIso.slice(0, 10)}`;
         const text = capWords(`Yogini ${p.name} (${p.lord}): ${p.startDateIso.slice(0, 10)}..${p.endDateIso.slice(0, 10)}.`, 42);
         items.push({ id, kind: 'dasha', text, evidence: [id], tokens: estimateTokens(text) });
+        discoveredWindows.push({
+          id,
+          startUtc: p.startDateIso.slice(0, 10),
+          endUtc: p.endDateIso.slice(0, 10),
+          lord: p.lord,
+          level: 1,
+          score: 65,
+          activatedHouses: [],
+          reason: `Yogini ${p.name} (${p.lord})`,
+        });
       }
     } else if (system === 'chara') {
       const tree = this.engineSession.getChara();
@@ -1266,6 +1307,16 @@ export class ToolServer {
         const id = `chara.${p.sign.toLowerCase()}.${p.startDateIso.slice(0, 10)}`;
         const text = capWords(`Chara Dasha ${p.sign} (${p.years}y): ${p.startDateIso.slice(0, 10)}..${p.endDateIso.slice(0, 10)}.`, 42);
         items.push({ id, kind: 'dasha', text, evidence: [id], tokens: estimateTokens(text) });
+        discoveredWindows.push({
+          id,
+          startUtc: p.startDateIso.slice(0, 10),
+          endUtc: p.endDateIso.slice(0, 10),
+          lord: p.sign,
+          level: 1,
+          score: 65,
+          activatedHouses: [],
+          reason: `Jaimini Chara Dasha ${p.sign}`,
+        });
       }
     } else if (system === 'sudarshana') {
       const sc = this.engineSession.getSudarshana(fromIso);
@@ -1330,6 +1381,16 @@ export class ToolServer {
           48,
         );
         items.push({ id, kind: 'dasha', text, evidence: [id], tokens: estimateTokens(text) });
+        discoveredWindows.push({
+          id,
+          startUtc: p.startIso.slice(0, 10),
+          endUtc: p.endIso.slice(0, 10),
+          lord: p.sign,
+          level: 1,
+          score: 68,
+          activatedHouses: [],
+          reason: `${system.toUpperCase()} (${result.varga}) ${p.sign}`,
+        });
       }
     } else if (system === 'kalachakra') {
       const kc = computeKalachakraDasa(this.engineSession.natal, this.engineSession.getAshtakvarga());
@@ -1355,6 +1416,16 @@ export class ToolServer {
           48,
         );
         items.push({ id, kind: 'dasha', text, evidence: [id], tokens: estimateTokens(text) });
+        discoveredWindows.push({
+          id,
+          startUtc: p.startIso.slice(0, 10),
+          endUtc: p.endIso.slice(0, 10),
+          lord: p.sign,
+          level: 1,
+          score: 65,
+          activatedHouses: [],
+          reason: `Kalachakra ${p.sign}${gatiNote}`,
+        });
       }
     } else if (system === 'ashtottari') {
       const ash = computeAshtottariDasa(this.engineSession.natal);
@@ -1380,7 +1451,20 @@ export class ToolServer {
           46,
         );
         items.push({ id, kind: 'dasha', text, evidence: [id], tokens: estimateTokens(text) });
+        discoveredWindows.push({
+          id,
+          startUtc: p.startIso.slice(0, 10),
+          endUtc: p.endIso.slice(0, 10),
+          lord: p.lord,
+          level: 1,
+          score: 65,
+          activatedHouses: [],
+          reason: `Ashtottari MD ${p.lord}`,
+        });
       }
+    }
+    if (discoveredWindows.length > 0) {
+      this.seedScannedWindows(discoveredWindows);
     }
     return this.paginate(items, 24);
   }
@@ -1712,6 +1796,28 @@ export class ToolServer {
           tokens: 42,
         },
       ];
+      this.seedScannedWindows([
+        {
+          id: `${prefix}.overview`,
+          startUtc: entry.entryLocal.slice(0, 10),
+          endUtc: entry.endLocal.slice(0, 10),
+          lord: ext.pvbPeriodLord.lord,
+          level: 2,
+          score: 72,
+          activatedHouses: [entry.munthaHouseInChart],
+          reason: `${entry.label} (${ext.pvbPeriodLord.lord})`,
+        },
+        ...ext.patyayini.map((p) => ({
+          id: `${prefix}.patyayini.${p.planet}.${p.startIso.slice(0, 10)}`,
+          startUtc: p.startIso.slice(0, 10),
+          endUtc: p.endIso.slice(0, 10),
+          lord: p.planet,
+          level: 3,
+          score: 68,
+          activatedHouses: [entry.munthaHouseInChart],
+          reason: `${mode} Patyayini ${p.planet}`,
+        })),
+      ]);
       return this.paginate(items, 14);
     }
 
@@ -1899,6 +2005,28 @@ export class ToolServer {
         return { id, kind: 'saham', text, evidence: [id], tokens: estimateTokens(text) };
       }),
     ];
+    this.seedScannedWindows([
+      ...ext.patyayini.map((p) => ({
+        id: `varshaphal.${y}.patyayini.${p.planet}.${p.startIso.slice(0, 10)}`,
+        startUtc: p.startIso.slice(0, 10),
+        endUtc: p.endIso.slice(0, 10),
+        lord: p.planet,
+        level: 2,
+        score: 70,
+        activatedHouses: [v.munthaHouseInVarsha],
+        reason: `Varshaphal ${y} Patyayini ${p.planet}`,
+      })),
+      ...ext.mudda.map((m) => ({
+        id: `varshaphal.${y}.mudda.${m.lord}.${m.startIso.slice(0, 10)}`,
+        startUtc: m.startIso.slice(0, 10),
+        endUtc: m.endIso.slice(0, 10),
+        lord: m.lord,
+        level: 2,
+        score: 68,
+        activatedHouses: [v.munthaHouseInVarsha],
+        reason: `Varshaphal ${y} Mudda ${m.lord}`,
+      })),
+    ]);
     return this.paginate(items, 24);
   }
 
@@ -1963,6 +2091,18 @@ export class ToolServer {
         tokens: 30,
       },
     ];
+    this.seedScannedWindows([
+      {
+        id: `muhurta.${targetDate}.windows`,
+        startUtc: targetDate,
+        endUtc: targetDate,
+        lord: day.panchang.wara.name,
+        level: 3,
+        score: Math.round(day.wakingMeanScore),
+        activatedHouses: [],
+        reason: `Muhurta ${targetDate} (${day.dayBandLabel})`,
+      },
+    ]);
     return this.paginate(items, 8);
   }
 
@@ -2712,6 +2852,7 @@ export class ToolServer {
       },
     ];
 
+    const precisionWindows: TimingWindow[] = [];
     for (const ing of rep.ingresses.slice(0, 10)) {
       const id = `precision_transit.ingress.${ing.planet}.${ing.dateIso}`;
       items.push({
@@ -2723,6 +2864,16 @@ export class ToolServer {
         ),
         evidence: [id],
         tokens: 30,
+      });
+      precisionWindows.push({
+        id,
+        startUtc: ing.dateIso.slice(0, 10),
+        endUtc: ing.dateIso.slice(0, 10),
+        lord: ing.planet,
+        level: 2,
+        score: 76,
+        activatedHouses: [ing.moonHouseAtIngress],
+        reason: `${ing.planet} ingress into ${ing.toSign}`,
       });
     }
 
@@ -2765,6 +2916,16 @@ export class ToolServer {
         evidence: [id],
         tokens: 38,
       });
+      precisionWindows.push({
+        id,
+        startUtc: hit.windowStartIso.slice(0, 10),
+        endUtc: hit.windowEndIso.slice(0, 10),
+        lord: hit.transitPlanet,
+        level: 2,
+        score: 78,
+        activatedHouses: [hit.houseFromLagna],
+        reason: `Exact ${hit.transitPlanet} ${hit.aspect} natal ${hit.targetPoint}`,
+      });
     }
 
     for (const st of rep.stations.slice(0, 6)) {
@@ -2778,6 +2939,16 @@ export class ToolServer {
         ),
         evidence: [id],
         tokens: 26,
+      });
+      precisionWindows.push({
+        id,
+        startUtc: st.dateIso.slice(0, 10),
+        endUtc: st.dateIso.slice(0, 10),
+        lord: st.planet,
+        level: 2,
+        score: 70,
+        activatedHouses: [],
+        reason: `${st.planet} ${st.type === 'station_rx' ? 'retrograde' : 'direct'} station in ${st.sign}`,
       });
     }
 
@@ -2796,6 +2967,20 @@ export class ToolServer {
         evidence: [id],
         tokens: 34,
       });
+      precisionWindows.push({
+        id,
+        startUtc: ecl.dateIso.slice(0, 10),
+        endUtc: ecl.dateIso.slice(0, 10),
+        lord: ecl.type,
+        level: 2,
+        score: 74,
+        activatedHouses: [ecl.houseFromLagna],
+        reason: `${ecl.type === 'solar_eclipse' ? 'Solar' : 'Lunar'} eclipse in ${ecl.sign} H${ecl.houseFromLagna}`,
+      });
+    }
+
+    if (precisionWindows.length > 0) {
+      this.seedScannedWindows(precisionWindows);
     }
 
     return this.paginate(items, 24);

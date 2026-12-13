@@ -99,18 +99,94 @@ export function buildChartOrientationCard(
     ? cusp.borderlineVargas.map((v) => `${v.varga}(${v.distanceToCuspDeg}°/~${v.approxMinutesToFlip}m)`)
     : [];
 
-  const natalParts = [
+  const natalParts: string[] = [
     `[lagna.sign] Lagna: ${lagnaSign}${lagnaDeg !== undefined ? ` ${lagnaDeg.toFixed(1)}°` : ''}`,
-    `[placement.moon] Moon: ${moonSign} H${moonHouse}${moonNakName ? ` (${moonNakName})` : ''}`,
-    `[placement.sun] Sun: ${sunSign} H${sunHouse}`,
     `[func.summary] Yogakaraka=${roles.yogakaraka ?? 'none'}, Benefics=[${roles.functionalBenefics.join(',')}], Malefics=[${roles.functionalMalefics.join(',')}], Baadhaka=${badhaka.badhakaLord}(H${badhaka.badhakaHouse})`,
   ];
+  seededFactIds.push('lagna.sign', 'func.summary');
+  if (moonNak) seededFactIds.push('nakshatra.moon');
+
+  // Full 9-graha natal snapshot (immutable & KV-cacheable) so the Lead LLM sees the complete D1 map on Turn 1
+  const grahaSnippets: string[] = [];
+  for (const p of PLANET_IDS) {
+    const plFact = ws.getFact(`placement.${p}`);
+    const g = engineSession?.natal.grahas[p];
+    const pSign = String(plFact?.args.sign ?? g?.sign ?? '');
+    const pHouse = Number(plFact?.args.house ?? g?.houses.houseFromLagna ?? 0);
+    if (!pSign || !pHouse) continue;
+    const tags: string[] = [];
+    if (p === 'moon' && moonNakName) tags.push(moonNakName);
+    const dig = String(g?.dignity ?? '').toLowerCase();
+    if (dig && dig !== 'neutral') tags.push(dig);
+    if (g?.retrograde && p !== 'rahu' && p !== 'ketu') tags.push('Rx');
+    if (g?.isCombust || g?.combust) tags.push('combust');
+    const tagStr = tags.length > 0 ? ` (${tags.join(', ')})` : '';
+    grahaSnippets.push(`[placement.${p}] ${p}: ${pSign} H${pHouse}${tagStr}`);
+    seededFactIds.push(`placement.${p}`);
+    seededCorpusLines.push(`${p} in ${pSign} H${pHouse}${tagStr}.`);
+  }
+  if (grahaSnippets.length > 0) {
+    natalParts.push(`Natal D1: ${grahaSnippets.join(' ; ')}`);
+  }
+
+  // Key Jaimini & Yoga anchors (immutable natal signatures for autonomous LLM hypothesis-building)
+  if (engineSession) {
+    try {
+      const karakas = engineSession.getKarakas();
+      const pickK = (code: string) => karakas.find((k) => k.karaka === code);
+      const ak = pickK('AK');
+      const amk = pickK('AmK');
+      const dk = pickK('DK');
+      const kParts: string[] = [];
+      if (ak) {
+        kParts.push(`[karaka.ak] AK=${ak.graha}`);
+        seededFactIds.push('karaka.ak');
+      }
+      if (amk) {
+        kParts.push(`[karaka.amk] AmK=${amk.graha}`);
+        seededFactIds.push('karaka.amk');
+      }
+      if (dk) {
+        kParts.push(`[karaka.dk] DK=${dk.graha}`);
+        seededFactIds.push('karaka.dk');
+      }
+      const al = engineSession.getArudhaPadas().find((a) => a.code === 'AL');
+      if (al) {
+        kParts.push(`[arudha.al] AL=${al.sign}(H${al.houseFromLagna})`);
+        seededFactIds.push('arudha.al');
+        seededCorpusLines.push(`Arudha Lagna AL in ${al.sign} H${al.houseFromLagna}.`);
+      }
+      if (kParts.length > 0) {
+        natalParts.push(`Soul & Perception Anchors: ${kParts.join(', ')}`);
+      }
+    } catch {
+      // non-fatal if karakas/arudhas unavailable
+    }
+
+    try {
+      const headlineYogas = engineSession
+        .getYogas()
+        .filter((y) => y.presence || y.strength === 'cancelled')
+        .slice(0, 4);
+      if (headlineYogas.length > 0) {
+        const yLabels = headlineYogas.map((y) =>
+          y.strength === 'cancelled' ? `${y.name} (cancelled/Bhanga)` : y.name,
+        );
+        natalParts.push(`Headline Yogas/Doshas: ${yLabels.join('; ')}`);
+        for (const y of headlineYogas) {
+          seededFactIds.push(`yoga.${y.id}`);
+          seededCorpusLines.push(`${y.name} (${y.strength ?? 'active'}).`);
+        }
+      }
+    } catch {
+      // non-fatal if yogas unavailable
+    }
+  }
+
   if (sensitiveCusps.length > 0) {
     natalParts.push(`[func.cusp_sensitivity] Borderline Varga cusps: ${sensitiveCusps.join(', ')}`);
     seededFactIds.push('func.cusp_sensitivity');
   }
-  seededFactIds.push('lagna.sign', 'placement.moon', 'placement.sun', 'func.summary');
-  if (moonNak) seededFactIds.push('nakshatra.moon');
   seededCorpusLines.push(
     `Lagna ${lagnaSign}, Moon in ${moonSign} H${moonHouse} ${moonNakName}, Sun in ${sunSign} H${sunHouse}.`,
     `Yogakaraka ${roles.yogakaraka ?? 'none'}, functional benefics ${roles.functionalBenefics.join(', ')}, functional malefics ${roles.functionalMalefics.join(', ')}, baadhaka ${badhaka.badhakaLord}.`,
