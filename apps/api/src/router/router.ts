@@ -31,7 +31,7 @@ export async function readJsonBody(req: http.IncomingMessage): Promise<any> {
 export function setCors(res: http.ServerResponse) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept, Authorization, If-None-Match');
 }
 
 export class AppRouter {

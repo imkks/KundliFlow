@@ -136,6 +136,31 @@ export function createApiServer() {
     });
   };
 
+  const getRouterLlmClient = (): LlmClient => {
+    const anthropicToken = process.env.ANTHROPIC_AUTH_TOKEN || process.env.ANTHROPIC_API_KEY;
+    const anthropicUrl = process.env.ANTHROPIC_BASE_URL;
+    const routerAnthropicModel = process.env.ANTHROPIC_ROUTER_MODEL;
+    if (anthropicToken && anthropicUrl && routerAnthropicModel) {
+      return createAnthropicCompatibleLlmClient({
+        baseUrl: anthropicUrl,
+        authToken: anthropicToken,
+        model: routerAnthropicModel,
+        temperature: 0,
+      });
+    }
+    const apiKey = process.env.LLM_API_KEY;
+    const routerOaiModel = process.env.LLM_ROUTER_MODEL;
+    if (apiKey && routerOaiModel) {
+      return createOpenAiCompatibleLlmClient({
+        baseUrl: process.env.LLM_BASE_URL ?? 'https://api.openai.com/v1',
+        apiKey,
+        model: routerOaiModel,
+        temperature: 0,
+      });
+    }
+    return getLlmClient();
+  };
+
   const getStrongLlmClient = (): LlmClient | undefined => {
     const anthropicToken = process.env.ANTHROPIC_AUTH_TOKEN || process.env.ANTHROPIC_API_KEY;
     const anthropicUrl = process.env.ANTHROPIC_BASE_URL;
@@ -365,6 +390,7 @@ export function createApiServer() {
     strengthConfig,
     kb,
     getLlmClient,
+    getRouterLlmClient,
     getStrongLlmClient,
     aggregateLevel1And2,
     canAccessProfile,

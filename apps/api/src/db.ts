@@ -2,6 +2,52 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
+import {
+  SqliteMemoryVectorStore,
+  type MemoryVectorDoc,
+  type MemoryVectorStore,
+  type VectorSearchHit,
+} from './memoryVectorStore.js';
+
+export interface ThreadScratchpad {
+  runningSummary: string[];
+  activeTopics: string[];
+  userSituation: string[];
+  keyChartFindings: string[];
+  openQuestions: string[];
+  lastTurnCount: number;
+  updatedAt: string;
+}
+
+export function emptyThreadScratchpad(): ThreadScratchpad {
+  return {
+    runningSummary: [],
+    activeTopics: [],
+    userSituation: [],
+    keyChartFindings: [],
+    openQuestions: [],
+    lastTurnCount: 0,
+    updatedAt: '',
+  };
+}
+
+function parseScratchpad(raw: string | null | undefined): ThreadScratchpad {
+  if (!raw) return emptyThreadScratchpad();
+  try {
+    const p = JSON.parse(raw);
+    return {
+      runningSummary: Array.isArray(p.runningSummary) ? p.runningSummary.map(String).slice(0, 6) : [],
+      activeTopics: Array.isArray(p.activeTopics) ? p.activeTopics.map(String).slice(0, 6) : [],
+      userSituation: Array.isArray(p.userSituation) ? p.userSituation.map(String).slice(0, 6) : [],
+      keyChartFindings: Array.isArray(p.keyChartFindings) ? p.keyChartFindings.map(String).slice(0, 6) : [],
+      openQuestions: Array.isArray(p.openQuestions) ? p.openQuestions.map(String).slice(0, 4) : [],
+      lastTurnCount: Number(p.lastTurnCount ?? 0),
+      updatedAt: typeof p.updatedAt === 'string' ? p.updatedAt : '',
+    };
+  } catch {
+    return emptyThreadScratchpad();
+  }
+}
 
 export interface StoredUser {
   id: string;
@@ -49,6 +95,7 @@ export interface StoredQaThread {
   isDefault: boolean;
   version: number;
   summary: Record<string, any>;
+  scratchpad: ThreadScratchpad;
   createdAt: string;
   updatedAt: string;
 }
@@ -120,6 +167,7 @@ CREATE TABLE IF NOT EXISTS qa_threads (
   is_default INTEGER NOT NULL DEFAULT 0,
   version INTEGER NOT NULL DEFAULT 1,
   summary_json TEXT NOT NULL DEFAULT '{}',
+  scratchpad_json TEXT NOT NULL DEFAULT '{}',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -291,6 +339,7 @@ export function createAppDatabase(dbFilePath: string) {
     'ALTER TABLE user_memory_facts ADD COLUMN confirmed INTEGER NOT NULL DEFAULT 1',
     'ALTER TABLE life_events ADD COLUMN confirmed INTEGER NOT NULL DEFAULT 1',
     'ALTER TABLE life_events ADD COLUMN source_message_id TEXT',
+    "ALTER TABLE qa_threads ADD COLUMN scratchpad_json TEXT NOT NULL DEFAULT '{}'",
   ]) {
     try {
       db.exec(sql);
@@ -314,10 +363,12 @@ export function createAppDatabase(dbFilePath: string) {
     hasFts5 = false;
   }
 
+  const vectorStore: MemoryVectorStore = new SqliteMemoryVectorStore(db);
+
   const syncMemoryFts = (
     id: string,
     profileId: string,
-    sourceType: 'fact' | 'conclusion',
+    sourceType: 'fact' | 'conclusion' | 'turn' | 'scratchpad',
     topic: string,
     content: string,
   ) => {
@@ -337,6 +388,11 @@ export function createAppDatabase(dbFilePath: string) {
   };
 
   const deleteMemoryFtsById = (id: string) => {
+    try {
+      vectorStore.deleteById(id);
+    } catch {
+      // ignore
+    }
     if (!hasFts5) return;
     try {
       db.prepare('DELETE FROM memory_fts WHERE id = ?').run(id);
@@ -346,6 +402,11 @@ export function createAppDatabase(dbFilePath: string) {
   };
 
   const deleteMemoryFtsByProfile = (profileId: string) => {
+    try {
+      vectorStore.deleteByProfile(profileId);
+    } catch {
+      // ignore
+    }
     if (!hasFts5) return;
     try {
       db.prepare('DELETE FROM memory_fts WHERE profile_id = ?').run(profileId);
@@ -373,6 +434,7 @@ export function createAppDatabase(dbFilePath: string) {
 
   return {
     db,
+    vectorStore,
 
     upsertUser(u: { googleSub: string; email: string; name: string; picture?: string }): StoredUser {
       const existing = db.prepare('SELECT * FROM users WHERE google_sub = ?').get(u.googleSub) as any;
@@ -658,6 +720,7 @@ export function createAppDatabase(dbFilePath: string) {
           isDefault: existing.is_default === 1,
           version: Number(existing.version ?? 1),
           summary: JSON.parse(existing.summary_json || '{}'),
+          scratchpad: parseScratchpad(existing.scratchpad_json),
           createdAt: existing.created_at,
           updatedAt: existing.updated_at,
         };
@@ -671,8 +734,8 @@ export function createAppDatabase(dbFilePath: string) {
       const summaryJson = legacyMem?.summary_json ?? '{}';
       const version = Number(legacyMem?.version ?? 1);
       db.prepare(`
-        INSERT OR IGNORE INTO qa_threads (id, profile_id, title, is_default, version, summary_json, created_at, updated_at)
-        VALUES (?, ?, ?, 1, ?, ?, ?, ?)
+        INSERT OR IGNORE INTO qa_threads (id, profile_id, title, is_default, version, summary_json, scratchpad_json, created_at, updated_at)
+        VALUES (?, ?, ?, 1, ?, ?, '{}', ?, ?)
       `).run(id, profileId, 'Main Thread', version, summaryJson, now, now);
       return {
         id,
@@ -681,6 +744,7 @@ export function createAppDatabase(dbFilePath: string) {
         isDefault: true,
         version,
         summary: JSON.parse(summaryJson),
+        scratchpad: emptyThreadScratchpad(),
         createdAt: now,
         updatedAt: now,
       };
@@ -697,6 +761,7 @@ export function createAppDatabase(dbFilePath: string) {
         isDefault: r.is_default === 1,
         version: Number(r.version ?? 1),
         summary: JSON.parse(r.summary_json || '{}'),
+        scratchpad: parseScratchpad(r.scratchpad_json),
         createdAt: r.created_at,
         updatedAt: r.updated_at,
       }));
@@ -706,8 +771,8 @@ export function createAppDatabase(dbFilePath: string) {
       const id = `thread_${crypto.randomUUID()}`;
       const now = new Date().toISOString();
       db.prepare(`
-        INSERT INTO qa_threads (id, profile_id, title, is_default, version, summary_json, created_at, updated_at)
-        VALUES (?, ?, ?, 0, 1, '{}', ?, ?)
+        INSERT INTO qa_threads (id, profile_id, title, is_default, version, summary_json, scratchpad_json, created_at, updated_at)
+        VALUES (?, ?, ?, 0, 1, '{}', '{}', ?, ?)
       `).run(id, profileId, title.slice(0, 120), now, now);
       return {
         id,
@@ -716,6 +781,7 @@ export function createAppDatabase(dbFilePath: string) {
         isDefault: false,
         version: 1,
         summary: {},
+        scratchpad: emptyThreadScratchpad(),
         createdAt: now,
         updatedAt: now,
       };
@@ -731,9 +797,34 @@ export function createAppDatabase(dbFilePath: string) {
         isDefault: r.is_default === 1,
         version: Number(r.version ?? 1),
         summary: JSON.parse(r.summary_json || '{}'),
+        scratchpad: parseScratchpad(r.scratchpad_json),
         createdAt: r.created_at,
         updatedAt: r.updated_at,
       };
+    },
+
+    getThreadScratchpad(threadId: string): ThreadScratchpad {
+      const r = db.prepare('SELECT scratchpad_json FROM qa_threads WHERE id = ?').get(threadId) as
+        | { scratchpad_json?: string }
+        | undefined;
+      return parseScratchpad(r?.scratchpad_json);
+    },
+
+    saveThreadScratchpad(threadId: string, scratchpad: ThreadScratchpad): boolean {
+      const now = new Date().toISOString();
+      const bounded: ThreadScratchpad = {
+        runningSummary: scratchpad.runningSummary.slice(-5).map((s) => s.slice(0, 220)),
+        activeTopics: Array.from(new Set(scratchpad.activeTopics)).slice(-6),
+        userSituation: Array.from(new Set(scratchpad.userSituation)).slice(-5).map((s) => s.slice(0, 180)),
+        keyChartFindings: Array.from(new Set(scratchpad.keyChartFindings)).slice(-6).map((s) => s.slice(0, 220)),
+        openQuestions: Array.from(new Set(scratchpad.openQuestions)).slice(-3).map((s) => s.slice(0, 160)),
+        lastTurnCount: Number(scratchpad.lastTurnCount ?? 0),
+        updatedAt: now,
+      };
+      const res = db
+        .prepare('UPDATE qa_threads SET scratchpad_json = ?, updated_at = ? WHERE id = ?')
+        .run(JSON.stringify(bounded), now, threadId);
+      return res.changes > 0;
     },
 
     saveThreadSummary(threadId: string, summary: Record<string, any>, expectedVersion?: number): boolean {
@@ -951,6 +1042,18 @@ export function createAppDatabase(dbFilePath: string) {
         item.topic,
         `${item.topic} ${verdictText} ${(item.evidenceIds ?? []).join(' ')}`,
       );
+      void vectorStore
+        .upsert({
+          id: item.id,
+          profileId: item.profileId,
+          sourceType: 'conclusion',
+          topic: item.topic,
+          content: verdictText,
+          metadata: { confidence: item.confidence ?? 'Moderate', evidenceIds: (item.evidenceIds ?? []).slice(0, 8) },
+          bundleVersion,
+          validUntil,
+        })
+        .catch(() => {});
       // Prune to keep latest 15 conclusions per profile (lightweight SQLite footprint)
       const dropped = db
         .prepare(
@@ -1057,6 +1160,16 @@ export function createAppDatabase(dbFilePath: string) {
         new Date().toISOString(),
       );
       syncMemoryFts(effectiveId, fact.profileId, 'fact', cleanKey, `${fact.category} ${cleanKey} ${cleanVal}`);
+      void vectorStore
+        .upsert({
+          id: effectiveId,
+          profileId: fact.profileId,
+          sourceType: 'fact',
+          topic: cleanKey,
+          content: `[${fact.category}] ${cleanKey}: ${cleanVal}`,
+          metadata: { category: fact.category, key: cleanKey, value: cleanVal },
+        })
+        .catch(() => {});
     },
 
     getUserMemoryFacts(profileId: string): Array<{
@@ -1214,6 +1327,189 @@ export function createAppDatabase(dbFilePath: string) {
       }
 
       return { conclusions, userFacts, usedTokens: Math.ceil(usedChars / 4) };
+    },
+
+    /**
+     * Indexes a memory chunk (e.g. a completed Q&A turn or scratchpad snapshot) into BOTH
+     * SQLite FTS5 and the swappable MemoryVectorStore for Hybrid RRF retrieval.
+     */
+    async indexMemoryChunk(doc: MemoryVectorDoc): Promise<void> {
+      const ftsType: 'fact' | 'conclusion' | 'turn' | 'scratchpad' =
+        doc.sourceType === 'life_event' ? 'fact' : doc.sourceType;
+      syncMemoryFts(doc.id, doc.profileId, ftsType, doc.topic ?? '', doc.content);
+      await vectorStore.upsert(doc);
+    },
+
+    /**
+     * Enterprise Hybrid Vector + FTS5 Reciprocal Rank Fusion (RRF) memory retrieval.
+     * Retrieves relevant facts, analytical conclusions, and semantically matched older Q&A turns
+     * (excluding recent turns already in the hot verbatim window) within a strict token budget.
+     */
+    async retrieveHybridMemory(
+      profileId: string,
+      queryText: string,
+      opts: {
+        topic?: string;
+        bundleVersion?: number;
+        nowIso?: string;
+        maxTokens?: number;
+        excludeTurnIds?: Set<string>;
+      } = {},
+    ): Promise<{
+      conclusions: Array<{ id: string; topic: string; verdict: string; confidence: string; evidenceIds: string[] }>;
+      userFacts: Array<{ id: string; category: string; key: string; value: string }>;
+      episodicTurns: Array<{ id: string; topic: string; content: string; score: number; createdAt: string }>;
+      usedTokens: number;
+    }> {
+      const nowIso = opts.nowIso ?? new Date().toISOString().slice(0, 10);
+      const maxChars = (opts.maxTokens ?? 650) * 4;
+      const nowMs = Date.now();
+      const RRF_K = 60;
+
+      // 1. Vector cosine search (swappable MemoryVectorStore)
+      let vecHits: VectorSearchHit[] = [];
+      try {
+        vecHits = await vectorStore.search(profileId, queryText, {
+          bundleVersion: opts.bundleVersion,
+          nowIso,
+          limit: 24,
+          minScore: 0.1,
+        });
+      } catch {
+        vecHits = [];
+      }
+      const vecRankMap = new Map<string, number>();
+      const vecScoreMap = new Map<string, number>();
+      const vecHitById = new Map<string, VectorSearchHit>();
+      vecHits.forEach((hit, idx) => {
+        vecRankMap.set(hit.id, idx + 1);
+        vecScoreMap.set(hit.id, hit.score);
+        vecHitById.set(hit.id, hit);
+      });
+
+      // 2. SQLite FTS5 BM25 search across facts, conclusions, and indexed episodic turns
+      const ftsRankMap = new Map<string, number>();
+      const tokens = Array.from(
+        new Set(
+          queryText
+            .toLowerCase()
+            .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+            .split(/\s+/)
+            .filter((t) => t.length >= 3)
+            .slice(0, 10),
+        ),
+      );
+      if (hasFts5 && tokens.length > 0) {
+        try {
+          const safeTokens = tokens.map((t) => t.replace(/"/g, '')).filter(Boolean);
+          const matchExpr = safeTokens.map((t) => `"${t}"`).join(' OR ');
+          if (matchExpr) {
+            const hits = db
+              .prepare(
+                `SELECT id, bm25(memory_fts) AS rank
+                 FROM memory_fts
+                 WHERE profile_id = ? AND memory_fts MATCH ?
+                 ORDER BY rank ASC LIMIT 30`,
+              )
+              .all(profileId, matchExpr) as Array<{ id: string; rank: number }>;
+            hits.forEach((h, idx) => {
+              ftsRankMap.set(h.id, idx + 1);
+            });
+          }
+        } catch {
+          // ignore FTS syntax edge cases
+        }
+      }
+
+      const rrfScore = (id: string, domainBonus: number, iso: string): number => {
+        const vRank = vecRankMap.get(id);
+        const fRank = ftsRankMap.get(id);
+        const vPart = vRank !== undefined ? 0.55 * (1 / (RRF_K + vRank)) * RRF_K : 0;
+        const fPart = fRank !== undefined ? 0.3 * (1 / (RRF_K + fRank)) * RRF_K : 0;
+        const ageDays = Math.max(0, (nowMs - Date.parse(iso || new Date().toISOString())) / 86400000);
+        const recency = 1 / (1 + ageDays / 14);
+        return vPart + fPart + 0.1 * domainBonus + 0.05 * recency;
+      };
+
+      const allConclusions = this.getAnalyticalConclusions(profileId, 15, {
+        bundleVersion: opts.bundleVersion,
+        nowIso,
+      });
+      const allFacts = this.getUserMemoryFacts(profileId);
+
+      const scoredFacts = allFacts
+        .map((f) => {
+          const isPref = f.category === 'preference';
+          const dom =
+            opts.topic && `${f.key} ${f.value}`.toLowerCase().includes(opts.topic.toLowerCase()) ? 1 : 0;
+          return { item: f, score: (isPref ? 1.2 : 0) + rrfScore(f.id, dom, f.updatedAt) };
+        })
+        .sort((a, b) => b.score - a.score);
+
+      const scoredConclusions = allConclusions
+        .map((c) => {
+          const dom = opts.topic && (c.topic === opts.topic || c.topic.includes(opts.topic)) ? 1 : 0;
+          return { item: c, score: rrfScore(c.id, dom, c.createdAt) };
+        })
+        .sort((a, b) => b.score - a.score);
+
+      // 3. Semantically recalled older episodic turns (excluding recent hot-window turns)
+      const exclude = opts.excludeTurnIds ?? new Set<string>();
+      const episodicCandidates = vecHits
+        .filter((h) => h.sourceType === 'turn' && !exclude.has(h.id) && !exclude.has(String(h.metadata?.messageId ?? '')))
+        .map((h) => {
+          const dom = opts.topic && h.topic === opts.topic ? 1 : 0;
+          return {
+            id: h.id,
+            topic: h.topic,
+            content: h.content,
+            score: Number((rrfScore(h.id, dom, h.createdAt) + (vecScoreMap.get(h.id) ?? 0) * 0.25).toFixed(4)),
+            createdAt: h.createdAt,
+          };
+        })
+        .sort((a, b) => b.score - a.score);
+
+      // Token-budgeted assembly across the 3 buckets
+      let usedChars = 0;
+      const userFacts: Array<{ id: string; category: string; key: string; value: string }> = [];
+      for (const s of scoredFacts) {
+        const line = `[${s.item.category}] ${s.item.key}: ${s.item.value}`;
+        if (usedChars + line.length > maxChars * 0.35 && s.item.category !== 'preference') continue;
+        userFacts.push({ id: s.item.id, category: s.item.category, key: s.item.key, value: s.item.value });
+        usedChars += line.length;
+        if (userFacts.length >= 6) break;
+      }
+
+      const conclusions: Array<{
+        id: string;
+        topic: string;
+        verdict: string;
+        confidence: string;
+        evidenceIds: string[];
+      }> = [];
+      for (const s of scoredConclusions) {
+        const line = `[${s.item.topic} | ${s.item.confidence}] ${s.item.verdict}`;
+        if (usedChars + line.length > maxChars * 0.7 && conclusions.length > 0) break;
+        conclusions.push({
+          id: s.item.id,
+          topic: s.item.topic,
+          verdict: s.item.verdict,
+          confidence: s.item.confidence,
+          evidenceIds: s.item.evidenceIds,
+        });
+        usedChars += line.length;
+        if (conclusions.length >= 5) break;
+      }
+
+      const episodicTurns: Array<{ id: string; topic: string; content: string; score: number; createdAt: string }> = [];
+      for (const ep of episodicCandidates) {
+        if (usedChars + ep.content.length > maxChars && episodicTurns.length > 0) break;
+        episodicTurns.push(ep);
+        usedChars += ep.content.length;
+        if (episodicTurns.length >= 4) break;
+      }
+
+      return { conclusions, userFacts, episodicTurns, usedTokens: Math.ceil(usedChars / 4) };
     },
 
     getConceptualCache(queryHash: string): any | null {

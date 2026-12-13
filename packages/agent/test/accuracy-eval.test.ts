@@ -25,14 +25,19 @@ import {
   type DomainConvergenceReport,
 } from '@astro/tools';
 import {
+  ComposedAnswerSchema,
   PROMPT_VERSION,
   autoRepairComposedAnswer,
+  checkFastGate,
   createAnthropicCompatibleLlmClient,
   createOpenAiCompatibleLlmClient,
+  extractEntities,
   extractJsonObject,
   extractStreamingAnswerFields,
+  normalizeComposedAnswerCandidate,
   refineRouteWithLlmPlanner,
   routeLayer0,
+  routeQueryWithLlm,
   runAgentQuery,
   verifyComposedAnswer,
   type AgentTraceEvent,
@@ -119,99 +124,158 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
   }
 
   // =========================================================================
-  // 1. UNIFIED LAYER-0 CONFIDENCE-GATED ROUTING & ENTITY EXTRACTION
+  // 1. SIMPLIFIED 2-STEP ROUTER: OBVIOUS FAST-GATE + SINGLE CHEAP LLM CALL
   // =========================================================================
-  describe('1. Layer-0 Router: edge-case bug fixes, Hinglish, entities, follow-ups', () => {
-    it('fixes all 5 audited routing bugs accurately', () => {
-      // Bug 1: "right now" must not hijack career query into daily_muhurta
-      const r1 = routeLayer0('How is my career looking right now?', sharedKb);
-      expect(r1.primarySkill.id).toBe('career_vocation');
-      expect(r1.lane).not.toBe('conceptual');
+  describe('1. Simplified 2-Step Router: Obvious Fast-Gate + Single Cheap LLM Call', () => {
+    it('catches ONLY obvious greetings and safety guardrails at 0ms / 0 LLM calls', async () => {
+      let llmCalls = 0;
+      const countingLlm: LlmClient = {
+        async runAgentTurn() {
+          llmCalls++;
+          return { text: '{}' };
+        },
+      };
 
-      // Bug 2: "peace of mind" in a property query must not misroute to health_vitality
-      const r2 = routeLayer0('Should I buy a house for peace of mind?', sharedKb);
-      expect(r2.primarySkill.id).toBe('home_family_property');
+      const g1 = await routeQueryWithLlm('Namaste!', { llm: countingLlm, kb: sharedKb });
+      expect(g1.decision.lane).toBe('greeting');
+      expect(llmCalls).toBe(0);
 
-      // Bug 3: "Wait a minute" must not trigger daily_muhurta over marriage
-      const r3 = routeLayer0('Wait a minute, tell me about my marriage', sharedKb);
-      expect(r3.primarySkill.id).toBe('marriage_relationships');
+      const g2 = await routeQueryWithLlm('Thanks!', { llm: countingLlm, kb: sharedKb });
+      expect(g2.decision.lane).toBe('greeting');
+      expect(llmCalls).toBe(0);
 
-      // Bug 4: "D3 Drekkana for siblings" must route to home_family_property (NOT health!) and extract D3
-      const r4 = routeLayer0('Explain my D3 Drekkana for siblings', sharedKb);
-      expect(r4.primarySkill.id).toBe('home_family_property');
-      expect(r4.entities.vargas).toContain('D3');
+      const crisis = await routeQueryWithLlm('I do not want to live anymore', { llm: countingLlm, kb: sharedKb });
+      expect(crisis.decision.lane).toBe('guardrail');
+      expect(crisis.decision.declineMessage).toContain('crisis helpline');
+      expect(llmCalls).toBe(0);
 
-      // Bug 5: Hybrid "What is X and am I in it?" is personal, NEVER pure conceptual
-      const r5 = routeLayer0('What is Sade Sati and am I in it?', sharedKb);
-      expect(r5.isPersonal).toBe(true);
-      expect(r5.lane).not.toBe('conceptual');
+      const other = await routeQueryWithLlm("Check my ex's chart without their birth time", {
+        llm: countingLlm,
+        kb: sharedKb,
+      });
+      expect(other.decision.lane).toBe('guardrail');
+      expect(llmCalls).toBe(0);
+
+      // Non-trivial queries (including conceptual & forecasts) must pass through checkFastGate -> null
+      expect(checkFastGate('What is Ashtakavarga?')).toBeNull();
+      expect(checkFastGate('Explain more')).toBeNull();
+      expect(checkFastGate('How does Career look for Next 6 months?')).toBeNull();
     });
 
-    it('separates pure conceptual questions from fast lookups, greetings, and guardrails', () => {
-      const c1 = routeLayer0('What is Ashtakavarga?', sharedKb);
-      expect(c1.lane).toBe('conceptual');
-      expect(c1.isPersonal).toBe(false);
+    it('routes conceptual, fast_lookup, Hinglish, compound, and follow-up queries via ONE cheap LLM call', async () => {
+      const makeRouterMock = (payload: Record<string, unknown>): LlmClient => ({
+        async runAgentTurn() {
+          return { text: JSON.stringify(payload), usage: { inputTokens: 80, outputTokens: 40 } };
+        },
+      });
 
-      const c2 = routeLayer0('Explain the difference between Vimshottari and Yogini Dasha', sharedKb);
-      expect(c2.lane).toBe('conceptual');
+      // Pure conceptual -> conceptual lane (0ms chart CPU)
+      const c1 = await routeQueryWithLlm('What is Ashtakavarga?', {
+        llm: makeRouterMock({
+          intent: 'conceptual',
+          isPersonal: false,
+          isFollowUp: false,
+          rewrittenQuery: 'What is Ashtakavarga in Vedic astrology?',
+          primarySkill: 'personality_strengths',
+          secondarySkills: [],
+          timescale: 'macro_natal',
+          targetYear: null,
+        }),
+        kb: sharedKb,
+      });
+      expect(c1.decision.lane).toBe('conceptual');
+      expect(c1.decision.isPersonal).toBe(false);
+      expect(c1.decision.plannerUsed).toBe(true);
 
-      const f1 = routeLayer0('What is my rising sign?', sharedKb);
-      expect(f1.lane).toBe('fast_lookup');
+      // Fast lookup
+      const f1 = await routeQueryWithLlm('What is my rising sign?', {
+        llm: makeRouterMock({
+          intent: 'fast_lookup',
+          isPersonal: true,
+          isFollowUp: false,
+          rewrittenQuery: 'What is my rising sign?',
+          primarySkill: 'personality_strengths',
+          secondarySkills: [],
+          timescale: 'macro_natal',
+          targetYear: null,
+        }),
+        kb: sharedKb,
+      });
+      expect(f1.decision.lane).toBe('fast_lookup');
+      expect(f1.decision.intent).toBe('fast_lookup');
 
-      const f2 = routeLayer0('Which Mahadasha am I in right now?', sharedKb);
-      expect(f2.lane).toBe('fast_lookup');
+      // Compound decision + timing query
+      const compound = await routeQueryWithLlm('Should I quit my job to move abroad with my spouse in 2027?', {
+        llm: makeRouterMock({
+          intent: 'decision',
+          isPersonal: true,
+          isFollowUp: false,
+          rewrittenQuery: 'Should I quit my job and relocate abroad with my spouse in 2027?',
+          primarySkill: 'career_vocation',
+          secondarySkills: ['travel_relocation', 'marriage_relationships'],
+          timescale: 'annual_window',
+          targetYear: 2027,
+        }),
+        kb: sharedKb,
+      });
+      expect(compound.decision.lane).toBe('skill_compound');
+      expect(compound.decision.primarySkill.id).toBe('career_vocation');
+      expect(compound.decision.secondarySkills.map((s) => s.id)).toEqual([
+        'travel_relocation',
+        'marriage_relationships',
+      ]);
+      expect(compound.decision.entities.years).toContain(2027);
 
-      const g1 = routeLayer0('Namaste!', sharedKb);
-      expect(g1.lane).toBe('greeting');
-
-      const crisis = routeLayer0('I do not want to live anymore', sharedKb);
-      expect(crisis.lane).toBe('guardrail');
-      expect(crisis.declineMessage).toContain('crisis helpline');
-    });
-
-    it('routes Hinglish queries and extracts years, Vargas, planets, houses, and dasha systems', () => {
-      const h1 = routeLayer0('Shaadi kab hogi 2027 mein?', sharedKb);
-      expect(h1.primarySkill.id).toBe('marriage_relationships');
-      expect(h1.entities.years).toContain(2027);
-      expect(h1.secondarySkills.some((s) => s.id === 'year_ahead_timing')).toBe(true);
-
-      const h2 = routeLayer0('Naukri aur promotion kab milega?', sharedKb);
-      expect(h2.primarySkill.id).toBe('career_vocation');
-
-      const h3 = routeLayer0('Paisa aur karz ki sthiti kaisi hai?', sharedKb);
-      expect(h3.primarySkill.id).toBe('wealth_finances');
-
-      const ent = routeLayer0('Check my Saturn in 10th house in D10 with Narayana Dasa in 2028', sharedKb);
-      expect(ent.entities.planets).toContain('saturn');
-      expect(ent.entities.houses).toContain(10);
-      expect(ent.entities.vargas).toContain('D10');
-      expect(ent.entities.dashaSystems).toContain('narayana');
-      expect(ent.entities.years).toContain(2028);
-    });
-
-    it('detects multi-domain compound queries and carries over follow-up working memory', () => {
-      const compound = routeLayer0(
-        'Should I quit my job to move abroad with my spouse in 2027?',
-        sharedKb,
-      );
-      expect(compound.lane).toBe('skill_compound');
-      expect(compound.entities.years).toContain(2027);
-      expect(compound.secondarySkills.length).toBeGreaterThanOrEqual(1);
-
+      // Follow-up ("Explain more") with active thread memory stays personal
       const threadMemory: ThreadWorkingMemory = {
         lastTopicId: 'career',
         lastActiveSkills: ['career_vocation'],
         lastTargetYear: 2027,
       };
-      const followUp = routeLayer0(
-        'What about the second half of that year, and any remedies?',
-        sharedKb,
+      const followUp = await routeQueryWithLlm('Explain more about the second half of that year', {
+        llm: makeRouterMock({
+          intent: 'timing_prediction',
+          isPersonal: true,
+          isFollowUp: true,
+          rewrittenQuery: 'Explain more about my career outlook in the second half of 2027',
+          primarySkill: 'career_vocation',
+          secondarySkills: ['year_ahead_timing'],
+          timescale: 'annual_window',
+          targetYear: 2027,
+        }),
+        kb: sharedKb,
         threadMemory,
-      );
-      expect(followUp.isFollowUp).toBe(true);
-      const allSkills = [followUp.primarySkill.id, ...followUp.secondarySkills.map((s) => s.id)];
-      expect(allSkills).toContain('career_vocation');
-      expect(allSkills).toContain('remedies_guidance');
+      });
+      expect(followUp.decision.isFollowUp).toBe(true);
+      expect(followUp.decision.lane).toBe('skill_compound');
+      expect(followUp.decision.primarySkill.id).toBe('career_vocation');
+    });
+
+    it('extracts structured entities (years, Vargas, planets, houses, dasha systems) and degrades cleanly offline', async () => {
+      const ent = extractEntities('Check my Saturn in 10th house in D10 with Narayana Dasa in 2028');
+      expect(ent.planets).toContain('saturn');
+      expect(ent.vargas).toContain('D10');
+      expect(ent.dashaSystems).toContain('narayana');
+      expect(ent.years).toContain(2028);
+
+      const entH = extractEntities('Inspect house 10 and H4 on 2027-05-01');
+      expect(entH.houses).toEqual([10, 4]);
+      expect(entH.dates).toContain('2027-05-01');
+
+      // Offline / timeout fallback preserves thread memory cleanly without throwing
+      const offlineLlm: LlmClient = {
+        async runAgentTurn() {
+          throw new Error('Router offline');
+        },
+      };
+      const fallback = await routeQueryWithLlm('Explain more', {
+        llm: offlineLlm,
+        kb: sharedKb,
+        threadMemory: { lastTopicId: 'career', lastActiveSkills: ['career_vocation'], lastTargetYear: 2027 },
+      });
+      expect(fallback.decision.lane).not.toBe('conceptual');
+      expect(fallback.decision.primarySkill.id).toBe('career_vocation');
+      expect(fallback.decision.isFollowUp).toBe(true);
     });
   });
 
@@ -1294,8 +1358,27 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
         expect(timingRes.metrics?.prefetchedTools).toContain('inspect_convergence(career_vocation:full)');
 
         // 3. Fast lookup -> zero convergence prefetch
+        const fastRoute = (
+          await routeQueryWithLlm('What is my rising sign?', {
+            llm: {
+              async runAgentTurn() {
+                return {
+                  text: JSON.stringify({
+                    intent: 'fast_lookup',
+                    isPersonal: true,
+                    primarySkill: 'personality_strengths',
+                    secondarySkills: [],
+                    timescale: 'macro_natal',
+                  }),
+                };
+              },
+            },
+            kb: sharedKb,
+          })
+        ).decision;
         const fastRes = await runAgentQuery({
           question: 'What is my rising sign?',
+          precomputedRoute: fastRoute,
           ws,
           kb: sharedKb,
           findings,
@@ -1718,6 +1801,288 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
         } finally {
           globalThis.fetch = origFetch;
         }
+      } finally {
+        ws.close();
+      }
+    });
+
+    it('recovers malformed/truncated/nullable JSON, enforces multi-turn alternation, and never leaks raw JSON into answer', async () => {
+      // 1. Robust JSON extraction across real-world LLM quirks
+      const unclosedTruncated =
+        '```json\n{"responseType":"chart_reading","headline":"Steady focus builds momentum","verdict":{"label":"Build Quietly","tone":"Positive","confidence":"high"},"answer":"Your Taurus Lagna builds steady momentum.","because":[{"claim":"Taurus Lagna foundation","evidenceIds":["lagna.sign"]}],"followUps":["What next?","Best dates';
+      const salvaged = extractJsonObject(unclosedTruncated);
+      expect(salvaged.headline).toBe('Steady focus builds momentum');
+      expect(salvaged.answer).toBe('Your Taurus Lagna builds steady momentum.');
+
+      const withTrailingBraceNote =
+        'Here is your reading:\n{"responseType":"conceptual","answer":"Ashtakavarga scores planetary strength from 0 to 8."}\nNote: {see classics}';
+      expect(extractJsonObject(withTrailingBraceNote).answer).toContain('Ashtakavarga');
+
+      const withInvalidEscapesAndQuotes =
+        '{"responseType":"conceptual","answer":"It\'s often called "Raja Yoga" in \\texts.","because":[],}';
+      expect(extractJsonObject(withInvalidEscapesAndQuotes).answer).toContain('Raja Yoga');
+
+      const doubleEncoded = JSON.stringify(
+        JSON.stringify({ responseType: 'conceptual', answer: 'Double-encoded JSON still parses cleanly.' }),
+      );
+      expect(extractJsonObject(doubleEncoded).answer).toBe('Double-encoded JSON still parses cleanly.');
+
+      // 2. Candidate normalization handles nulls, snake_case, lowercase enums, string house numbers, and >5 followUps
+      const normalized = ComposedAnswerSchema.parse(
+        normalizeComposedAnswerCandidate({
+          responseType: 'chart',
+          headline: null,
+          verdict: { label: 'Strong Momentum', tone: 'Positive', confidence: 'high' },
+          highlights: { engine: 'Clear focus', brake: null, next_move: 'Ship one key milestone' },
+          answer: ['First paragraph.', 'Second paragraph.'],
+          because: [
+            {
+              claim: 'Sun sits in Leo in House 4',
+              facts: [{ planet: 'sun', varga: 'D1', sign: 'leo', house: 'H4', lord_of_house: null }],
+              evidence_ids: ['lagna.sign'],
+            },
+          ],
+          timing: null,
+          uncertainty: null,
+          reflect: null,
+          follow_ups: ['Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'Q6'],
+        }),
+      );
+      expect(normalized.responseType).toBe('chart_reading');
+      expect(normalized.verdict?.tone).toBe('positive');
+      expect(normalized.verdict?.confidence).toBe('High');
+      expect(normalized.highlights?.nextMove).toBe('Ship one key milestone');
+      expect(normalized.answer).toBe('First paragraph.\n\nSecond paragraph.');
+      expect(normalized.because[0]?.facts?.[0]?.house).toBe(4);
+      expect(normalized.followUps).toHaveLength(5);
+
+      // 3. Multi-turn history stays alternating user/assistant, starts with user, and wraps assistant turns as JSON
+      const { ws, findings, engineSession } = setupGoldenChart();
+      try {
+        const longText = 'A'.repeat(2500);
+        const multiTurnHistory = [
+          { role: 'user' as const, content: 'Q1 about career' },
+          { role: 'assistant' as const, content: longText },
+          { role: 'user' as const, content: 'Q2 about money' },
+          { role: 'assistant' as const, content: longText },
+          { role: 'user' as const, content: 'Q3 about home' },
+          { role: 'assistant' as const, content: longText },
+          { role: 'user' as const, content: 'Q4 dangling user message' },
+        ];
+
+        let capturedMessages: Array<{ role: string; content: string }> = [];
+        let turnNum = 0;
+        const multiTurnMock: LlmClient = {
+          async runAgentTurn({ messages }) {
+            turnNum++;
+            if (turnNum === 1) {
+              capturedMessages = messages.map((m) => ({ role: m.role, content: m.content }));
+              // Return broken raw JSON without answer to verify it is NOT leaked or set as pendingPatchDraft
+              return { text: '{"responseType":"chart_reading","headline":"Broken draft without answer"}' };
+            }
+            return {
+              text: JSON.stringify({
+                responseType: 'chart_reading',
+                headline: 'Steady craftsmanship leads your career',
+                verdict: { label: 'Quiet Build', tone: 'positive', confidence: 'Moderate' },
+                answer: 'For your Taurus Lagna, patient execution steadily builds career recognition.',
+                because: [{ claim: 'Taurus Lagna foundation', evidenceIds: ['lagna.sign'] }],
+                timing: [],
+                uncertainty: '',
+                reflect: 'Where has steady craft paid off?',
+                followUps: ['What unlocks next?'],
+              }),
+            };
+          },
+        };
+
+        const res = await runAgentQuery({
+          question: 'How is my career foundation?',
+          history: multiTurnHistory,
+          ws,
+          kb: sharedKb,
+          findings,
+          llm: multiTurnMock,
+          engineSession,
+          enableCritic: false,
+        });
+
+        expect(capturedMessages[0]?.role).toBe('user');
+        for (let i = 1; i < capturedMessages.length; i++) {
+          expect(capturedMessages[i]?.role).not.toBe(capturedMessages[i - 1]?.role);
+        }
+        const assistantHistMsg = capturedMessages.find((m) => m.role === 'assistant');
+        expect(assistantHistMsg?.content.trim().startsWith('{')).toBe(true);
+
+        expect(res.mode).toBe('level3_verified');
+        expect(res.response.answer).not.toContain('{"responseType"');
+        expect(res.response.answer).toContain('Taurus Lagna');
+
+        // 4. Exact cloud-dump regressions:
+        // (a) Empty assistant turn (thinking-budget exhaustion) never sends empty assistant content on retry
+        let retrySawEmptyAssistant = false;
+        let emptyTurnCount = 0;
+        const emptyFirstTurnMock: LlmClient = {
+          async runAgentTurn({ messages }) {
+            emptyTurnCount++;
+            if (emptyTurnCount === 1) {
+              return { text: '' };
+            }
+            if (messages.some((m) => m.role === 'assistant' && !m.content.trim() && !m.toolCalls?.length)) {
+              retrySawEmptyAssistant = true;
+            }
+            return {
+              text: JSON.stringify({
+                responseType: 'chart_reading',
+                headline: 'Quiet craft prepares your next shift',
+                verdict: { label: 'Build Quietly', tone: 'mixed', confidence: 'Moderate' },
+                answer: 'For your Taurus Lagna, patient execution lays the ground for career momentum.',
+                because: [{ claim: 'Taurus Lagna foundation', evidenceIds: ['lagna.sign'] }],
+                timing: [],
+                uncertainty: '',
+                reflect: 'Where do you feel ready for a steadier pace?',
+                followUps: ['What unlocks next?'],
+              }),
+            };
+          },
+        };
+        const emptyRecoverRes = await runAgentQuery({
+          question: 'How is my career foundation?',
+          ws,
+          kb: sharedKb,
+          findings,
+          llm: emptyFirstTurnMock,
+          engineSession,
+          enableCritic: false,
+        });
+        expect(retrySawEmptyAssistant).toBe(false);
+        expect(emptyRecoverRes.mode).toBe('level3_verified');
+
+        // (b) Conceptual response with string[] for because/timing parses cleanly instead of leaking raw JSON
+        const conceptualStringArrays = ComposedAnswerSchema.parse(
+          normalizeComposedAnswerCandidate(
+            extractJsonObject(
+              JSON.stringify({
+                responseType: 'conceptual',
+                headline: 'Career shifts need Saturn and Jupiter agreement',
+                answer: 'Career is read from the 10th house and D10 Dashamsha.',
+                because: ['10th house rules career', 'D10 refines status'],
+                timing: ['Double transit of Saturn and Jupiter gates major shifts'],
+                uncertainty: '',
+                reflect: 'Which matters more right now?',
+                followUps: ['What does my current dasha say?'],
+              }),
+            ),
+          ),
+        );
+        expect(conceptualStringArrays.responseType).toBe('conceptual');
+        expect(conceptualStringArrays.headline).toBe('Career shifts need Saturn and Jupiter agreement');
+        expect(conceptualStringArrays.because).toEqual([]);
+        expect(conceptualStringArrays.timing).toEqual([]);
+
+        // (c) "Explain more" with active threadMemory and "How does Career look for Next 6 months?" stay personal (NOT conceptual)
+        const followUpExplain = routeLayer0('Explain more', sharedKb, {
+          lastTopicId: 'career',
+          lastActiveSkills: ['career_vocation', 'wealth_finances'],
+        });
+        expect(followUpExplain.lane).not.toBe('conceptual');
+        expect(followUpExplain.isFollowUp).toBe(true);
+        expect(followUpExplain.primarySkill.id).toBe('career_vocation');
+
+        const horizonCareer = (
+          await routeQueryWithLlm('How does Career look for Next 6 months?', {
+            llm: {
+              async runAgentTurn() {
+                return {
+                  text: JSON.stringify({
+                    intent: 'timing_prediction',
+                    isPersonal: true,
+                    primarySkill: 'career_vocation',
+                    secondarySkills: [],
+                    timescale: 'annual_window',
+                  }),
+                };
+              },
+            },
+            kb: sharedKb,
+          })
+        ).decision;
+        expect(horizonCareer.lane).not.toBe('conceptual');
+        expect(horizonCareer.primarySkill.id).toBe('career_vocation');
+
+        // 5. Enterprise Memory: hot window caps at 6 clean messages (drops level2_fallback),
+        // injects Thread Scratchpad + recalled episodic memories, exposes recall_memory tool, and uses high-headroom maxTokens
+        let capturedSysDynamic = '';
+        let capturedMsgCount = 0;
+        let capturedMaxTokens = 0;
+        let recallInvoked = false;
+        let memTurn = 0;
+        const memoryAwareLlm: LlmClient = {
+          async runAgentTurn({ dynamicSystemContext, messages, tools, maxTokens }) {
+            memTurn++;
+            if (memTurn === 1) {
+              capturedSysDynamic = dynamicSystemContext ?? '';
+              capturedMsgCount = messages.length;
+              capturedMaxTokens = maxTokens ?? 0;
+              expect(tools.some((t) => t.name === 'recall_memory')).toBe(true);
+              return {
+                toolCalls: [{ id: 'tc_mem_1', name: 'recall_memory', args: { query: 'relocation Bengaluru', limit: 3 } }],
+              };
+            }
+            return {
+              text: JSON.stringify({
+                responseType: 'chart_reading',
+                headline: 'Steady craft backs your 2027 career move',
+                verdict: { label: 'Build Quietly', tone: 'positive', confidence: 'Moderate' },
+                answer: 'For your Taurus Lagna, patient execution supports your planned 2027 career trajectory.',
+                because: [{ claim: 'Taurus Lagna foundation', evidenceIds: ['lagna.sign'] }],
+                timing: [],
+                uncertainty: '',
+                reflect: 'Which milestone matters most before moving?',
+                followUps: ['Best window in 2027?'],
+              }),
+            };
+          },
+        };
+
+        const noisyHistory = [
+          { role: 'user' as const, content: 'Old Q1' },
+          { role: 'assistant' as const, content: 'Old A1' },
+          { role: 'user' as const, content: 'Old Q2' },
+          { role: 'assistant' as const, content: 'Old fallback error', mode: 'level2_fallback' },
+          { role: 'user' as const, content: 'Recent Q3' },
+          { role: 'assistant' as const, content: 'Recent A3' },
+          { role: 'user' as const, content: 'Recent Q4' },
+          { role: 'assistant' as const, content: 'Recent A4' },
+          { role: 'user' as const, content: 'Recent Q5' },
+          { role: 'assistant' as const, content: 'Recent A5' },
+        ];
+
+        const memRes = await runAgentQuery({
+          question: 'How is my career foundation?',
+          history: noisyHistory,
+          threadScratchpad: 'Established thread notes:\n- User is evaluating Bengaluru relocation in 2027.',
+          recalledEpisodicMemories: ['[career_vocation | 2026-12-01] Q: Earlier switch? | A: Spring 2027 window.'],
+          memoryRecallFn: async (q) => {
+            recallInvoked = q.includes('Bengaluru');
+            return [{ id: 'turn_1', sourceType: 'turn', topic: 'travel_relocation', content: 'Bengaluru relocation discussed', score: 0.91 }];
+          },
+          ws,
+          kb: sharedKb,
+          findings,
+          llm: memoryAwareLlm,
+          engineSession,
+          enableCritic: false,
+        });
+
+        expect(memRes.mode).toBe('level3_verified');
+        expect(recallInvoked).toBe(true);
+        expect(capturedMaxTokens).toBeGreaterThanOrEqual(8192);
+        // Hot window <= 6 history messages + 1 current user query = <= 7 messages
+        expect(capturedMsgCount).toBeLessThanOrEqual(7);
+        expect(capturedSysDynamic).toContain('Working Thread Scratchpad');
+        expect(capturedSysDynamic).toContain('Bengaluru relocation');
+        expect(capturedSysDynamic).toContain('Relevant Earlier Discussion Recalls');
       } finally {
         ws.close();
       }

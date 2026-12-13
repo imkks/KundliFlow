@@ -355,4 +355,124 @@ describe('SQLite 4-Tier Analytical Memory & Governance (Zero Idle RAM Bloat)', (
     expect(appDb.getQaMessages('prof_v5', 20, defThread.id)).toHaveLength(0);
     expect(appDb.getQaMessages('prof_v5', 20, careerThread.id)).toHaveLength(1);
   });
+
+  it('indexes episodic turns into SQLite Vector Store, retrieves semantic synonyms via Hybrid RRF, excludes hot turns, and maintains rolling Thread Scratchpad', async () => {
+    const appDb = createAppDatabase(':memory:');
+    appDb.upsertProfile({
+      id: 'prof_vec',
+      name: 'Vector Native',
+      birthDate: '1998-09-07',
+      birthTime: '23:20:34',
+      tzId: 'Asia/Kolkata',
+      cityName: 'Jamshedpur',
+      lat: 22.8,
+      lon: 86.166667,
+      timeCertainty: 'exact',
+      ayanamsa: 'lahiri',
+      isActive: true,
+    });
+
+    const thread = appDb.getOrCreateDefaultThread('prof_vec');
+
+    // Index two older turns from completely different life domains
+    await appDb.indexMemoryChunk({
+      id: 'turn_old_job',
+      profileId: 'prof_vec',
+      sourceType: 'turn',
+      topic: 'career_vocation',
+      content: 'Q: Should I switch companies for a higher salary? | A: Your D10 Dashamsha and 10th house favor switching roles in spring 2027.',
+      metadata: { messageId: 'old_job' },
+      bundleVersion: 1,
+    });
+    await appDb.indexMemoryChunk({
+      id: 'turn_old_love',
+      profileId: 'prof_vec',
+      sourceType: 'turn',
+      topic: 'marriage_relationships',
+      content: 'Q: When will I meet my spouse? | A: Your Navamsha D9 and Venus antardasha open partnership doors in late 2027.',
+      metadata: { messageId: 'old_love' },
+      bundleVersion: 1,
+    });
+    await appDb.indexMemoryChunk({
+      id: 'turn_hot_recent',
+      profileId: 'prof_vec',
+      sourceType: 'turn',
+      topic: 'career_vocation',
+      content: 'Q: What about promotion appraisal at office? | A: Steady buildup before recognition.',
+      metadata: { messageId: 'hot_recent' },
+      bundleVersion: 1,
+    });
+
+    expect(appDb.vectorStore.countByProfile('prof_vec')).toBe(3);
+
+    // Semantic synonym recall with ZERO exact keyword overlap ("naukri vocation appraisal" -> recalls "switch companies / D10 / 10th house")
+    // while excluding the turn already in the hot window!
+    const hybrid = await appDb.retrieveHybridMemory('prof_vec', 'How is my naukri vocation and professional growth?', {
+      topic: 'career_vocation',
+      bundleVersion: 1,
+      maxTokens: 500,
+      excludeTurnIds: new Set(['hot_recent', 'turn_hot_recent']),
+    });
+    expect(hybrid.episodicTurns.length).toBeGreaterThanOrEqual(1);
+    expect(hybrid.episodicTurns[0]!.id).toBe('turn_old_job');
+    expect(hybrid.episodicTurns.some((t) => t.id === 'turn_hot_recent')).toBe(false);
+
+    // Hinglish semantic recall ("shaadi rishta") retrieves marriage turn over career turn
+    const loveHybrid = await appDb.retrieveHybridMemory('prof_vec', 'Tell me about shaadi and rishta timing', {
+      topic: 'marriage_relationships',
+      bundleVersion: 1,
+      maxTokens: 500,
+    });
+    expect(loveHybrid.episodicTurns[0]!.id).toBe('turn_old_love');
+
+    // Background worker indexes new turn AND updates rolling Thread Scratchpad
+    const workerLlm: LlmClient = {
+      async runAgentTurn() {
+        return {
+          text: JSON.stringify({
+            preferences: [],
+            contextFacts: [{ key: 'relocation_goal', value: 'Considering move to Bengaluru in 2027' }],
+            lifeEventCandidates: [],
+            scratchpad: {
+              runningSummary: [
+                'Evaluated 2027 career switch and Bengaluru relocation options.',
+                'Wealth house is strong while public title recognition lags slightly.',
+              ],
+              userSituation: ['Employed software engineer eyeing Bengaluru move in 2027'],
+              openQuestions: ['Compare Q2 vs Q4 2027 relocation timing'],
+            },
+          }),
+        };
+      },
+    };
+
+    const res = await runPostTurnMemoryExtraction({
+      appDb,
+      llm: workerLlm,
+      profileId: 'prof_vec',
+      threadId: thread.id,
+      messageId: 'msg_reloc_1',
+      question: 'I am thinking about moving to Bengaluru for a new software role in 2027.',
+      answer: 'Your 4th and 12th house indicators show relocation gains momentum after mid-2027.',
+      headline: 'Relocation opens stronger career leverage mid-2027',
+      topic: 'travel_relocation',
+      verdictLabel: 'Shift Ahead',
+      bundleVersion: 1,
+      mode: 'level3_verified',
+    });
+
+    expect(res.turnIndexed).toBe(true);
+    expect(res.scratchpadUpdated).toBe(true);
+    expect(res.contextFactsSaved).toBe(1);
+
+    const sp = appDb.getThreadScratchpad(thread.id);
+    expect(sp.runningSummary[0]).toContain('Bengaluru');
+    expect(sp.userSituation[0]).toContain('software engineer');
+    expect(sp.keyChartFindings.some((f) => f.includes('Relocation opens stronger career leverage'))).toBe(true);
+    expect(sp.openQuestions[0]).toContain('Compare Q2 vs Q4 2027');
+
+    // Profile deletion wipes vector embeddings cleanly
+    appDb.deleteProfile('prof_vec');
+    expect(appDb.vectorStore.countByProfile('prof_vec')).toBe(0);
+  });
 });
