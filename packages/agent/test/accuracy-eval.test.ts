@@ -2083,6 +2083,59 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
         expect(capturedSysDynamic).toContain('Working Thread Scratchpad');
         expect(capturedSysDynamic).toContain('Bengaluru relocation');
         expect(capturedSysDynamic).toContain('Relevant Earlier Discussion Recalls');
+
+        // 6. Full-year "next year" engine coverage (H1 + H2 across forwardTimeline, dashas, window_scan, varshaphal, router)
+        let routerSawDate = false;
+        const nextYearRoute = await routeQueryWithLlm('What about my job next year?', {
+          llm: {
+            async runAgentTurn({ messages }) {
+              routerSawDate = messages.some((m) => m.content.includes("Today's date: 2026-12-13"));
+              return {
+                text: JSON.stringify({
+                  intent: 'timing_prediction',
+                  isPersonal: true,
+                  primarySkill: 'career_vocation',
+                  secondarySkills: [],
+                  timescale: 'annual_window',
+                  targetYear: null, // even if LLM leaves null, "next year" resolves to 2027
+                }),
+              };
+            },
+          },
+          kb: sharedKb,
+          referenceDateIso: '2026-12-13',
+        });
+        expect(routerSawDate).toBe(true);
+        expect(nextYearRoute.decision.entities.years).toContain(2027);
+        expect(nextYearRoute.decision.timeframe).toEqual({ from: '2027-01-01', to: '2027-12-31' });
+
+        // Forward timeline for targetYear=2027 spans full calendar year and covers BOTH H1 and H2
+        const tl2027 = await buildForwardTimeline(ws, engineSession, 'career_vocation', {
+          targetYear: 2027,
+          referenceDateIso: '2026-12-13',
+        });
+        expect(tl2027.fromIso).toBe('2027-01-01');
+        expect(tl2027.toIso).toBe('2027-12-31');
+        expect(tl2027.phases.some((p) => p.startUtc < '2027-07-01')).toBe(true);
+        expect(tl2027.phases.some((p) => p.endUtc >= '2027-08-01')).toBe(true);
+
+        // window_scan across full 2027 spans BOTH H1 and H2
+        const fullYearServer = new ToolServer(ws, sharedKb, { maxSteps: 20, maxTokens: 20000 }, engineSession);
+        fullYearServer.window_scan('career', '2027-01-01', '2027-12-31');
+        const scanned2027 = fullYearServer.getScannedWindows();
+        expect(scanned2027.some((w) => w.startUtc < '2027-07-01')).toBe(true);
+        expect(scanned2027.some((w) => w.endUtc >= '2027-08-01')).toBe(true);
+
+        // inspect_dashas('vimshottari') emits MDs/ADs first and covers >=12 months ahead without cutting off at 6 months
+        const dasha2027 = fullYearServer.inspect_dashas('vimshottari', '2027-01-01', '2027-12-31');
+        expect(dasha2027.items.some((it) => it.id.startsWith('vim.l2.'))).toBe(true);
+        expect(dasha2027.items.some((it) => it.text.includes('2027-10') || it.text.includes('2027-11') || it.text.includes('2027-12'))).toBe(true);
+
+        // inspect_varshaphal(2027) includes full Mudda Dasa (all 9 lords) without truncating at 6
+        const varsha2027 = await fullYearServer.inspect_varshaphal(2027);
+        const muddaItem = varsha2027.items.find((it) => it.id === 'varshaphal.2027.mudda');
+        expect(muddaItem).toBeDefined();
+        expect((muddaItem!.text.match(/\(\d{4}-\d{2}-\d{2}\.\.\d{4}-\d{2}-\d{2}\)/g) ?? []).length).toBeGreaterThanOrEqual(9);
       } finally {
         ws.close();
       }

@@ -255,6 +255,18 @@ export function checkFastGate(
  * Keeps zero giant regex tables — checks the 3 obvious fast-gates, carries over thread context if present,
  * otherwise routes safely to `skill_prefetched` / `ambiguous_llm_route`.
  */
+function inferRelativeTargetYear(question: string, referenceDateIso: string): number | undefined {
+  const refYear = Number(referenceDateIso.slice(0, 4));
+  if (!Number.isFinite(refYear)) return undefined;
+  if (/\b(next\s+year|upcoming\s+year|coming\s+year|agla\s+saal|agle\s+saal)\b/i.test(question)) {
+    return refYear + 1;
+  }
+  if (/\b(this\s+year|current\s+year|is\s+saal)\b/i.test(question)) {
+    return refYear;
+  }
+  return undefined;
+}
+
 export function routeLayer0(
   question: string,
   kb?: KnowledgeBase,
@@ -266,7 +278,11 @@ export function routeLayer0(
 
   const q = question.trim();
   const entities = extractEntities(q);
-  const targetYear = entities.years[0] ?? threadMemory?.lastTargetYear;
+  const relativeYear = inferRelativeTargetYear(q, referenceDateIso);
+  const targetYear = entities.years[0] ?? relativeYear ?? threadMemory?.lastTargetYear;
+  if (relativeYear && !entities.years.includes(relativeYear)) {
+    entities.years.push(relativeYear);
+  }
   const timeframe = threadMemory?.lastTimeframe && !entities.years.length
     ? threadMemory.lastTimeframe
     : buildTimeframe(referenceDateIso, targetYear);
@@ -361,7 +377,8 @@ export async function refineRouteWithLlmPlanner(
     return { decision: fastHit };
   }
 
-  const contextParts: string[] = [];
+  const refIso = options.referenceDateIso ?? new Date().toISOString().slice(0, 10);
+  const contextParts: string[] = [`Today's date: ${refIso} (so "next year" = ${Number(refIso.slice(0, 4)) + 1})`];
   if (options.threadMemory?.lastActiveSkills?.length) {
     contextParts.push(
       `Active thread skills: ${options.threadMemory.lastActiveSkills.join(', ')}${
@@ -449,10 +466,15 @@ export async function refineRouteWithLlmPlanner(
         ? base.timescale
         : pSkill.timescale;
 
+    const relativeYear = inferRelativeTargetYear(question, refIso);
     const plannedYear =
       typeof parsed.targetYear === 'number' && parsed.targetYear >= 1950 && parsed.targetYear <= 2049
         ? parsed.targetYear
-        : base.entities.years[0] ?? (parsedIsFollowUp ? options.threadMemory?.lastTargetYear : undefined);
+        : base.entities.years[0] ?? relativeYear ?? (parsedIsFollowUp ? options.threadMemory?.lastTargetYear : undefined);
+    const mergedEntities: ExtractedEntities =
+      plannedYear && !base.entities.years.includes(plannedYear)
+        ? { ...base.entities, years: [...base.entities.years, plannedYear] }
+        : base.entities;
 
     const finalIntent: QueryIntent =
       validIntent ??
@@ -478,13 +500,13 @@ export async function refineRouteWithLlmPlanner(
         ? 'timing'
         : 'reflective';
 
-    const timeframe = buildTimeframe(options.referenceDateIso ?? new Date().toISOString().slice(0, 10), plannedYear);
+    const timeframe = buildTimeframe(refIso, plannedYear);
 
     const subLenses: SubLensPlan[] = [
       {
         skillId: pSkill.id,
         focus: pSkill.title,
-        targetVarga: base.entities.vargas[0] ?? pSkill.primaryVargas.find((v) => v !== 'D1'),
+        targetVarga: mergedEntities.vargas[0] ?? pSkill.primaryVargas.find((v) => v !== 'D1'),
         targetYear: plannedYear,
       },
       ...secSkills.map((s: AgentSkill) => ({
@@ -498,6 +520,7 @@ export async function refineRouteWithLlmPlanner(
     return {
       decision: {
         ...base,
+        entities: mergedEntities,
         lane: finalLane,
         intent: finalIntent,
         riskClass,
