@@ -36,6 +36,7 @@ import {
   computeDomainConvergenceMatrix,
   evaluateLifeEventsCalibration,
   type DomainConvergenceReport,
+  type TimelineHorizon,
 } from './convergence-engine.js';
 import {
   computeDivisionalAshtakvarga,
@@ -369,8 +370,10 @@ export class ToolServer {
     }
     if (targetHouses.size === 0) targetHouses.add(1);
 
+    const spanDays = Math.max(1, (Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86400000);
+    const levelClause = spanDays > 540 ? 'level = 2' : 'level >= 2';
     const periodRows = this.ws.db
-      .prepare('SELECT * FROM period WHERE level >= 2 AND end_utc >= ? AND start_utc <= ? ORDER BY start_utc ASC LIMIT 80')
+      .prepare(`SELECT * FROM period WHERE ${levelClause} AND end_utc >= ? AND start_utc <= ? ORDER BY start_utc ASC LIMIT 80`)
       .all(from, to) as any[];
 
     const yoginiPeriods = this.engineSession ? this.engineSession.getYogini().periods : [];
@@ -3138,6 +3141,9 @@ export class ToolServer {
     includeAnnual?: boolean,
     referenceDateIso?: string,
     mode: 'natal_only' | 'full' = 'full',
+    horizon?: TimelineHorizon,
+    horizonMonths?: number,
+    horizonDays?: number,
   ): Promise<ToolResult> {
     if (!this.engineSession) return this.paginate([], 8);
     const report = await computeDomainConvergenceMatrix(this.ws, this.engineSession, domainSkillId, {
@@ -3145,6 +3151,9 @@ export class ToolServer {
       includeAnnual,
       referenceDateIso,
       mode,
+      horizon,
+      horizonMonths,
+      horizonDays,
     });
     this.convergenceReports.push(report);
 
@@ -3227,12 +3236,34 @@ export class ToolServer {
               kind: 'convergence' as const,
               text: capWords(
                 ingressLine
-                  ? `Forward Horizon (${tl.fromIso}..${tl.toIso}) — Slow-Mover Sign Ingresses: ${ingressLine}.`
-                  : `Forward Horizon (${tl.fromIso}..${tl.toIso}) — No Jupiter/Saturn sign ingress inside this span; shifts driven by Dasha & transit aspects.`,
-                72,
+                  ? `Forward Horizon [${tl.horizon} | ${tl.granularity}] (${tl.fromIso}..${tl.toIso}) — Slow-Mover Sign Ingresses: ${ingressLine}.`
+                  : `Forward Horizon [${tl.horizon} | ${tl.granularity}] (${tl.fromIso}..${tl.toIso}) — No Jupiter/Saturn sign ingress inside this span; shifts driven by Dasha & transit aspects.`,
+                76,
               ),
               evidence: [`${prefix}.transit_ingresses`],
-              tokens: 46,
+              tokens: 48,
+            },
+          ]
+        : []),
+      ...(tl?.microDigest
+        ? [
+            {
+              id: `${prefix}.micro_digest`,
+              kind: 'convergence' as const,
+              text: capWords(`Micro-Horizon Digest (Masaphala + Muhurta + Exact Hits): ${tl.microDigest}`, 88),
+              evidence: [`${prefix}.micro_digest`],
+              tokens: 58,
+            },
+          ]
+        : []),
+      ...(tl?.yearlyStrip?.length
+        ? [
+            {
+              id: `${prefix}.yearly_strip`,
+              kind: 'convergence' as const,
+              text: capWords(`Multi-Year Varshaphala Strip: ${tl.yearlyStrip.join(' | ')}`, 96),
+              evidence: [`${prefix}.yearly_strip`],
+              tokens: 64,
             },
           ]
         : []),

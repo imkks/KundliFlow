@@ -1,3 +1,4 @@
+import type { TimelineHorizon } from '@astro/tools';
 import { AGENT_SKILLS, AGENT_SKILL_MAP } from './registry.js';
 import type { AgentSkill, SkillId, SkillRouteMatch, SkillTimescale } from './types.js';
 
@@ -149,10 +150,18 @@ export function renderSkillPlaybook(skill: AgentSkill): string {
  * Builds the turn-specific Active Skill Briefing injected into the system prompt
  * for the current user request (progressive disclosure).
  */
-export function renderActiveSkillBriefing(match: SkillRouteMatch, timeframe: { from: string; to: string }): string {
+export function renderActiveSkillBriefing(
+  match: SkillRouteMatch,
+  timeframe: { from: string; to: string },
+  horizon?: TimelineHorizon,
+): string {
   const timescaleGuidance =
-    match.timescale === 'micro_daily'
-      ? 'MICRO/DAILY TIMESCALE: Match day/hour questions to Muhurta, Panchang, Navatara, Kakshya, Vedha, and Ghatak — NEVER blame a multi-year Mahadasha for a single day.'
+    horizon === 'micro' || match.timescale === 'micro_daily'
+      ? `MICRO/SHORT-TERM HORIZON (${timeframe.from}..${timeframe.to}): Zoom in to days/weeks — prioritize Masaphala (Monthly Tajaka), Muhurta/Panchang windows, Rahu Kalam, Navatara, and exact transit degree hits. NEVER blame a multi-year Mahadasha for a single day.`
+      : horizon === 'quarter' || horizon === 'half_year'
+      ? `TACTICAL HORIZON (${horizon === 'quarter' ? 'Quarterly' : '6-Month'}, ${timeframe.from}..${timeframe.to}): Focus strictly on 2–6 week Pratyantardasha (PD) tactical arcs, active Antardasha context, and immediate Jupiter/Saturn transit triggers inside this window.`
+      : horizon === 'multi_year'
+      ? `MULTI-YEAR MACRO HORIZON (${timeframe.from}..${timeframe.to}): Zoom out to Level-2 Antardasha & Mahadasha chapters, major Jupiter/Saturn sign ingresses, and the Year-by-Year Varshaphala strip — synthesize broad multi-year chapters instead of micro day-to-day noise.`
       : match.timescale === 'annual_window'
       ? `ANNUAL/TIMING TIMESCALE (${timeframe.from}..${timeframe.to}): Follow the 4-Tier Timing Funnel (Natal Promise -> MD-AD axis & Sudarshana -> Double Transit & SAV -> Varshaphal/window_scan).`
       : 'MACRO/NATAL TIMESCALE: Establish D1 + Varga promise, Functional Roles, Shadbala leadership, and 3-Plane Reality vs Perception before layering active Dasha context.';

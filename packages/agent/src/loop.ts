@@ -357,13 +357,20 @@ export const DEEP_AGENT_TOOLS: ToolDefinition[] = [
   },
   {
     name: 'inspect_convergence',
-    description: 'Run deterministic 4-Layer Cross-Layer Convergence & Contradiction Matrix for a domain skill (Natal Promise D1+Varga+SAV+Argala, 3-system Multi-Dasha convergence, Retrograde-aware Double Transit gate, Dual-School Varshaphal, Confidence Grade, and MUST_DISCLOSE cancellations).',
+    description: 'Run deterministic 4-Layer Cross-Layer Convergence & Contradiction Matrix plus Adaptive-Horizon Forward Timeline (micro days/weeks, quarter 3m, half_year 6m, annual 12-18m, or multi_year 2-7y) for a domain skill.',
     parameters: {
       type: 'object',
       properties: {
         domainSkillId: { type: 'string', description: 'Skill ID e.g. career_vocation, marriage_relationships, wealth_finances, year_ahead_timing' },
         targetYear: { type: 'number', description: 'Optional target year for Layer 4 Varshaphal confirmation' },
         includeAnnual: { type: 'boolean', description: 'Set true to include Dual-School Varshaphal & Tri-Pataki confirmation' },
+        horizon: {
+          type: 'string',
+          enum: ['micro', 'quarter', 'half_year', 'annual', 'multi_year'],
+          description: 'Adaptive timeline zoom tier: micro (7-45d), quarter (3m), half_year (6m), annual (12-18m), multi_year (2-7y)',
+        },
+        horizonMonths: { type: 'number', description: 'Optional explicit span in months (2..84)' },
+        horizonDays: { type: 'number', description: 'Optional explicit span in days for micro horizon (7..45)' },
       },
       required: ['domainSkillId'],
     },
@@ -732,6 +739,17 @@ async function executeToolCall(
         String(a.domainSkillId ?? 'personality_strengths'),
         a.targetYear ? Number(a.targetYear) : undefined,
         typeof a.includeAnnual === 'boolean' ? a.includeAnnual : undefined,
+        undefined,
+        'full',
+        a.horizon === 'micro' ||
+          a.horizon === 'quarter' ||
+          a.horizon === 'half_year' ||
+          a.horizon === 'annual' ||
+          a.horizon === 'multi_year'
+          ? a.horizon
+          : undefined,
+        a.horizonMonths ? Number(a.horizonMonths) : undefined,
+        a.horizonDays ? Number(a.horizonDays) : undefined,
       );
     case 'inspect_life_events':
       return server.inspect_life_events();
@@ -1420,17 +1438,19 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
           matchedBy: routeDecision.plannerUsed ? 'keyword_override' : 'topic_map',
         },
         routeDecision.timeframe,
+        routeDecision.horizon,
       );
 
   emitTrace(
     'trace',
-    `Layer-0 routed [${routeDecision.lane}, conf=${routeDecision.confidence}]: ${routeDecision.primarySkill.title} (${routeDecision.timescale})${routeDecision.isFollowUp ? ' [follow-up]' : ''}`,
+    `Layer-0 routed [${routeDecision.lane}, conf=${routeDecision.confidence}]: ${routeDecision.primarySkill.title} (${routeDecision.timescale}${routeDecision.horizon ? `/${routeDecision.horizon}` : ''})${routeDecision.isFollowUp ? ' [follow-up]' : ''}`,
     0,
     {
       lane: routeDecision.lane,
       confidence: routeDecision.confidence,
       activeSkills: Array.from(activeSkillIds),
       timescale: routeDecision.timescale,
+      horizon: routeDecision.horizon,
       isFollowUp: routeDecision.isFollowUp,
     },
   );
@@ -1492,7 +1512,9 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
       routeDecision.intent === 'timing_prediction' ||
       routeDecision.intent === 'decision' ||
       routeDecision.lane === 'skill_compound' ||
-      routeDecision.entities.years.length > 0;
+      routeDecision.entities.years.length > 0 ||
+      Boolean(routeDecision.horizon) ||
+      routeDecision.timescale === 'micro_daily';
     const isNatalPortrait =
       (routeDecision.intent === 'natal_portrait' || skillPreflight === 'natal_only') && !isTimingOrDecision;
 
@@ -1506,6 +1528,7 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
       const convMode = isNatalPortrait ? 'natal_only' : 'full';
       const wantAnnual =
         isTimingOrDecision &&
+        routeDecision.horizon !== 'micro' &&
         (routeDecision.timescale === 'annual_window' ||
           routeDecision.entities.years.length > 0 ||
           routeDecision.secondarySkills.some((s) => s.id === 'year_ahead_timing'));
@@ -1524,6 +1547,9 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
           wantAnnual,
           referenceDateIso,
           convMode,
+          routeDecision.horizon,
+          routeDecision.horizonMonths,
+          routeDecision.horizonDays,
         ),
         secondarySkill
           ? server.inspect_convergence(
@@ -1532,6 +1558,9 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
               false,
               referenceDateIso,
               convMode,
+              routeDecision.horizon,
+              routeDecision.horizonMonths,
+              routeDecision.horizonDays,
             )
           : Promise.resolve(null),
       ]);

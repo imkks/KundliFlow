@@ -1,4 +1,5 @@
 import type { KnowledgeBase } from '@astro/kb';
+import type { TimelineHorizon } from '@astro/tools';
 import { AGENT_SKILL_MAP } from './skills/registry.js';
 import type { AgentSkill, SkillId, SkillTimescale } from './skills/types.js';
 import { extractJsonObject } from './llm.js';
@@ -58,6 +59,9 @@ export interface Layer0RouteDecision {
   secondarySkills: AgentSkill[];
   timescale: SkillTimescale;
   timeframe: { from: string; to: string };
+  horizon?: TimelineHorizon;
+  horizonMonths?: number;
+  horizonDays?: number;
   confidence: number; // 0..1
   isFollowUp: boolean;
   isPersonal: boolean;
@@ -162,11 +166,154 @@ export function extractEntities(question: string): ExtractedEntities {
   return { years, dates, vargas, houses, planets, dashaSystems };
 }
 
-function buildTimeframe(referenceDateIso: string, targetYear?: number): { from: string; to: string } {
+interface InferredHorizon {
+  horizon: TimelineHorizon;
+  horizonMonths?: number;
+  horizonDays?: number;
+}
+
+export function inferHorizonFromText(
+  question: string,
+  entities?: ExtractedEntities,
+): InferredHorizon | undefined {
+  const q = question.trim();
+  const years = entities?.years ?? [];
+
+  // 1. Multi-year cues (e.g. "next 3 years", "2026 to 2030", "long term", "whole mahadasha")
+  if (years.length >= 2) {
+    const minY = Math.min(...years);
+    const maxY = Math.max(...years);
+    if (maxY - minY >= 1) {
+      return {
+        horizon: 'multi_year',
+        horizonMonths: Math.max(24, Math.min(84, (maxY - minY + 1) * 12)),
+      };
+    }
+  }
+  const multiYrNum = q.match(/\b(?:next|coming|over\s+the\s+next|for\s+the\s+next|in\s+the\s+next|agale?|agle)\s+(\d{1,2})\s*(?:years?|yrs?|saal)\b/i);
+  if (multiYrNum) {
+    const n = Number(multiYrNum[1]);
+    if (Number.isFinite(n) && n >= 2) {
+      return { horizon: 'multi_year', horizonMonths: Math.max(24, Math.min(84, n * 12)) };
+    }
+    if (n === 1) {
+      return { horizon: 'annual', horizonMonths: 12 };
+    }
+  }
+  if (
+    /\b(multi[\s-]?year|long[\s-]?term|next\s+(?:few|couple(?:\s+of)?|several)\s+years?|coming\s+years|over\s+the\s+years|entire\s+(?:maha)?dasha|whole\s+(?:maha)?dasha|full\s+mahadasha|rest\s+of\s+(?:my\s+)?dasha|next\s+decade|5[\s-]?year\s+(?:plan|view|roadmap|outlook)|3[\s-]?year\s+(?:plan|view|roadmap|outlook))\b/i.test(
+      q,
+    )
+  ) {
+    return { horizon: 'multi_year', horizonMonths: 48 };
+  }
+
+  // 2. Explicit month counts ("next 3 months", "next 6 months", "next 18 months", "next 24 months")
+  const monthNum = q.match(/\b(?:next|coming|over\s+the\s+next|for\s+the\s+next|in\s+the\s+next|agale?|agle)\s+(\d{1,2})\s*(?:months?|mos?|mahin\w*)\b/i);
+  if (monthNum) {
+    const m = Number(monthNum[1]);
+    if (Number.isFinite(m) && m >= 1) {
+      if (m <= 1) return { horizon: 'micro', horizonDays: 30 };
+      if (m <= 4) return { horizon: 'quarter', horizonMonths: m };
+      if (m <= 8) return { horizon: 'half_year', horizonMonths: m };
+      if (m <= 20) return { horizon: 'annual', horizonMonths: m };
+      return { horizon: 'multi_year', horizonMonths: Math.min(84, m) };
+    }
+  }
+
+  // 3. Half-year cues
+  if (/\b(half[\s-]?year|six\s+months?|6\s+months?|first\s+half|second\s+half|\bh[12]\b(?:\s+20\d\d)?|bi[\s-]?annual)\b/i.test(q)) {
+    return { horizon: 'half_year', horizonMonths: 6 };
+  }
+
+  // 4. Quarter cues
+  if (/\b((?:this|next|coming|upcoming)\s+quarter|quarterly|\bq[1-4]\b(?:\s+20\d\d)?|three\s+months?|3\s+months?|90\s+days?)\b/i.test(q)) {
+    return { horizon: 'quarter', horizonMonths: 3 };
+  }
+
+  // 5. Micro / short-term cues (days, weeks, this month, Muhurta)
+  const dayNum = q.match(/\b(?:next|coming|in\s+the\s+next|for\s+the\s+next)\s+(\d{1,2})\s*days?\b/i);
+  if (dayNum) {
+    const d = Number(dayNum[1]);
+    if (Number.isFinite(d) && d >= 1 && d <= 45) {
+      return { horizon: 'micro', horizonDays: Math.max(7, d) };
+    }
+  }
+  const weekNum = q.match(/\b(?:next|coming|in\s+the\s+next)\s+(\d{1,2})\s*weeks?\b/i);
+  if (weekNum) {
+    const w = Number(weekNum[1]);
+    if (Number.isFinite(w) && w >= 1 && w <= 6) {
+      return { horizon: 'micro', horizonDays: Math.max(7, Math.min(45, w * 7)) };
+    }
+  }
+  if (/\b(this\s+month|next\s+month|coming\s+month|upcoming\s+month|is\s+mahin\w*|agale?\s+mahin\w*|monthly)\b/i.test(q)) {
+    return { horizon: 'micro', horizonDays: 30 };
+  }
+  if (
+    /\b(today|tonight|tomorrow|this\s+week|next\s+week|this\s+weekend|coming\s+week|fortnight|short[\s-]?term|immediate\s+days|muhurta|auspicious\s+(?:day|time|date)|aaj|kal|is\s+hafte|agle\s+hafte)\b/i.test(
+      q,
+    )
+  ) {
+    return { horizon: 'micro', horizonDays: 14 };
+  }
+
+  // 6. Annual cues
+  if (
+    years.length === 1 ||
+    /\b(this\s+year|next\s+year|upcoming\s+year|coming\s+year|year[\s-]?ahead|annual|yearly|varshaphal|twelve\s+months?|12\s+months?|agla\s+saal|agle\s+saal|is\s+saal)\b/i.test(
+      q,
+    )
+  ) {
+    return { horizon: 'annual', horizonMonths: 12 };
+  }
+
+  return undefined;
+}
+
+function addMonthsToIso(baseIso: string, months: number): string {
+  const dt = new Date(`${baseIso.slice(0, 10)}T12:00:00Z`);
+  dt.setUTCMonth(dt.getUTCMonth() + months);
+  return dt.toISOString().slice(0, 10);
+}
+
+function addDaysToIso(baseIso: string, days: number): string {
+  const dt = new Date(`${baseIso.slice(0, 10)}T12:00:00Z`);
+  dt.setUTCDate(dt.getUTCDate() + days);
+  return dt.toISOString().slice(0, 10);
+}
+
+function buildTimeframe(
+  referenceDateIso: string,
+  targetYear?: number,
+  horizon?: TimelineHorizon,
+  horizonMonths?: number,
+  horizonDays?: number,
+): { from: string; to: string } {
+  const refIso = referenceDateIso.slice(0, 10);
+  const refYear = Number(refIso.slice(0, 4));
+
+  if (horizon === 'micro') {
+    const days = Math.max(7, Math.min(45, Math.round(horizonDays ?? 21)));
+    return { from: refIso, to: addDaysToIso(refIso, days) };
+  }
+  if (horizon === 'quarter') {
+    const months = Math.max(2, Math.min(4, Math.round(horizonMonths ?? 3)));
+    return { from: refIso, to: addMonthsToIso(refIso, months) };
+  }
+  if (horizon === 'half_year') {
+    const months = Math.max(5, Math.min(8, Math.round(horizonMonths ?? 6)));
+    return { from: refIso, to: addMonthsToIso(refIso, months) };
+  }
+  if (horizon === 'multi_year') {
+    const months = Math.max(24, Math.min(84, Math.round(horizonMonths ?? 48)));
+    const start =
+      targetYear && targetYear > refYear && targetYear <= 2049 ? `${targetYear}-01-01` : refIso;
+    return { from: start, to: addMonthsToIso(start, months) };
+  }
   if (targetYear && targetYear >= 1950 && targetYear <= 2049) {
     return { from: `${targetYear}-01-01`, to: `${targetYear}-12-31` };
   }
-  const refDate = new Date(referenceDateIso);
+  const refDate = new Date(`${refIso}T12:00:00Z`);
   const from = refDate.toISOString().slice(0, 10);
   const to = new Date(refDate.getTime() + 365 * 86400 * 1000).toISOString().slice(0, 10);
   return { from, to };
@@ -283,13 +430,21 @@ export function routeLayer0(
   const q = question.trim();
   const entities = extractEntities(q);
   const relativeYear = inferRelativeTargetYear(q, referenceDateIso);
+  const inferredHorizon = inferHorizonFromText(q, entities);
   const targetYear = entities.years[0] ?? relativeYear ?? threadMemory?.lastTargetYear;
   if (relativeYear && !entities.years.includes(relativeYear)) {
     entities.years.push(relativeYear);
   }
-  const timeframe = threadMemory?.lastTimeframe && !entities.years.length
-    ? threadMemory.lastTimeframe
-    : buildTimeframe(referenceDateIso, targetYear);
+  const timeframe =
+    threadMemory?.lastTimeframe && !entities.years.length && !inferredHorizon
+      ? threadMemory.lastTimeframe
+      : buildTimeframe(
+          referenceDateIso,
+          targetYear,
+          inferredHorizon?.horizon,
+          inferredHorizon?.horizonMonths,
+          inferredHorizon?.horizonDays,
+        );
 
   const defaultSkill = AGENT_SKILL_MAP.get('personality_strengths')!;
   const isShortFollowUp = Boolean(threadMemory?.lastActiveSkills?.length) && q.split(/\s+/).length <= 5;
@@ -312,8 +467,13 @@ export function routeLayer0(
     .map((id) => AGENT_SKILL_MAP.get(id))
     .filter((s): s is AgentSkill => Boolean(s && s.id !== carriedPrimary.id));
 
-  const hasTimingCue = entities.years.length > 0 || entities.dates.length > 0;
-  const timescale: SkillTimescale = hasTimingCue ? 'annual_window' : 'macro_natal';
+  const hasTimingCue = entities.years.length > 0 || entities.dates.length > 0 || Boolean(inferredHorizon);
+  const timescale: SkillTimescale =
+    inferredHorizon?.horizon === 'micro'
+      ? 'micro_daily'
+      : hasTimingCue
+      ? 'annual_window'
+      : 'macro_natal';
   const intent: QueryIntent = hasTimingCue ? 'timing_prediction' : 'natal_portrait';
 
   return {
@@ -325,6 +485,9 @@ export function routeLayer0(
     secondarySkills: carriedSecondary,
     timescale,
     timeframe,
+    ...(inferredHorizon?.horizon ? { horizon: inferredHorizon.horizon } : {}),
+    ...(inferredHorizon?.horizonMonths ? { horizonMonths: inferredHorizon.horizonMonths } : {}),
+    ...(inferredHorizon?.horizonDays ? { horizonDays: inferredHorizon.horizonDays } : {}),
     confidence: kbSkillId ? 0.72 : 0.5,
     isFollowUp: !kbSkillId && Boolean(threadMemory?.lastActiveSkills?.length),
     isPersonal: true,
@@ -359,10 +522,17 @@ Intents:
 - "timing_prediction": Personal timing, forecast, transit, dasha, Varshaphal, or Muhurta question.
 - "decision": Personal choice or dilemma grounded in the user's chart.
 
+Horizons (for timing_prediction / decision; set null for pure natal/conceptual):
+- "micro": today, this week, next 7-30 days, this month, Muhurta.
+- "quarter": next 2-4 months, this/next quarter, Q1-Q4.
+- "half_year": next 5-8 months, 6 months, H1/H2.
+- "annual": 1 year, this/next year, Varshaphal, default timing.
+- "multi_year": 2-7 years, long-term outlook, entire Mahadasha, multi-year range.
+
 Skills: [${SKILL_CATALOG_COMPACT}]
 
 Respond ONLY with JSON:
-{"intent":"conversational|conceptual|fast_lookup|natal_portrait|timing_prediction|decision","isPersonal":true,"isFollowUp":false,"rewrittenQuery":"standalone question","subQuestions":[],"kbQueries":[],"primarySkill":"<skill_id>","secondarySkills":[],"timescale":"micro_daily|annual_window|macro_natal","targetYear":null}`;
+{"intent":"conversational|conceptual|fast_lookup|natal_portrait|timing_prediction|decision","isPersonal":true,"isFollowUp":false,"rewrittenQuery":"standalone question","subQuestions":[],"kbQueries":[],"primarySkill":"<skill_id>","secondarySkills":[],"timescale":"micro_daily|annual_window|macro_natal","horizon":null,"horizonMonths":null,"horizonDays":null,"targetYear":null}`;
 
 /**
  * Step 2: Single cheap LLM router call.
@@ -495,15 +665,6 @@ export async function refineRouteWithLlmPlanner(
       .filter((s: AgentSkill | undefined): s is AgentSkill => Boolean(s) && s!.id !== pSkill.id)
       .slice(0, 2);
 
-    const ts: SkillTimescale =
-      parsed.timescale === 'micro_daily' ||
-      parsed.timescale === 'annual_window' ||
-      parsed.timescale === 'macro_natal'
-        ? parsed.timescale
-        : pSkill.timescale === 'adaptive'
-        ? base.timescale
-        : pSkill.timescale;
-
     const relativeYear = inferRelativeTargetYear(question, refIso);
     const plannedYear =
       typeof parsed.targetYear === 'number' && parsed.targetYear >= 1950 && parsed.targetYear <= 2049
@@ -514,9 +675,40 @@ export async function refineRouteWithLlmPlanner(
         ? { ...base.entities, years: [...base.entities.years, plannedYear] }
         : base.entities;
 
+    const textHorizon = inferHorizonFromText(rewrittenQuery ?? question, mergedEntities);
+    const parsedHorizon: TimelineHorizon | undefined =
+      parsed.horizon === 'micro' ||
+      parsed.horizon === 'quarter' ||
+      parsed.horizon === 'half_year' ||
+      parsed.horizon === 'annual' ||
+      parsed.horizon === 'multi_year'
+        ? parsed.horizon
+        : textHorizon?.horizon ?? base.horizon;
+    const parsedHorizonMonths =
+      typeof parsed.horizonMonths === 'number' && parsed.horizonMonths >= 1 && parsed.horizonMonths <= 84
+        ? Math.round(parsed.horizonMonths)
+        : textHorizon?.horizonMonths ?? base.horizonMonths;
+    const parsedHorizonDays =
+      typeof parsed.horizonDays === 'number' && parsed.horizonDays >= 1 && parsed.horizonDays <= 45
+        ? Math.round(parsed.horizonDays)
+        : textHorizon?.horizonDays ?? base.horizonDays;
+
+    const ts: SkillTimescale =
+      parsed.timescale === 'micro_daily' ||
+      parsed.timescale === 'annual_window' ||
+      parsed.timescale === 'macro_natal'
+        ? parsed.timescale
+        : parsedHorizon === 'micro'
+        ? 'micro_daily'
+        : parsedHorizon
+        ? 'annual_window'
+        : pSkill.timescale === 'adaptive'
+        ? base.timescale
+        : pSkill.timescale;
+
     const finalIntent: QueryIntent =
       validIntent ??
-      (ts === 'annual_window' || ts === 'micro_daily'
+      (ts === 'annual_window' || ts === 'micro_daily' || Boolean(parsedHorizon)
         ? 'timing_prediction'
         : base.intent === 'conceptual'
         ? 'natal_portrait'
@@ -538,7 +730,17 @@ export async function refineRouteWithLlmPlanner(
         ? 'timing'
         : 'reflective';
 
-    const timeframe = buildTimeframe(refIso, plannedYear);
+    const effectiveHorizon: TimelineHorizon | undefined =
+      finalIntent === 'timing_prediction' || finalIntent === 'decision'
+        ? parsedHorizon ?? (ts === 'micro_daily' ? 'micro' : 'annual')
+        : parsedHorizon;
+    const timeframe = buildTimeframe(
+      refIso,
+      plannedYear,
+      effectiveHorizon,
+      parsedHorizonMonths,
+      parsedHorizonDays,
+    );
 
     const subLenses: SubLensPlan[] = [
       {
@@ -572,6 +774,9 @@ export async function refineRouteWithLlmPlanner(
         secondarySkills: secSkills,
         timescale: ts,
         timeframe,
+        ...(effectiveHorizon ? { horizon: effectiveHorizon } : {}),
+        ...(parsedHorizonMonths ? { horizonMonths: parsedHorizonMonths } : {}),
+        ...(parsedHorizonDays ? { horizonDays: parsedHorizonDays } : {}),
         confidence: 0.92,
         subLenses,
         plannerUsed: true,
