@@ -542,8 +542,13 @@ export interface ForwardTimelinePhase {
   summary: string;
 }
 
+export type TimelineHorizon = 'micro' | 'quarter' | 'half_year' | 'annual' | 'multi_year';
+export type TimelineGranularity = 'micro_days' | 'pd_tactical' | 'pd_quarterly' | 'ad_macro';
+
 export interface ForwardTimelineReport {
   skillId: string;
+  horizon: TimelineHorizon;
+  granularity: TimelineGranularity;
   fromIso: string;
   toIso: string;
   currentAnchor: string;
@@ -551,6 +556,8 @@ export interface ForwardTimelineReport {
   promiseCeilingApplied?: boolean;
   phases: ForwardTimelinePhase[];
   ingresses: SlowTransitIngress[];
+  yearlyStrip?: string[];
+  microDigest?: string;
   seededWindows: Array<{
     id: string;
     startUtc: string;
@@ -682,6 +689,12 @@ function addMonthsIso(baseIso: string, months: number): string {
   return dt.toISOString().slice(0, 10);
 }
 
+function addDaysIso(baseIso: string, days: number): string {
+  const dt = new Date(`${baseIso.slice(0, 10)}T12:00:00Z`);
+  dt.setUTCDate(dt.getUTCDate() + days);
+  return dt.toISOString().slice(0, 10);
+}
+
 function midpointIso(startIso: string, endIso: string): string {
   const s = Date.parse(`${startIso.slice(0, 10)}T12:00:00Z`);
   const e = Date.parse(`${endIso.slice(0, 10)}T12:00:00Z`);
@@ -689,40 +702,108 @@ function midpointIso(startIso: string, endIso: string): string {
   return new Date(Math.floor((s + e) / 2)).toISOString().slice(0, 10);
 }
 
+function resolveHorizonSpec(opts: {
+  horizon?: TimelineHorizon;
+  horizonMonths?: number;
+  horizonDays?: number;
+  targetYear?: number;
+}): { horizon: TimelineHorizon; granularity: TimelineGranularity; spanMonths: number; spanDays: number } {
+  let horizon: TimelineHorizon;
+  if (opts.horizon) {
+    horizon = opts.horizon;
+  } else if (typeof opts.horizonDays === 'number' && opts.horizonDays > 0 && opts.horizonDays <= 45) {
+    horizon = 'micro';
+  } else if (typeof opts.horizonMonths === 'number' && opts.horizonMonths > 0) {
+    if (opts.horizonMonths <= 4) horizon = 'quarter';
+    else if (opts.horizonMonths <= 8) horizon = 'half_year';
+    else if (opts.horizonMonths <= 20) horizon = 'annual';
+    else horizon = 'multi_year';
+  } else {
+    horizon = 'annual';
+  }
+
+  switch (horizon) {
+    case 'micro': {
+      const spanDays = Math.max(7, Math.min(45, Math.round(opts.horizonDays ?? 21)));
+      return { horizon, granularity: 'micro_days', spanMonths: 1, spanDays };
+    }
+    case 'quarter': {
+      const spanMonths = Math.max(2, Math.min(4, Math.round(opts.horizonMonths ?? 3)));
+      return { horizon, granularity: 'pd_tactical', spanMonths, spanDays: spanMonths * 30 };
+    }
+    case 'half_year': {
+      const spanMonths = Math.max(5, Math.min(8, Math.round(opts.horizonMonths ?? 6)));
+      return { horizon, granularity: 'pd_tactical', spanMonths, spanDays: spanMonths * 30 };
+    }
+    case 'multi_year': {
+      const spanMonths = Math.max(24, Math.min(84, Math.round(opts.horizonMonths ?? 48)));
+      return { horizon, granularity: 'ad_macro', spanMonths, spanDays: spanMonths * 30 };
+    }
+    case 'annual':
+    default: {
+      const spanMonths = Math.max(9, Math.min(20, Math.round(opts.horizonMonths ?? 18)));
+      return { horizon: 'annual', granularity: 'pd_quarterly', spanMonths, spanDays: spanMonths * 30 };
+    }
+  }
+}
+
 /**
- * Deterministic Chronological Forward Timeline Engine (18-month default horizon, or target year).
- * Evaluates TRUE future Jupiter/Saturn transits (via astronomy-engine) + Retrograde Double Transit
- * + Level-3 Pratyantardashas (PD) + AD/MD transitions + Varga Narayana / Yogini / Chara alignment.
- * Runs in <4ms per request with zero persistent server RAM.
+ * Deterministic 5-Tier Adaptive Horizon Forward Timeline Engine:
+ * - micro (7–45 days): weekly/multi-day arcs + exact degree hits + Monthly Tajaka + Muhurta digest
+ * - quarter (2–4m) / half_year (5–8m): strictly clamped Level-3 PD tactical milestones
+ * - annual (9–20m or targetYear): 4-quarter (Q1..Q4) PD+AD+Varshaphala roadmap
+ * - multi_year (24–84m): Level-2 Antardasha/Mahadasha macro chapters + Year-by-Year Varshaphala strip
+ * Runs deterministically with zero extra LLM calls.
  */
 export async function buildForwardTimeline(
   ws: ChartWorkspace,
   engineSession: EngineSession,
   domainSkillId: string,
-  opts: { targetYear?: number; referenceDateIso?: string; horizonMonths?: number; natalPromiseScore?: number } = {},
+  opts: {
+    targetYear?: number;
+    referenceDateIso?: string;
+    horizon?: TimelineHorizon;
+    horizonMonths?: number;
+    horizonDays?: number;
+    natalPromiseScore?: number;
+  } = {},
 ): Promise<ForwardTimelineReport> {
   const contract = SKILL_DOMAIN_CONTRACTS[domainSkillId] ?? SKILL_DOMAIN_CONTRACTS.personality_strengths!;
   const natal = engineSession.natal;
   const lagnaIdx = natal.lagna?.signIndex ?? 0;
   const refIso = (opts.referenceDateIso ?? new Date().toISOString()).slice(0, 10);
-  const horizonMonths = opts.horizonMonths ?? 18;
+  const spec = resolveHorizonSpec(opts);
 
   let fromIso = refIso;
-  let toIso = addMonthsIso(refIso, horizonMonths);
-  if (opts.targetYear) {
+  let toIso =
+    spec.horizon === 'micro'
+      ? addDaysIso(refIso, spec.spanDays)
+      : addMonthsIso(refIso, spec.spanMonths);
+
+  if (opts.targetYear && spec.horizon !== 'micro') {
     const refYear = Number(refIso.slice(0, 4));
     const yrStart = `${opts.targetYear}-01-01`;
     const yrEnd = `${opts.targetYear}-12-31`;
-    if (opts.targetYear > refYear) {
-      // Strictly future target year (e.g. "next year" / "2027"): anchor directly on full calendar year Q1..Q4
-      fromIso = yrStart;
-      toIso = yrEnd;
-    } else {
-      if (yrStart < fromIso) fromIso = yrStart;
-      if (yrEnd > toIso) toIso = yrEnd;
-      // Cap span at 30 months for sharp focus
-      const maxEnd = addMonthsIso(fromIso, 30);
+    if (spec.horizon === 'multi_year') {
+      if (opts.targetYear > refYear) {
+        fromIso = yrStart;
+        toIso = addMonthsIso(fromIso, spec.spanMonths);
+      } else if (yrEnd > toIso) {
+        toIso = yrEnd;
+      }
+      const maxEnd = addMonthsIso(fromIso, 84);
       if (toIso > maxEnd) toIso = maxEnd;
+    } else if (spec.horizon === 'annual') {
+      if (opts.targetYear > refYear) {
+        // Strictly future target year (e.g. "next year" / "2027"): anchor directly on full calendar year Q1..Q4
+        fromIso = yrStart;
+        toIso = yrEnd;
+      } else {
+        if (yrStart < fromIso) fromIso = yrStart;
+        if (yrEnd > toIso) toIso = yrEnd;
+        const maxEnd = addMonthsIso(fromIso, 30);
+        if (toIso > maxEnd) toIso = maxEnd;
+      }
     }
   }
 
@@ -811,7 +892,28 @@ export async function buildForwardTimeline(
     }
   }
 
-  // Collect all chronological PD (level 3) or AD (level 2) slices overlapping [fromIso, toIso]
+  // Helper to locate exact active MD/AD/PD at any given dateIso
+  const findDashaAtDate = (
+    dateIso: string,
+  ): { mahaLord: PlanetId; antarLord: PlanetId; pratyantarLord?: PlanetId } | null => {
+    for (const m of vim.periods) {
+      if (m.startDateIso.slice(0, 10) <= dateIso && m.endDateIso.slice(0, 10) >= dateIso) {
+        const mdLord = m.lord.toLowerCase() as PlanetId;
+        const activeAd = (m.subPeriods ?? []).find(
+          (a) => a.startDateIso.slice(0, 10) <= dateIso && a.endDateIso.slice(0, 10) >= dateIso,
+        );
+        const adLord = (activeAd?.lord.toLowerCase() as PlanetId | undefined) ?? mdLord;
+        const activePd = activeAd?.subPeriods?.find(
+          (p) => p.startDateIso.slice(0, 10) <= dateIso && p.endDateIso.slice(0, 10) >= dateIso,
+        );
+        const pdLord = activePd ? (activePd.lord.toLowerCase() as PlanetId) : undefined;
+        return { mahaLord: mdLord, antarLord: adLord, pratyantarLord: pdLord };
+      }
+    }
+    return null;
+  };
+
+  // Collect horizon-adapted chronological slices overlapping [fromIso, toIso]
   interface RawSlice {
     id: string;
     startUtc: string;
@@ -822,65 +924,198 @@ export async function buildForwardTimeline(
     level: number;
     isCurrent: boolean;
     isAdTransition: boolean;
+    isMdTransition: boolean;
     hasIngress: SlowTransitIngress | null;
   }
 
   const slices: RawSlice[] = [];
-  let prevAdKey = '';
-  for (const m of vim.periods) {
-    if (m.endDateIso.slice(0, 10) < fromIso || m.startDateIso.slice(0, 10) > toIso) continue;
-    const mdLord = m.lord.toLowerCase() as PlanetId;
-    for (const a of m.subPeriods ?? []) {
-      const aStart = a.startDateIso.slice(0, 10);
-      const aEnd = a.endDateIso.slice(0, 10);
-      if (aEnd < fromIso || aStart > toIso) continue;
-      const adLord = a.lord.toLowerCase() as PlanetId;
-      const adKey = `${mdLord}-${adLord}-${aStart}`;
 
-      if (a.subPeriods && a.subPeriods.length > 0) {
-        for (const pr of a.subPeriods) {
-          const pStart = pr.startDateIso.slice(0, 10);
-          const pEnd = pr.endDateIso.slice(0, 10);
-          if (pEnd < fromIso || pStart > toIso) continue;
-          const pdLord = pr.lord.toLowerCase() as PlanetId;
-          const isAdTransition = prevAdKey !== '' && prevAdKey !== adKey;
-          prevAdKey = adKey;
-          const ing = ingresses.find((i) => i.dateIso >= pStart && i.dateIso <= pEnd) ?? null;
-          slices.push({
-            id: `timeline.${domainSkillId}.${pStart}`,
-            startUtc: pStart,
-            endUtc: pEnd,
-            mahaLord: mdLord,
-            antarLord: adLord,
-            pratyantarLord: pdLord,
-            level: 3,
-            isCurrent: pStart <= refIso && pEnd >= refIso,
-            isAdTransition,
-            hasIngress: ing,
-          });
-        }
-      } else {
+  if (spec.granularity === 'micro_days') {
+    // Partition [fromIso, toIso] (7..45 days) into 3–4 short-term chronological arcs
+    const startMs = Date.parse(`${fromIso}T12:00:00Z`);
+    const endMs = Date.parse(`${toIso}T12:00:00Z`);
+    const totalDays = Math.max(7, Math.round((endMs - startMs) / 86400000));
+    const bucketCount = totalDays <= 14 ? 3 : 4;
+    let prevAdKey = '';
+    for (let i = 0; i < bucketCount; i++) {
+      const wStartOffset = Math.floor((i * totalDays) / bucketCount);
+      const wEndOffset = i === bucketCount - 1 ? totalDays : Math.max(wStartOffset + 1, Math.floor(((i + 1) * totalDays) / bucketCount) - 1);
+      const wStart = addDaysIso(fromIso, wStartOffset);
+      const wEnd = i === bucketCount - 1 ? toIso : addDaysIso(fromIso, wEndOffset);
+      const mid = midpointIso(wStart, wEnd);
+      const active = findDashaAtDate(mid);
+      if (!active) continue;
+      const adKey = `${active.mahaLord}-${active.antarLord}`;
+      const isAdTransition = prevAdKey !== '' && prevAdKey !== adKey;
+      prevAdKey = adKey;
+      const ing = ingresses.find((ig) => ig.dateIso >= wStart && ig.dateIso <= wEnd) ?? null;
+      slices.push({
+        id: `timeline.${domainSkillId}.micro.${wStart}`,
+        startUtc: wStart,
+        endUtc: wEnd,
+        mahaLord: active.mahaLord,
+        antarLord: active.antarLord,
+        pratyantarLord: active.pratyantarLord,
+        level: 4,
+        isCurrent: wStart <= refIso && wEnd >= refIso,
+        isAdTransition,
+        isMdTransition: false,
+        hasIngress: ing,
+      });
+    }
+  } else if (spec.granularity === 'ad_macro') {
+    // Multi-year macro zoom: slice strictly by Level-2 Antardasha / Mahadasha chapters (skipping noisy Level-3 PDs)
+    let prevMdLord = '';
+    let prevAdKey = '';
+    for (const m of vim.periods) {
+      if (m.endDateIso.slice(0, 10) < fromIso || m.startDateIso.slice(0, 10) > toIso) continue;
+      const mdLord = m.lord.toLowerCase() as PlanetId;
+      for (const a of m.subPeriods ?? []) {
+        const aStart = a.startDateIso.slice(0, 10);
+        const aEnd = a.endDateIso.slice(0, 10);
+        if (aEnd < fromIso || aStart > toIso) continue;
+        const clampedStart = aStart < fromIso ? fromIso : aStart;
+        const clampedEnd = aEnd > toIso ? toIso : aEnd;
+        const adLord = a.lord.toLowerCase() as PlanetId;
+        const adKey = `${mdLord}-${adLord}-${aStart}`;
+        const isMdTransition = prevMdLord !== '' && prevMdLord !== mdLord;
         const isAdTransition = prevAdKey !== '' && prevAdKey !== adKey;
+        prevMdLord = mdLord;
         prevAdKey = adKey;
-        const ing = ingresses.find((i) => i.dateIso >= aStart && i.dateIso <= aEnd) ?? null;
+        const ing = ingresses.find((ig) => ig.dateIso >= clampedStart && ig.dateIso <= clampedEnd) ?? null;
         slices.push({
-          id: `timeline.${domainSkillId}.${aStart}`,
-          startUtc: aStart,
-          endUtc: aEnd,
+          id: `timeline.${domainSkillId}.ad.${clampedStart}`,
+          startUtc: clampedStart,
+          endUtc: clampedEnd,
           mahaLord: mdLord,
           antarLord: adLord,
           level: 2,
-          isCurrent: aStart <= refIso && aEnd >= refIso,
+          isCurrent: clampedStart <= refIso && clampedEnd >= refIso,
           isAdTransition,
+          isMdTransition,
           hasIngress: ing,
         });
+      }
+    }
+  } else {
+    // 'pd_tactical' (quarter/half_year) or 'pd_quarterly' (annual): Level-3 PD (or Level-2 fallback)
+    const clampToSpan = spec.granularity === 'pd_tactical';
+    let prevMdLord = '';
+    let prevAdKey = '';
+    for (const m of vim.periods) {
+      if (m.endDateIso.slice(0, 10) < fromIso || m.startDateIso.slice(0, 10) > toIso) continue;
+      const mdLord = m.lord.toLowerCase() as PlanetId;
+      for (const a of m.subPeriods ?? []) {
+        const aStart = a.startDateIso.slice(0, 10);
+        const aEnd = a.endDateIso.slice(0, 10);
+        if (aEnd < fromIso || aStart > toIso) continue;
+        const adLord = a.lord.toLowerCase() as PlanetId;
+        const adKey = `${mdLord}-${adLord}-${aStart}`;
+
+        if (a.subPeriods && a.subPeriods.length > 0) {
+          for (const pr of a.subPeriods) {
+            const pStart = pr.startDateIso.slice(0, 10);
+            const pEnd = pr.endDateIso.slice(0, 10);
+            if (pEnd < fromIso || pStart > toIso) continue;
+            const sStart = clampToSpan && pStart < fromIso ? fromIso : pStart;
+            const sEnd = clampToSpan && pEnd > toIso ? toIso : pEnd;
+            const pdLord = pr.lord.toLowerCase() as PlanetId;
+            const isMdTransition = prevMdLord !== '' && prevMdLord !== mdLord;
+            const isAdTransition = prevAdKey !== '' && prevAdKey !== adKey;
+            prevMdLord = mdLord;
+            prevAdKey = adKey;
+            const ing = ingresses.find((i) => i.dateIso >= sStart && i.dateIso <= sEnd) ?? null;
+            slices.push({
+              id: `timeline.${domainSkillId}.${sStart}`,
+              startUtc: sStart,
+              endUtc: sEnd,
+              mahaLord: mdLord,
+              antarLord: adLord,
+              pratyantarLord: pdLord,
+              level: 3,
+              isCurrent: sStart <= refIso && sEnd >= refIso,
+              isAdTransition,
+              isMdTransition,
+              hasIngress: ing,
+            });
+          }
+        } else {
+          const sStart = clampToSpan && aStart < fromIso ? fromIso : aStart;
+          const sEnd = clampToSpan && aEnd > toIso ? toIso : aEnd;
+          const isMdTransition = prevMdLord !== '' && prevMdLord !== mdLord;
+          const isAdTransition = prevAdKey !== '' && prevAdKey !== adKey;
+          prevMdLord = mdLord;
+          prevAdKey = adKey;
+          const ing = ingresses.find((i) => i.dateIso >= sStart && i.dateIso <= sEnd) ?? null;
+          slices.push({
+            id: `timeline.${domainSkillId}.${sStart}`,
+            startUtc: sStart,
+            endUtc: sEnd,
+            mahaLord: mdLord,
+            antarLord: adLord,
+            level: 2,
+            isCurrent: sStart <= refIso && sEnd >= refIso,
+            isAdTransition,
+            isMdTransition,
+            hasIngress: ing,
+          });
+        }
+      }
+    }
+
+    // If a quarter/half_year span falls inside 1–2 long PDs, subdivide into 3–4 sharp tactical arcs inside [fromIso, toIso]
+    if (spec.granularity === 'pd_tactical' && slices.length > 0 && slices.length < 3) {
+      const startMs = Date.parse(`${fromIso}T12:00:00Z`);
+      const endMs = Date.parse(`${toIso}T12:00:00Z`);
+      const totalDays = Math.max(30, Math.round((endMs - startMs) / 86400000));
+      const subCount = spec.horizon === 'quarter' ? 3 : 4;
+      const subdivided: RawSlice[] = [];
+      let prevSubAdKey = '';
+      for (let i = 0; i < subCount; i++) {
+        const wStartOffset = Math.floor((i * totalDays) / subCount);
+        const wEndOffset = i === subCount - 1 ? totalDays : Math.max(wStartOffset + 1, Math.floor(((i + 1) * totalDays) / subCount) - 1);
+        const wStart = addDaysIso(fromIso, wStartOffset);
+        const wEnd = i === subCount - 1 ? toIso : addDaysIso(fromIso, wEndOffset);
+        const mid = midpointIso(wStart, wEnd);
+        const active = findDashaAtDate(mid);
+        if (!active) continue;
+        const adKey = `${active.mahaLord}-${active.antarLord}`;
+        const isAdTransition = prevSubAdKey !== '' && prevSubAdKey !== adKey;
+        prevSubAdKey = adKey;
+        const ing = ingresses.find((ig) => ig.dateIso >= wStart && ig.dateIso <= wEnd) ?? null;
+        subdivided.push({
+          id: `timeline.${domainSkillId}.tac.${wStart}`,
+          startUtc: wStart,
+          endUtc: wEnd,
+          mahaLord: active.mahaLord,
+          antarLord: active.antarLord,
+          pratyantarLord: active.pratyantarLord,
+          level: 3,
+          isCurrent: wStart <= refIso && wEnd >= refIso,
+          isAdTransition,
+          isMdTransition: false,
+          hasIngress: ing,
+        });
+      }
+      if (subdivided.length >= 3) {
+        slices.splice(0, slices.length, ...subdivided);
       }
     }
   }
 
   // Score every chronological slice using TRUE future midpoint Jupiter & Saturn transits + Multi-Dasha
   const promiseCeilingApplied = (opts.natalPromiseScore ?? 55) < 40;
-  const scoredPhases: Array<ForwardTimelinePhase & { isCurrent: boolean; isAdTransition: boolean; hasIngress: boolean; level: number; primaryLord: PlanetId }> = [];
+  const scoredPhases: Array<
+    ForwardTimelinePhase & {
+      isCurrent: boolean;
+      isAdTransition: boolean;
+      isMdTransition: boolean;
+      hasIngress: boolean;
+      hasExactHit: boolean;
+      level: number;
+      primaryLord: PlanetId;
+    }
+  > = [];
 
   for (const s of slices) {
     const mid = midpointIso(s.startUtc, s.endUtc);
@@ -1052,16 +1287,20 @@ export async function buildForwardTimeline(
       summary,
       isCurrent: s.isCurrent,
       isAdTransition: s.isAdTransition,
+      isMdTransition: s.isMdTransition,
       hasIngress: Boolean(s.hasIngress),
+      hasExactHit: Boolean(exactHitInSlice),
       level: s.level,
       primaryLord: activeLord,
     });
   }
 
-  // Pick 4 highest-signal milestones spread across all 4 chronological quarters (Q1..Q4)
-  // so full-year / 18-month forecasts ALWAYS cover both H1 and H2 instead of clustering in the first 6 months!
+  // Adaptive chronological bucket picker:
+  // - multi_year (ad_macro): up to 5 macro chapters spread across the multi-year span, prioritizing MD shifts & ingresses
+  // - annual / quarter / half_year / micro: up to 4 chronological milestones across [fromIso, toIso]
+  const maxPhases = spec.granularity === 'ad_macro' ? 5 : 4;
   const pickedIdx = new Set<number>();
-  if (scoredPhases.length <= 4) {
+  if (scoredPhases.length <= maxPhases) {
     for (let i = 0; i < scoredPhases.length; i++) pickedIdx.add(i);
   } else {
     const spanStartMs = Date.parse(`${fromIso}T12:00:00Z`);
@@ -1069,17 +1308,17 @@ export async function buildForwardTimeline(
     const spanMs = Math.max(1, spanEndMs - spanStartMs);
     const isFutureTargetYear = Boolean(opts.targetYear && opts.targetYear > Number(refIso.slice(0, 4)));
 
-    // Partition slices into 4 equal chronological buckets (Q1, Q2, Q3, Q4 of [fromIso, toIso])
-    const buckets: number[][] = [[], [], [], []];
+    // Partition slices into maxPhases equal chronological buckets across [fromIso, toIso]
+    const buckets: number[][] = Array.from({ length: maxPhases }, () => []);
     scoredPhases.forEach((p, idx) => {
       const midMs = Date.parse(`${midpointIso(p.startUtc, p.endUtc)}T12:00:00Z`);
       const ratio = Number.isFinite(midMs) ? Math.max(0, Math.min(0.9999, (midMs - spanStartMs) / spanMs)) : idx / scoredPhases.length;
-      const b = Math.min(3, Math.floor(ratio * 4));
+      const b = Math.min(maxPhases - 1, Math.floor(ratio * maxPhases));
       buckets[b]!.push(idx);
     });
 
-    // Pick the strongest signal in each quarter (preferring active current slice in Q1 only when not strictly future targetYear)
-    for (let b = 0; b < 4; b++) {
+    // Pick the strongest signal in each bucket (preferring active current slice in bucket 0 when not strictly future targetYear)
+    for (let b = 0; b < maxPhases; b++) {
       const idxs = buckets[b]!;
       if (idxs.length === 0) continue;
       if (b === 0 && !isFutureTargetYear) {
@@ -1093,7 +1332,12 @@ export async function buildForwardTimeline(
       let bestRank = -Infinity;
       for (const idx of idxs) {
         const p = scoredPhases[idx]!;
-        const rank = p.score + (p.hasIngress ? 8 : 0) + (p.isAdTransition ? 6 : 0);
+        const rank =
+          p.score +
+          (p.isMdTransition ? 16 : 0) +
+          (p.hasIngress ? 8 : 0) +
+          (p.isAdTransition ? 6 : 0) +
+          (p.hasExactHit ? 5 : 0);
         if (rank > bestRank) {
           bestRank = rank;
           best = idx;
@@ -1102,14 +1346,14 @@ export async function buildForwardTimeline(
       pickedIdx.add(best);
     }
 
-    // If any quarter was empty (e.g., long AD with no PD split), fill remaining slots up to 4 by score
-    if (pickedIdx.size < 4) {
+    // If any bucket was empty (e.g., long AD with no PD split), fill remaining slots up to maxPhases by rank
+    if (pickedIdx.size < maxPhases) {
       const remaining = scoredPhases
         .map((p, idx) => ({ p, idx }))
         .filter(({ idx }) => !pickedIdx.has(idx))
-        .sort((a, b) => b.p.score - a.p.score);
+        .sort((a, b) => (b.p.score + (b.p.isMdTransition ? 16 : 0)) - (a.p.score + (a.p.isMdTransition ? 16 : 0)));
       for (const r of remaining) {
-        if (pickedIdx.size >= 4) break;
+        if (pickedIdx.size >= maxPhases) break;
         pickedIdx.add(r.idx);
       }
     }
@@ -1120,8 +1364,83 @@ export async function buildForwardTimeline(
     .map((idx) => scoredPhases[idx]!);
 
   const phases: ForwardTimelinePhase[] = orderedSelected.map(
-    ({ isCurrent: _c, isAdTransition: _a, hasIngress: _i, level: _l, primaryLord: _pl, ...clean }) => clean,
+    ({
+      isCurrent: _c,
+      isAdTransition: _a,
+      isMdTransition: _m,
+      hasIngress: _i,
+      hasExactHit: _eh,
+      level: _l,
+      primaryLord: _pl,
+      ...clean
+    }) => clean,
   );
+
+  // Horizon-specific deterministic enrichments (zero extra LLM calls):
+  // 1. micro_days: Monthly Tajaka (Masaphala) + Reference-Day Muhurta + exact transit degree hits digest
+  let microDigest: string | undefined;
+  if (spec.granularity === 'micro_days') {
+    const parts: string[] = [];
+    try {
+      const masaphala = await engineSession.getTajakaEntryChart('monthly', refIso);
+      const munthaHitsDomain = targetHouseSet.has(masaphala.munthaHouseInChart);
+      parts.push(
+        `Masaphala (${masaphala.entryUtc.slice(0, 10)}..${masaphala.endUtc.slice(0, 10)}): Lagna ${masaphala.entryLagnaSign}, Muntha H${masaphala.munthaHouseInChart} (${masaphala.munthaSign}${munthaHitsDomain ? ', hits domain' : ''}), Period Lord ${masaphala.periodLord}`,
+      );
+    } catch {
+      // Ephemeris fallback
+    }
+    try {
+      const dayView = await engineSession.getMuhurta(refIso);
+      const bestFlow = dayView.flowingWindows[0]
+        ? `flow ${dayView.flowingWindows[0].startHour}-${dayView.flowingWindows[0].endHour}`
+        : 'steady day';
+      parts.push(
+        `Anchor Day ${refIso}: ${dayView.dayBandLabel} (score ${Math.round(dayView.wakingMeanScore)}), ${dayView.panchang.tithi.name} / ${dayView.panchang.yoga.name} (${dayView.panchang.wara.name}), Rahu Kalam ${dayView.rahuKalam.start}-${dayView.rahuKalam.end}, ${bestFlow}`,
+      );
+    } catch {
+      // Muhurta fallback
+    }
+    if (precisionHits.length > 0) {
+      const hitSummary = precisionHits
+        .slice(0, 4)
+        .map((h) => `${h.exactDateIso}: ${h.transitPlanet}->${h.targetPoint}(${h.minOrbDeg}°)`)
+        .join('; ');
+      parts.push(`Exact Hits: ${hitSummary}`);
+    }
+    if (parts.length > 0) {
+      microDigest = parts.join(' | ');
+    }
+  }
+
+  // 2. ad_macro (multi_year): Compact Year-by-Year Varshaphala strip (up to 5 calendar years, memoized ~1-2ms/yr)
+  let yearlyStrip: string[] | undefined;
+  if (spec.granularity === 'ad_macro') {
+    const startYear = Number(fromIso.slice(0, 4));
+    const endYear = Number(toIso.slice(0, 4));
+    const years: number[] = [];
+    if (Number.isFinite(startYear) && Number.isFinite(endYear)) {
+      for (let yr = startYear; yr <= endYear && years.length < 5; yr++) {
+        years.push(yr);
+      }
+    }
+    const strip: string[] = [];
+    for (const yr of years) {
+      try {
+        const vp = await engineSession.getVarshaphal(yr);
+        const isDwiJanma = vp.varshaLagnaSignIndex === lagnaIdx;
+        const munthaDomain = targetHouseSet.has(vp.munthaHouseInVarsha);
+        strip.push(
+          `${yr}: Varsha Lagna ${vp.varshaLagnaSign}${isDwiJanma ? ' [DWI-JANMA]' : ''}, Muntha H${vp.munthaHouseInVarsha} (${vp.munthaSign}${munthaDomain ? ', domain-active' : ''}), Varsheshwara ${vp.varsheshwara}`,
+        );
+      } catch {
+        // Skip year if ephemeris unavailable
+      }
+    }
+    if (strip.length > 0) {
+      yearlyStrip = strip;
+    }
+  }
 
   const seededWindows = orderedSelected.map((p) => ({
     id: p.id,
@@ -1136,6 +1455,8 @@ export async function buildForwardTimeline(
 
   return {
     skillId: domainSkillId,
+    horizon: spec.horizon,
+    granularity: spec.granularity,
     fromIso,
     toIso,
     currentAnchor,
@@ -1143,6 +1464,8 @@ export async function buildForwardTimeline(
     promiseCeilingApplied,
     phases,
     ingresses,
+    yearlyStrip,
+    microDigest,
     seededWindows,
   };
 }
@@ -1153,7 +1476,15 @@ export async function computeDomainConvergenceMatrix(
   ws: ChartWorkspace,
   engineSession: EngineSession,
   domainSkillId: string,
-  opts: { targetYear?: number; includeAnnual?: boolean; referenceDateIso?: string; mode?: ConvergenceMode } = {},
+  opts: {
+    targetYear?: number;
+    includeAnnual?: boolean;
+    referenceDateIso?: string;
+    mode?: ConvergenceMode;
+    horizon?: TimelineHorizon;
+    horizonMonths?: number;
+    horizonDays?: number;
+  } = {},
 ): Promise<DomainConvergenceReport> {
   const mode: ConvergenceMode = opts.mode ?? 'full';
   const contract = SKILL_DOMAIN_CONTRACTS[domainSkillId] ?? SKILL_DOMAIN_CONTRACTS.personality_strengths!;
@@ -1655,13 +1986,15 @@ export async function computeDomainConvergenceMatrix(
     cuspFlagged ? ', borderline Varga cusp' : ''
   }${mustDisclose.length ? `, ${mustDisclose.length} mandatory caveat(s)` : ''}.`;
 
-  // --- Layer 5: Chronological 18-Month Forward Timeline & True Future Transit Ingresses ---
+  // --- Layer 5: Adaptive Horizon Forward Timeline & True Future Transit Ingresses ---
   let forwardTimeline: ForwardTimelineReport | undefined;
   try {
     forwardTimeline = await buildForwardTimeline(ws, engineSession, domainSkillId, {
       targetYear: opts.targetYear,
       referenceDateIso: refIso,
-      horizonMonths: 18,
+      horizon: opts.horizon,
+      horizonMonths: opts.horizonMonths,
+      horizonDays: opts.horizonDays,
       natalPromiseScore: promiseScore,
     });
   } catch {

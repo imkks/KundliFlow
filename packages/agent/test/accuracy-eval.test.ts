@@ -34,6 +34,7 @@ import {
   extractEntities,
   extractJsonObject,
   extractStreamingAnswerFields,
+  inferHorizonFromText,
   normalizeComposedAnswerCandidate,
   refineRouteWithLlmPlanner,
   routeLayer0,
@@ -2644,6 +2645,158 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
       expect(res.metrics?.criticTriggered).toBe(false);
       expect(capturedSystem).toContain('without calling tools');
       expect(res.observedEvidenceIds).toEqual([]);
+    });
+
+    it('adapts forward timeline across all 5 horizons (micro, quarter, half_year, annual, multi_year) with zero extra LLM calls', async () => {
+      const { ws, findings, engineSession } = setupGoldenChart();
+      try {
+        const refDate = '2026-04-15';
+
+        // 1. Micro horizon (14 days): micro_days granularity, bounded strictly in 14d, populated microDigest
+        const microTl = await buildForwardTimeline(ws, engineSession, 'career_vocation', {
+          referenceDateIso: refDate,
+          horizon: 'micro',
+          horizonDays: 14,
+        });
+        expect(microTl.horizon).toBe('micro');
+        expect(microTl.granularity).toBe('micro_days');
+        expect(microTl.fromIso).toBe('2026-04-15');
+        expect(microTl.toIso).toBe('2026-04-29');
+        expect(microTl.phases.length).toBeGreaterThanOrEqual(3);
+        for (const p of microTl.phases) {
+          expect(p.startUtc >= microTl.fromIso).toBe(true);
+          expect(p.endUtc <= microTl.toIso).toBe(true);
+        }
+        expect(microTl.microDigest).toBeTruthy();
+        expect(microTl.microDigest).toContain('Masaphala');
+        expect(microTl.microDigest).toContain('Anchor Day 2026-04-15');
+
+        // 2. Quarter horizon (3 months): pd_tactical, strictly clamped to [fromIso, toIso], >=3 arcs
+        const qTl = await buildForwardTimeline(ws, engineSession, 'career_vocation', {
+          referenceDateIso: refDate,
+          horizon: 'quarter',
+        });
+        expect(qTl.horizon).toBe('quarter');
+        expect(qTl.granularity).toBe('pd_tactical');
+        expect(qTl.fromIso).toBe('2026-04-15');
+        expect(qTl.toIso).toBe('2026-07-15');
+        expect(qTl.phases.length).toBeGreaterThanOrEqual(3);
+        for (const p of qTl.phases) {
+          expect(p.startUtc >= qTl.fromIso).toBe(true);
+          expect(p.endUtc <= qTl.toIso).toBe(true);
+        }
+
+        // 3. Half-year horizon (6 months): pd_tactical, strictly clamped to [fromIso, toIso]
+        const hTl = await buildForwardTimeline(ws, engineSession, 'career_vocation', {
+          referenceDateIso: refDate,
+          horizon: 'half_year',
+        });
+        expect(hTl.horizon).toBe('half_year');
+        expect(hTl.granularity).toBe('pd_tactical');
+        expect(hTl.fromIso).toBe('2026-04-15');
+        expect(hTl.toIso).toBe('2026-10-15');
+        for (const p of hTl.phases) {
+          expect(p.startUtc >= hTl.fromIso).toBe(true);
+          expect(p.endUtc <= hTl.toIso).toBe(true);
+        }
+
+        // 4. Annual horizon (default): pd_quarterly, 18-month span, 4 phases
+        const annualTl = await buildForwardTimeline(ws, engineSession, 'career_vocation', {
+          referenceDateIso: refDate,
+        });
+        expect(annualTl.horizon).toBe('annual');
+        expect(annualTl.granularity).toBe('pd_quarterly');
+        expect(annualTl.toIso).toBe('2027-10-15');
+        expect(annualTl.phases.length).toBe(4);
+
+        // 5. Multi-year horizon (48 months): ad_macro (Level-2 ADs only, no PD noise), yearlyStrip populated
+        const multiTl = await buildForwardTimeline(ws, engineSession, 'career_vocation', {
+          referenceDateIso: refDate,
+          horizon: 'multi_year',
+          horizonMonths: 48,
+        });
+        expect(multiTl.horizon).toBe('multi_year');
+        expect(multiTl.granularity).toBe('ad_macro');
+        expect(multiTl.fromIso).toBe('2026-04-15');
+        expect(multiTl.toIso).toBe('2030-04-15');
+        expect(multiTl.phases.length).toBeGreaterThanOrEqual(3);
+        expect(multiTl.phases.length).toBeLessThanOrEqual(5);
+        for (const p of multiTl.phases) {
+          expect(p.pratyantarLord).toBeUndefined();
+          expect(p.dashaLabel).toContain('AD');
+          expect(p.startUtc >= multiTl.fromIso).toBe(true);
+          expect(p.endUtc <= multiTl.toIso).toBe(true);
+        }
+        expect(multiTl.yearlyStrip?.length).toBe(5);
+        expect(multiTl.yearlyStrip?.[0]).toContain('2026:');
+        expect(multiTl.yearlyStrip?.[4]).toContain('2030:');
+
+        // 6. ToolServer surfaces micro_digest & yearly_strip cleanly
+        const server = new ToolServer(ws, sharedKb, {}, engineSession);
+        const microConv = await server.inspect_convergence('career_vocation', undefined, false, refDate, 'full', 'micro', undefined, 14);
+        expect(microConv.items.some((i) => i.id.endsWith('.micro_digest'))).toBe(true);
+        const multiConv = await server.inspect_convergence('career_vocation', undefined, false, refDate, 'full', 'multi_year', 48);
+        expect(multiConv.items.some((i) => i.id.endsWith('.yearly_strip'))).toBe(true);
+        expect(multiConv.items.some((i) => i.text.includes('[multi_year | ad_macro]'))).toBe(true);
+
+        // 7. Horizon inference & Router integration (zero extra LLM calls)
+        expect(inferHorizonFromText('What should I watch in my career over the next 14 days?')?.horizon).toBe('micro');
+        expect(inferHorizonFromText('How is my career for the next 3 months?')?.horizon).toBe('quarter');
+        expect(inferHorizonFromText('How do the next 6 months look for finance?')?.horizon).toBe('half_year');
+        expect(inferHorizonFromText('Give me a career roadmap for the next 4 years')?.horizon).toBe('multi_year');
+        expect(inferHorizonFromText('How is 2027 to 2030 for my career?', extractEntities('How is 2027 to 2030 for my career?'))?.horizon).toBe('multi_year');
+
+        const offlineMulti = routeLayer0('Give me a career roadmap for the next 4 years', sharedKb, undefined, refDate);
+        expect(offlineMulti.horizon).toBe('multi_year');
+        expect(offlineMulti.horizonMonths).toBe(48);
+        expect(offlineMulti.timeframe).toEqual({ from: '2026-04-15', to: '2030-04-15' });
+
+        // 8. End-to-end runAgentQuery with multi_year route injects MULTI-YEAR MACRO briefing & yearly_strip in 1 LLM call
+        let mainCalls = 0;
+        let seenDynamic = '';
+        const synthLlm: LlmClient = {
+          async runAgentTurn(ctx) {
+            mainCalls++;
+            seenDynamic = ctx.dynamicSystemContext ?? ctx.systemPrompt;
+            return {
+              text: JSON.stringify({
+                responseType: 'chart_reading',
+                answer:
+                  'Across the next four years (2026–2030), your Taurus Lagna career trajectory unfolds in broad Antardasha chapters with distinct annual Varshaphala milestones.',
+                verdict: { label: 'Multi-Year Career Arc', tone: 'positive', confidence: 'Moderate' },
+                because: [
+                  {
+                    claim: 'Multi-year career convergence and yearly Varshaphala strip map macro Antardasha chapters',
+                    evidenceIds: ['convergence.career_vocation.yearly_strip', 'convergence.career_vocation.verdict'],
+                  },
+                ],
+                timing: [],
+                uncertainty: '',
+                reflect: 'Which of these yearly chapters aligns with your next major role change?',
+                followUps: ['Zoom into the next 6 months', 'Compare 2027 and 2028 Varshaphala'],
+              }),
+            };
+          },
+        };
+        const multiRun = await runAgentQuery({
+          question: 'Give me a career roadmap for the next 4 years',
+          precomputedRoute: offlineMulti,
+          ws,
+          kb: sharedKb,
+          findings,
+          llm: synthLlm,
+          engineSession,
+          referenceDateIso: refDate,
+          enablePrefetch: true,
+          enableCritic: false,
+        });
+        expect(multiRun.mode).toBe('level3_verified');
+        expect(mainCalls).toBe(1);
+        expect(seenDynamic).toContain('MULTI-YEAR MACRO HORIZON');
+        expect(seenDynamic).toContain('Multi-Year Varshaphala Strip');
+      } finally {
+        ws.close();
+      }
     });
   });
 });
