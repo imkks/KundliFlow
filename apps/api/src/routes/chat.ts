@@ -788,9 +788,9 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
           timing: Array.isArray(m.structured?.response?.timing) ? m.structured.response.timing : undefined,
         }));
 
-        // Skip analytical memory & chart compute completely on pure conceptual lane!
-        const isConceptualLane = preRoute.lane === 'conceptual';
-        if (!isConceptualLane && !level1Data?.natal) {
+        // Skip analytical memory & chart compute completely on pure conceptual or conversational lanes!
+        const isNoChartLane = preRoute.lane === 'conceptual' || preRoute.lane === 'conversational';
+        if (!isNoChartLane && !level1Data?.natal) {
           c.error('Missing chart data (pass profileId or natal)', 400);
           return;
         }
@@ -800,7 +800,7 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
         );
         // Enterprise Hybrid Vector + FTS5 RRF memory retrieval (versioned by bundleVersion & TTL-filtered, <=650 tokens)
         const retrievedMemory =
-          !isConceptualLane && persistProfileId
+          !isNoChartLane && persistProfileId
             ? await appDb.retrieveHybridMemory(persistProfileId, preRoute.rewrittenQuery ?? question, {
                 topic: preRoute.topicId,
                 bundleVersion: profileBundleVersion,
@@ -815,12 +815,12 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
         const recalledEpisodicMemories = retrievedMemory.episodicTurns.map(
           (t) => `[${t.topic || 'past'} | ${t.createdAt.slice(0, 10)}] ${t.content}`,
         );
-        const threadScratchpad = !isConceptualLane
+        const threadScratchpad = !isNoChartLane
           ? formatScratchpadForPrompt(activeThread?.scratchpad)
           : undefined;
-        const sessionSummary = !isConceptualLane ? formatSessionSummaryForPrompt(activeSummary) : undefined;
+        const sessionSummary = !isNoChartLane ? formatSessionSummaryForPrompt(activeSummary) : undefined;
         const memoryRecallFn =
-          !isConceptualLane && persistProfileId
+          !isNoChartLane && persistProfileId
             ? async (recallQuery: string, limit: number = 5) => {
                 const hits = await appDb.vectorStore.search(persistProfileId, recallQuery, {
                   bundleVersion: profileBundleVersion,
@@ -841,7 +841,7 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
         let findings: Finding[] = [];
         let engineSession: EngineSession | undefined;
 
-        if (!isConceptualLane) {
+        if (!isNoChartLane) {
           // 15-minute Profile-Scoped Live Transit Bucket Cache (never mixes houseFromLagna/Moon/BAV across profiles!)
           const ayanamsaId = level1Data.natal.ayanamsa?.id ?? 'lahiri';
           const lagnaIdx = level1Data.natal.lagna?.signIndex ?? 0;
@@ -1001,12 +1001,16 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
               structured: result,
             });
 
-            // Persist compact Episodic Working/Thread Memory in SQLite (ignore self-downgraded conceptual turns)
-            const wasConceptual = preRoute.lane === 'conceptual' || result.mode === 'conceptual';
+            // Persist compact Episodic Working/Thread Memory in SQLite (ignore conceptual & conversational turns)
+            const wasNonChart =
+              preRoute.lane === 'conceptual' ||
+              preRoute.lane === 'conversational' ||
+              result.mode === 'conceptual' ||
+              result.mode === 'conversational';
             const prevSummary = activeSummary ?? {};
             const discussedSet = new Set<string>(Array.isArray(prevSummary.discussedTopics) ? prevSummary.discussedTopics : []);
             const activeTopic = result.activeSkills?.[0] ?? preRoute.topicId;
-            if (!wasConceptual && activeTopic && activeTopic !== 'conceptual') {
+            if (!wasNonChart && activeTopic && activeTopic !== 'conceptual') {
               discussedSet.add(activeTopic);
             }
             const userGoals: string[] = Array.isArray(prevSummary.userGoals) ? [...prevSummary.userGoals] : [];
@@ -1016,15 +1020,15 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
             }
 
             const nextSessionSummary = {
-              lastTopicId: wasConceptual ? prevSummary.lastTopicId : preRoute.topicId,
+              lastTopicId: wasNonChart ? prevSummary.lastTopicId : preRoute.topicId,
               lastActiveSkills:
-                wasConceptual
+                wasNonChart
                   ? prevSummary.lastActiveSkills
                   : result.activeSkills ?? [preRoute.primarySkill.id],
-              lastTimeframe: wasConceptual ? prevSummary.lastTimeframe : preRoute.timeframe,
+              lastTimeframe: wasNonChart ? prevSummary.lastTimeframe : preRoute.timeframe,
               lastTargetYear:
                 preRoute.entities.years[0] ??
-                (wasConceptual ? prevSummary.lastTargetYear : threadMemory?.lastTargetYear),
+                (wasNonChart ? prevSummary.lastTargetYear : threadMemory?.lastTargetYear),
               discussedTopics: Array.from(discussedSet).slice(-10),
               userGoals: userGoals.slice(-6),
               turnCount: Number(prevSummary.turnCount ?? 0) + 1,

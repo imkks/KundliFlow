@@ -919,7 +919,7 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
     it('pinpoints exact future Jupiter/Saturn sign ingresses and builds a strictly chronological 18-month Forward Timeline', async () => {
       const { ws, engineSession } = setupGoldenChart();
       try {
-        expect(PROMPT_VERSION).toBe('v6.0-agentic-editorial');
+        expect(PROMPT_VERSION).toBe('v6.2-lean-agentic');
 
         // 1. Real future slow-mover ingresses between 2026-12-01 and 2028-06-01
         const ingresses = await engineSession.getSlowTransitIngresses('2026-12-01', '2028-06-01');
@@ -2198,7 +2198,7 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
         expect(conceptualStatic).not.toContain('charak.yoga.chandra_kemadruma_bhanga');
         expect(conceptualDynamic).toContain('Classical Treatise Reference (Knowledge Layer)');
         expect(conceptualDynamic).toContain('charak.yoga.chandra_kemadruma_bhanga');
-        expect(conceptualDynamic).toContain('Writing Layer Voice & Depth (Guided Conceptual');
+        expect(conceptualDynamic).toContain('Writing Layer Voice (Guided Mode)');
 
         // 2. Deep timing query gets classical rules + worked exemplar_plan + Quant Writing Layer voice
         let deepDynamic = '';
@@ -2248,7 +2248,7 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
         expect(deepStatic).not.toContain('Method Blueprint Only');
         expect(deepDynamic).toContain('Classical Treatise Rules & Cancellations');
         expect(deepDynamic).toContain('Master Case Reasoning Pattern');
-        expect(deepDynamic).toContain('Writing Layer Voice & Depth (Deep / Quant Synthesis');
+        expect(deepDynamic).toContain('Writing Layer Voice (Quant / Deep Jyotish Mode)');
       } finally {
         fullKb.close();
         ws.close();
@@ -2453,7 +2453,7 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
         expect(res.metrics?.dedupedCalls).toBe(1);
         // Synthesis turn runs at warmer temperature than initial tool-calling turn
         expect(seenTemps[0]).toBe(0.35);
-        expect(seenTemps[1]).toBe(0.5);
+        expect(seenTemps[1]).toBe(0.45);
         // Answer preserves editorial ### headings cleanly
         expect(res.response.answer).toContain('### What\'s Driving This in Your Chart');
       } finally {
@@ -2585,6 +2585,65 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
       } finally {
         ws.close();
       }
+    });
+
+    it('routes non-astrology banter/insults ("you are stupid") via the Router LLM to conversational lane with 0 tools and 0 chart compute', async () => {
+      // 1. Router LLM (no brittle banter regex!) classifies casual banter / insults as conversational
+      let routerCalls = 0;
+      const routerLlm: LlmClient = {
+        async runAgentTurn() {
+          routerCalls++;
+          return { text: '{"intent":"conversational","isPersonal":false}' };
+        },
+      };
+      const routed = await routeQueryWithLlm('you are stupid', { llm: routerLlm, kb: sharedKb });
+      expect(routed.decision.lane).toBe('conversational');
+      expect(routed.decision.intent).toBe('conversational');
+      expect(routed.decision.plannerUsed).toBe(true);
+      expect(routerCalls).toBe(1);
+
+      // 2. runAgentQuery executes with ws=null, 0 tools exposed, 0 tool calls, and returns direct human reply
+      let exposedToolsCount = -1;
+      let capturedSystem = '';
+      const replyLlm: LlmClient = {
+        async runAgentTurn(ctx) {
+          exposedToolsCount = ctx.tools.length;
+          capturedSystem = ctx.systemPrompt;
+          return {
+            text: JSON.stringify({
+              responseType: 'conversational',
+              answer: 'Fair enough — if my last reply missed the mark, tell me what you actually want and I will keep it simple.',
+              because: [],
+              timing: [],
+              uncertainty: '',
+              reflect: '',
+              followUps: ['Give me a 2-line summary instead', 'Look at my career timing'],
+            }),
+          };
+        },
+      };
+
+      const res = await runAgentQuery({
+        question: 'you are stupid',
+        precomputedRoute: routed.decision,
+        ws: null as any,
+        kb: sharedKb,
+        findings: [],
+        llm: replyLlm,
+        enablePrefetch: true,
+        enableCritic: true,
+        enableSpecialists: true,
+      });
+
+      expect(res.mode).toBe('conversational');
+      expect(res.response.responseType).toBe('conversational');
+      expect(exposedToolsCount).toBe(0);
+      expect(res.metrics?.toolsExposedCount).toBe(0);
+      expect(res.metrics?.toolCalls).toBe(0);
+      expect(res.metrics?.prefetchedTools).toBeUndefined();
+      expect(res.metrics?.criticTriggered).toBe(false);
+      expect(capturedSystem).toContain('without calling tools');
+      expect(res.observedEvidenceIds).toEqual([]);
     });
   });
 });
