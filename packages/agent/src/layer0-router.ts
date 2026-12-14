@@ -6,6 +6,7 @@ import type { LlmClient, RouterResult } from './types.js';
 
 export type ExecutionLane =
   | 'greeting'
+  | 'conversational'
   | 'guardrail'
   | 'conceptual'
   | 'fast_lookup'
@@ -14,6 +15,7 @@ export type ExecutionLane =
   | 'ambiguous_llm_route';
 
 export type QueryIntent =
+  | 'conversational'
   | 'conceptual'
   | 'fast_lookup'
   | 'natal_portrait'
@@ -347,19 +349,20 @@ export interface LlmRouterOptions {
   timeoutMs?: number;
 }
 
-const ROUTER_SYSTEM_PROMPT = `You are the Lead Jyotish Query Router & Question Decomposer. Decrypt the user's real question, break multi-part queries into sub-questions, and tell the Compute Engine and Shastra Librarian what to fetch in ONE compact JSON object.
+const ROUTER_SYSTEM_PROMPT = `You are a Jyotish Query Router. Classify the user's intent so the backend only starts the astrology engine when needed.
 
 Intents:
-- "conceptual": General Vedic astrology education/definition NOT asking about the user's own chart (e.g. "What is Ashtakavarga?", "Can Jupiter in 7th delay marriage in general?"). NEVER pick conceptual if the user asks about their own life, says "my/me/I", asks about "next 6 months / 2027 / today", or says "explain more" in an active personal conversation.
-- "fast_lookup": Quick single-fact chart lookup ("What is my rising sign?", "Which dasha am I in?", "What's my sun sign?").
-- "natal_portrait": Personal chart analysis without asking for future dates ("How is my career/marriage foundation?", "Tell me about my strengths").
-- "timing_prediction": Personal timing, forecast, transit, dasha, Varshaphal, Muhurta, or "when / next year / next 6 months / 2027 / today".
-- "decision": Personal choice or "should I..." dilemma.
+- "conversational": Any non-astrology message, casual chat, banter, frustration, feedback about the assistant, or off-topic remark that does not ask for a chart reading or astrology explanation.
+- "conceptual": General Vedic astrology question not about the user's own chart.
+- "fast_lookup": Single-fact lookup from the user's chart.
+- "natal_portrait": Personal chart reading without a future timing focus.
+- "timing_prediction": Personal timing, forecast, transit, dasha, Varshaphal, or Muhurta question.
+- "decision": Personal choice or dilemma grounded in the user's chart.
 
-Available skill IDs: [${SKILL_CATALOG_COMPACT}]
+Skills: [${SKILL_CATALOG_COMPACT}]
 
-Respond ONLY with compact JSON:
-{"intent":"conceptual|fast_lookup|natal_portrait|timing_prediction|decision","isPersonal":true,"isFollowUp":false,"rewrittenQuery":"standalone question resolving pronouns/follow-ups","subQuestions":["optional 2-3 sub-questions ONLY if compound/multi-part, else []"],"kbQueries":["1-2 targeted Jyotish book concepts/rules/cancellations to fetch"],"primarySkill":"<skill_id>","secondarySkills":[],"timescale":"micro_daily|annual_window|macro_natal","targetYear":null}`;
+Respond ONLY with JSON:
+{"intent":"conversational|conceptual|fast_lookup|natal_portrait|timing_prediction|decision","isPersonal":true,"isFollowUp":false,"rewrittenQuery":"standalone question","subQuestions":[],"kbQueries":[],"primarySkill":"<skill_id>","secondarySkills":[],"timescale":"micro_daily|annual_window|macro_natal","targetYear":null}`;
 
 /**
  * Step 2: Single cheap LLM router call.
@@ -420,6 +423,7 @@ export async function refineRouteWithLlmPlanner(
 
     const parsedIntent = parsed.intent as QueryIntent | undefined;
     const validIntent: QueryIntent | undefined =
+      parsedIntent === 'conversational' ||
       parsedIntent === 'conceptual' ||
       parsedIntent === 'fast_lookup' ||
       parsedIntent === 'natal_portrait' ||
@@ -446,6 +450,24 @@ export async function refineRouteWithLlmPlanner(
           .filter((s: string) => s.length >= 2)
           .slice(0, 3)
       : undefined;
+
+    // Pure conversational / off-topic / banter / assistant-feedback lane (0ms chart CPU, 0 tools)
+    if (validIntent === 'conversational') {
+      return {
+        decision: {
+          ...base,
+          lane: 'conversational',
+          intent: 'conversational',
+          riskClass: 'greeting',
+          isPersonal: false,
+          isFollowUp: parsedIsFollowUp,
+          rewrittenQuery: rewrittenQuery ?? base.rewrittenQuery,
+          confidence: 0.96,
+          plannerUsed: true,
+        },
+        usage: turn.usage,
+      };
+    }
 
     // Pure conceptual classification (0ms chart CPU)
     if (validIntent === 'conceptual' && parsedIsPersonal !== true) {

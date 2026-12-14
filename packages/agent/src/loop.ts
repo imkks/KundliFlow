@@ -11,6 +11,7 @@ import {
 } from '@astro/tools';
 import {
   CONCEPTUAL_SYSTEM_PROMPT,
+  CONVERSATIONAL_SYSTEM_PROMPT,
   DEEP_AGENT_SYSTEM_PROMPT,
   PROMPT_VERSION,
   buildDeepAgentSystemPrompt,
@@ -855,6 +856,9 @@ function selectToolsForTurn(
   const filterMem = (list: ToolDefinition[]) =>
     hasMemoryRecall ? list : list.filter((t) => t.name !== 'recall_memory');
 
+  if (lane === 'conversational') {
+    return [];
+  }
   if (lane === 'conceptual') {
     return filterMem(DEEP_AGENT_TOOLS.filter((t) => t.name === 'search_knowledge'));
   }
@@ -1169,15 +1173,12 @@ async function runAdversarialCritic(opts: {
     )
     .join('\n');
 
-  const criticPrompt = `You are a strict Senior Jyotish Accuracy Auditor & UX Editor reviewing a draft AI response before it reaches the user.
-Audit against 7 criteria:
-1. Omission & KB Exception Check: Did the draft ignore any MUST_DISCLOSE contradiction, chart-triggered Shastra cancellation (Bhanga/Neecha-Bhanga/Manahoo/Shoola AK shield/Dwi-Janma), Lagna/Dasha quirk, or 3-Plane disconnect?
-2. Subordination & Overclaiming Check: Does the confidence/verdict match the deterministic Convergence Matrix (no overpromising from Varshaphal when Natal Promise/Dashas are weak)?
-3. Timescale & Logic Check: Did it respect functional roles (never calling Yogakaraka malefic, never recommending malefic gemstones) and PVR Ch. 33 timescale matching?
-4. Grounding Check: Every planet, sign, date, and evidenceId in revisedAnswer MUST stay strictly within observed evidence.
-5. Timeline Specificity Audit: If the user asked a future/timing/decision question and observed evidence contains exact TIMELINE PHASE or Sign Ingress dates, ensure concrete windows appear in "timing" and the narrative states what shifts.
-6. Anti-Fluff & Modernization Audit: If the draft relies on generic horoscope clichés OR archaic fatalistic textbook phrasing ("destitution, humiliation, widowhood") instead of naming the chart's actual Engine vs. Brake in modern psychological terms, sharpen it cleanly without inventing facts.
-7. Depth, Engagement & Editorial Structure Audit: Ensure "answer" is genuinely insightful, warm, specific to this chart, and formatted cleanly with short paragraphs and optional "###" micro-headings (do NOT shrink rich readings into terse 2-sentence stubs, and break up any dense wall of text). Ensure "headline", "verdict", and "highlights" ("engine", "brake", "nextMove") are vivid and concrete.
+  const criticPrompt = `You are a Senior Jyotish Accuracy Auditor & Editor reviewing a draft response before display.
+Audit against 4 principles:
+1. Accuracy & Omissions: Flag missed critical disclosures, Bhanga cancellations, functional-role errors, rule-unsafe remedies, or overclaiming beyond the Convergence Matrix.
+2. Strict Grounding: Keep every planet, sign, date, and evidenceId strictly within observed evidence.
+3. Plain-English Simplicity: Keep "answer" concise, warm, and easy to read in plain everyday English (2–3 short paragraphs, ~80–140 words, no ### header walls or jargon dumps). Place all technical astrological proof cleanly inside "because[]".
+4. Modern Constructive Voice: Replace any generic clichés or fatalistic phrasing with specific, grounded insight.
 
 Respond ONLY with JSON:
 {"approved": true|false, "flaws": ["..."], "revisedAnswer": <only include full ComposedAnswer JSON if approved=false>}`;
@@ -1400,7 +1401,8 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
     accumulateUsage(refined.usage);
   }
 
-  const maxTurns = deep ? 10 : 7;
+  const isNoChartLane = routeDecision.lane === 'conceptual' || routeDecision.lane === 'conversational';
+  const maxTurns = routeDecision.lane === 'conversational' ? 2 : deep ? 10 : 7;
   const server = new ToolServer(ws, kb, { maxSteps: maxTurns * 4 + 4, maxTokens: 20000 }, engineSession);
 
   const activeSkillIds = new Set<string>([
@@ -1408,18 +1410,17 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
     ...routeDecision.secondarySkills.map((s) => s.id),
   ]);
 
-  const skillBriefing =
-    routeDecision.lane === 'conceptual'
-      ? ''
-      : renderActiveSkillBriefing(
-          {
-            primarySkill: routeDecision.primarySkill,
-            secondarySkills: routeDecision.secondarySkills,
-            timescale: routeDecision.timescale,
-            matchedBy: routeDecision.plannerUsed ? 'keyword_override' : 'topic_map',
-          },
-          routeDecision.timeframe,
-        );
+  const skillBriefing = isNoChartLane
+    ? ''
+    : renderActiveSkillBriefing(
+        {
+          primarySkill: routeDecision.primarySkill,
+          secondarySkills: routeDecision.secondarySkills,
+          timescale: routeDecision.timescale,
+          matchedBy: routeDecision.plannerUsed ? 'keyword_override' : 'topic_map',
+        },
+        routeDecision.timeframe,
+      );
 
   emitTrace(
     'trace',
@@ -1460,7 +1461,7 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
   const dynamicBlocks: string[] = [];
   let orientationImmutableSnippet = '';
 
-  if (routeDecision.lane !== 'conceptual' && ws) {
+  if (!isNoChartLane && ws) {
     const orientationCard = buildChartOrientationCard(ws, engineSession, referenceDateIso);
     server.seedObservedEvidence(orientationCard.seededFactIds, orientationCard.seededCorpusLines);
     orientationImmutableSnippet = orientationCard.immutableNatalText;
@@ -1539,8 +1540,8 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
       if (convLines) {
         dynamicBlocks.push(
           isNatalPortrait
-            ? `## Pre-Computed Natal Promise Dossier (Starting Anchor — Already Grounded)\n${convLines}\n(Natal portrait focus: explore D1+Varga promise, 3-Plane reality vs perception, and structural strengths/blocks. Freely call additional tools — Vargas, Argala, BNN, Journal/Life Events, or active Dasha context — whenever the chart reveals a meaningful thread worth deeper inspection.)`
-            : `## Pre-Computed Deterministic Convergence & Chronological Timeline Dossier (Starting Anchor — Already Grounded)\n${convLines}\n(Note: TIMELINE PHASE IDs above are already seeded as valid timing windowIds, and any dates fetched via inspect_dashas, inspect_precision_transits, inspect_varshaphal, or inspect_muhurta are also seeded automatically. Use up to 5 chronological phases in "timing" and tell the overarching narrative arc in "answer". Freely investigate deeper into Vargas, Argala, BNN, SBC, monthly Varshaphal, remedies, or journal/life-event correlations whenever your reading of the chart suggests a deeper angle.)`,
+            ? `## Pre-Computed Natal Promise Dossier (Already Grounded)\n${convLines}`
+            : `## Pre-Computed Convergence & Timeline Dossier (Already Grounded)\n${convLines}`,
         );
       }
       if (secConvOut && secondarySkill) {
@@ -1600,7 +1601,7 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
   // Stage 1b: Subordinate A (Chart-Signature Extractor) + Subordinate B (Shastra Librarian)
   // Cache-safe dynamic block (<= 550 tokens) — never mutates Tier-1/Tier-2 KV prefix
   const chartSignatures =
-    routeDecision.lane !== 'conceptual' && enablePrefetch && routeDecision.lane !== 'fast_lookup'
+    !isNoChartLane && enablePrefetch && routeDecision.lane !== 'fast_lookup'
       ? extractActiveChartSignatures({
           ws,
           engineSession,
@@ -1612,7 +1613,9 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
       : [];
 
   const shastraReport =
-    routeDecision.lane === 'conceptual' || (enablePrefetch && routeDecision.lane !== 'fast_lookup')
+    routeDecision.lane === 'conversational'
+      ? null
+      : routeDecision.lane === 'conceptual' || (enablePrefetch && routeDecision.lane !== 'fast_lookup')
       ? runShastraLibrarian({
           kb,
           question,
@@ -1655,7 +1658,7 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
   // Stage 1b-2: Subordinate C (Parallel Flash Domain Specialist Analysts — ONLY on deep / compound multi-domain queries)
   const shouldDelegateSpecialists =
     enableSpecialists &&
-    routeDecision.lane !== 'conceptual' &&
+    !isNoChartLane &&
     routeDecision.lane !== 'fast_lookup' &&
     !signal?.aborted &&
     routeDecision.secondarySkills.length > 0 &&
@@ -1686,14 +1689,16 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
 
   // Stage 1c: Writing Layer Voice & Depth Guidance (kept in dynamicBlocks so Tier-1/Tier-2 KV prefix remains invariant)
   const effectiveWritingDepth: WritingDepth = depth ?? (deep ? 'detailed' : 'standard');
-  dynamicBlocks.push(
-    buildWritingLayerGuidance(
-      effectiveWritingDepth,
-      routeDecision.lane === 'conceptual',
-      routeDecision.lane,
-      deep,
-    ),
-  );
+  if (routeDecision.lane !== 'conversational') {
+    dynamicBlocks.push(
+      buildWritingLayerGuidance(
+        effectiveWritingDepth,
+        routeDecision.lane === 'conceptual',
+        routeDecision.lane,
+        deep,
+      ),
+    );
+  }
 
   // Inject 4-Tier Enterprise Memory (Working Scratchpad + Semantic Episodic Recall + Analytical Verdicts + Preferences)
   if (threadScratchpad) {
@@ -1727,11 +1732,17 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
   }
 
   const staticSystemPrompt =
-    routeDecision.lane === 'conceptual' ? CONCEPTUAL_SYSTEM_PROMPT : DEEP_AGENT_SYSTEM_PROMPT;
+    routeDecision.lane === 'conversational'
+      ? CONVERSATIONAL_SYSTEM_PROMPT
+      : routeDecision.lane === 'conceptual'
+      ? CONCEPTUAL_SYSTEM_PROMPT
+      : DEEP_AGENT_SYSTEM_PROMPT;
   const profileSystemContext = profileBlocks.length > 0 ? profileBlocks.join('\n\n') : undefined;
   const dynamicSystemContext = dynamicBlocks.join('\n\n');
   const systemPrompt =
-    routeDecision.lane === 'conceptual'
+    routeDecision.lane === 'conversational'
+      ? CONVERSATIONAL_SYSTEM_PROMPT
+      : routeDecision.lane === 'conceptual'
       ? dynamicSystemContext
         ? `${CONCEPTUAL_SYSTEM_PROMPT}\n\n${dynamicSystemContext}`
         : CONCEPTUAL_SYSTEM_PROMPT
@@ -1829,9 +1840,11 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
         };
       }
 
-      // Genuine plain prose (not JSON): allow only for conceptual or 0-evidence conversational replies
+      // Genuine plain prose (not JSON): allow only for conversational, conceptual, or 0-evidence replies
       const fallbackType: ComposedAnswer['responseType'] =
-        routeDecision.lane === 'conceptual'
+        routeDecision.lane === 'conversational'
+          ? 'conversational'
+          : routeDecision.lane === 'conceptual'
           ? 'conceptual'
           : server.getObservedEvidence().ids.size === 0
           ? 'conversational'
@@ -1914,7 +1927,9 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
   const patchMaxTokens = readPositiveIntEnv('LLM_PATCH_MAX_TOKENS', 4096);
 
   const turnMaxTokens =
-    routeDecision.lane === 'conceptual' || routeDecision.lane === 'fast_lookup'
+    routeDecision.lane === 'conversational'
+      ? 1024
+      : routeDecision.lane === 'conceptual' || routeDecision.lane === 'fast_lookup'
       ? conceptualMaxTokens
       : deep || routeDecision.lane === 'skill_compound' || routeDecision.lane === 'ambiguous_llm_route'
       ? deepMaxTokens
@@ -1963,13 +1978,15 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
       const turnToolChoice: 'auto' | 'none' | undefined =
         shouldForceSynthesisNow || (isPatchTurn && !allowToolRecoveryOnPatch) ? 'none' : undefined;
       const turnTemperature =
-        isPatchTurn && !allowToolRecoveryOnPatch
+        routeDecision.lane === 'conversational'
+          ? 0.6
+          : isPatchTurn && !allowToolRecoveryOnPatch
           ? 0.15
           : shouldForceSynthesisNow || routeDecision.lane === 'conceptual'
-          ? 0.55
+          ? 0.5
           : turn === 1 && !allowToolRecoveryOnPatch
           ? 0.35
-          : 0.5;
+          : 0.45;
 
       if (shouldForceSynthesisNow) {
         forcedSynthesisUsed = true;
@@ -1979,6 +1996,8 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
           content:
             'Tool budget or repeat limit reached. Do NOT request more tools. Synthesize your final grounded JSON response now using ONLY the tool outputs already observed above.',
         });
+      } else if (routeDecision.lane === 'conversational') {
+        emitTrace('trace', 'Replying directly without starting astrology engine…', turn);
       } else if (turn === 1) {
         emitTrace('trace', 'Analyzing grounded chart signals & picking targeted tools…', turn);
       } else if (!isPatchTurn) {
