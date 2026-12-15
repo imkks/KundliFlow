@@ -127,25 +127,42 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build Thin Frontend (@astro/web)
+      - name: Build SEO Site (@astro/site)
         env:
-          VITE_BASE_PATH: /
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || vars.VITE_API_URL || 'http://localhost:8787' }}
+          VITE_API_URL: ${{ vars.VITE_API_BASE_URL || vars.VITE_API_URL || 'http://localhost:8787' }}
+        run: |
+          echo "Building SEO site with API URL: $VITE_API_BASE_URL"
+          pnpm --filter @astro/site build
+
+      - name: Build Thin Frontend (@astro/web at /app/)
+        env:
+          VITE_BASE_PATH: /app/
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || vars.VITE_API_URL || 'http://localhost:8787' }}
           VITE_API_URL: ${{ vars.VITE_API_BASE_URL || vars.VITE_API_URL || 'http://localhost:8787' }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID || '' }}
           VITE_GOOGLE_MAPS_API_KEY: ${{ secrets.VITE_GOOGLE_MAPS_API_KEY || vars.VITE_GOOGLE_MAPS_API_KEY || '' }}
         run: |
-          echo "Building frontend with API URL: $VITE_API_BASE_URL"
+          echo "Building Observatory web app with API URL: $VITE_API_BASE_URL"
           pnpm --filter @astro/web build
 
       - name: Verify ultra-light frontend (0 WASM bundles)
         run: |
-          if ls apps/web/dist/assets/*.wasm 1> /dev/null 2>&1; then
+          if ls apps/web/dist/assets/*.wasm 1> /dev/null 2>&1 || ls apps/site/dist/assets/*.wasm 1> /dev/null 2>&1; then
             echo "ERROR: WASM ephemeris leaked into frontend bundle!"
             exit 1
           fi
-          echo "Verified: 0 WASM files in apps/web/dist/assets/"
-          ls -lh apps/web/dist/assets/
+          echo "Verified: 0 WASM files in apps/web/dist/assets/ and apps/site/dist/assets/"
+          ls -lh apps/site/dist/assets/ apps/web/dist/assets/
+
+      - name: Assemble unified GitHub Pages directory (astoraya.com + /app/)
+        run: |
+          rm -rf dist-pages
+          mkdir -p dist-pages/app
+          cp -R apps/site/dist/* dist-pages/
+          cp -R apps/web/dist/* dist-pages/app/
+          rm -f dist-pages/app/CNAME
+          ls -la dist-pages dist-pages/app
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
@@ -153,7 +170,7 @@ jobs:
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: apps/web/dist
+          path: dist-pages
 
   # 3. Deploy to GitHub Pages (Separate job ensures artifact metadata is fully indexed)
   deploy-pages:

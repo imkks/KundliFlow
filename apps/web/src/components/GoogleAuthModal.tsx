@@ -124,7 +124,7 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({ open, onClose,
         </button>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <img src="/astoraya-icon.svg" alt="Astoraya" width={38} height={38} style={{ borderRadius: 10 }} />
+          <img src={`${(import.meta as any).env?.BASE_URL || '/'}astoraya-icon.svg`} alt="Astoraya" width={38} height={38} style={{ borderRadius: 10 }} />
           <div>
             <h2 className="serif-title" style={{ margin: 0, fontSize: 18, color: 'var(--text-main)' }}>
               Sign in to Astoraya

@@ -1,0 +1,329 @@
+import React from 'react';
+import { Sparkles, ArrowRight, ShieldCheck } from 'lucide-react';
+import { SiteLayout } from '../components/SiteLayout.tsx';
+import { buildAppHref } from '../config.ts';
+import {
+  NAKSHATRA_GUIDES,
+  YOGA_GUIDES,
+  type NakshatraGuideEntry,
+  type YogaGuideEntry,
+} from '../data/jyotishCatalog.ts';
+
+export const NakshatraIndexPage: React.FC = () => {
+  return (
+    <SiteLayout activePath="/nakshatras/">
+      <div className="site-container">
+        <nav className="breadcrumbs" aria-label="Breadcrumb">
+          <a href="/">Home</a>
+          <span>/</span>
+          <span>Nakshatras</span>
+        </nav>
+
+        <header style={{ marginBottom: 28 }}>
+          <div className="eyebrow">27 Vedic Lunar Mansions</div>
+          <h1 className="serif-title" style={{ fontSize: 38, color: 'var(--gold)', marginTop: 6 }}>
+            Nakshatra &amp; Pada Reference Guide
+          </h1>
+          <p style={{ fontSize: 16, color: 'var(--text-secondary)', marginTop: 8, maxWidth: 700 }}>
+            Explore zodiacal spans, planetary rulers, deities, Avakahada classifications, Navamsha Padas, and traditional naming syllables across all 27 Nakshatras.
+          </p>
+        </header>
+
+        <div className="grid-3">
+          {NAKSHATRA_GUIDES.map((n) => (
+            <a key={n.slug} href={`/nakshatras/${n.slug}/`} className="card" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
+                <span className="badge badge-teal">#{n.index + 1} · {n.lord}</span>
+                <span style={{ color: 'var(--text-muted)' }}>{n.gana} · {n.nadi}</span>
+              </div>
+              <h2 className="serif-title" style={{ fontSize: 22, color: 'var(--text-main)', marginTop: 4 }}>{n.name}</h2>
+              <div style={{ fontSize: 12.5, color: 'var(--gold)' }}>{n.rashiSpan}</div>
+              <p style={{ fontSize: 13.5, color: 'var(--text-secondary)', flex: 1 }}>{n.summary}</p>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                Padas: {n.padas.join(' · ')}
+              </div>
+            </a>
+          ))}
+        </div>
+      </div>
+    </SiteLayout>
+  );
+};
+
+export const NakshatraDetailPage: React.FC<{ nak: NakshatraGuideEntry }> = ({ nak }) => {
+  const aiPrompt = `Explain ${nak.name} Nakshatra traits, Pada ${nak.padas.join('/')} nuances, and how planets in ${nak.name} behave in my birth chart.`;
+  return (
+    <SiteLayout activePath={`/nakshatras/${nak.slug}/`}>
+      <div className="site-container" style={{ maxWidth: 860 }}>
+        <nav className="breadcrumbs" aria-label="Breadcrumb">
+          <a href="/">Home</a>
+          <span>/</span>
+          <a href="/nakshatras/">Nakshatras</a>
+          <span>/</span>
+          <span>{nak.name}</span>
+        </nav>
+
+        <header style={{ marginBottom: 22 }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+            <span className="badge badge-teal">Nakshatra #{nak.index + 1}</span>
+            <span className="badge badge-gold">Lord: {nak.lord}</span>
+            <span className="badge">Deity: {nak.deity}</span>
+          </div>
+          <h1 className="serif-title" style={{ fontSize: 38, color: 'var(--text-main)' }}>
+            {nak.name} Nakshatra — Meaning, 4 Padas &amp; Compatibility
+          </h1>
+          <p style={{ fontSize: 15, color: 'var(--gold)', marginTop: 6 }}>
+            {nak.rashiSpan} · Symbol: {nak.symbol}
+          </p>
+        </header>
+
+        <aside className="quick-answer-box">
+          <div className="eyebrow" style={{ marginBottom: 4 }}>Quick Reference</div>
+          <p style={{ margin: 0, fontSize: 15, color: 'var(--text-main)' }}>{nak.summary}</p>
+        </aside>
+
+        <div className="card" style={{ marginBottom: 22 }}>
+          <h2 className="serif-title" style={{ fontSize: 22, color: 'var(--gold)', marginBottom: 10 }}>
+            Avakahada Attributes &amp; Classification
+          </h2>
+          <table className="data-table" style={{ margin: 0 }}>
+            <tbody>
+              <tr><th>Planetary Ruler (Vimshottari)</th><td>{nak.lord}</td></tr>
+              <tr><th>Presiding Deity</th><td>{nak.deity}</td></tr>
+              <tr><th>Gana (Temperament)</th><td>{nak.gana}</td></tr>
+              <tr><th>Nadi (Constitution)</th><td>{nak.nadi}</td></tr>
+              <tr><th>Yoni Animal</th><td>{nak.yoni}</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div className="card" style={{ marginBottom: 22 }}>
+          <h2 className="serif-title" style={{ fontSize: 22, color: 'var(--gold)', marginBottom: 10 }}>
+            All 4 Padas (Navamsha &amp; Baby Naming Aksharas)
+          </h2>
+          <table className="data-table" style={{ margin: 0 }}>
+            <thead>
+              <tr>
+                <th>Pada (Quarter)</th>
+                <th>Navamsha Sign (D9)</th>
+                <th>Naming Syllable (Akshara)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[0, 1, 2, 3].map((idx) => (
+                <tr key={idx}>
+                  <td><strong>Pada {idx + 1}</strong></td>
+                  <td>{nak.navamshaPadas[idx]}</td>
+                  <td style={{ fontFamily: 'var(--font-mono)', color: 'var(--teal)' }}>{nak.padas[idx]}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="grid-2" style={{ marginBottom: 26 }}>
+          <div className="card">
+            <h3 className="serif-title" style={{ fontSize: 19, color: 'var(--gold)', marginBottom: 6 }}>Career &amp; Skills</h3>
+            <p style={{ fontSize: 14, color: 'var(--text-secondary)' }}>{nak.careerThemes}</p>
+          </div>
+          <div className="card">
+            <h3 className="serif-title" style={{ fontSize: 19, color: 'var(--teal)', marginBottom: 6 }}>Relationships &amp; Compatibility</h3>
+            <p style={{ fontSize: 14, color: 'var(--text-secondary)' }}>{nak.relationshipThemes}</p>
+          </div>
+        </div>
+
+        <div className="card card-gold" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 14 }}>
+          <div>
+            <div className="eyebrow">Check Your Birth Nakshatra</div>
+            <div className="serif-title" style={{ fontSize: 21, color: 'var(--text-main)', marginTop: 4 }}>
+              Find your exact Janma Nakshatra &amp; Pada or ask AI Kundli
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <a href="/tools/free-kundli/" className="btn btn-outline">Free Kundli Calculator</a>
+            <a href={buildAppHref({ tab: 'ask', prompt: aiPrompt })} className="btn btn-primary">
+              <Sparkles size={14} /> Ask AI Kundli <ArrowRight size={14} />
+            </a>
+          </div>
+        </div>
+      </div>
+    </SiteLayout>
+  );
+};
+
+export const YogaIndexPage: React.FC = () => {
+  return (
+    <SiteLayout activePath="/yogas/">
+      <div className="site-container">
+        <nav className="breadcrumbs" aria-label="Breadcrumb">
+          <a href="/">Home</a>
+          <span>/</span>
+          <span>Yogas &amp; Doshas</span>
+        </nav>
+
+        <header style={{ marginBottom: 28 }}>
+          <div className="eyebrow">Classical Parashari &amp; Bhanga Encyclopedia</div>
+          <h1 className="serif-title" style={{ fontSize: 38, color: 'var(--gold)', marginTop: 6 }}>
+            Vedic Yogas &amp; Dosha Cancellations
+          </h1>
+          <p style={{ fontSize: 16, color: 'var(--text-secondary)', marginTop: 8, maxWidth: 700 }}>
+            Understand exact house, sign, and aspect formation rules alongside classical cancellation exceptions—free from fearmongering.
+          </p>
+        </header>
+
+        <div className="grid-2">
+          {YOGA_GUIDES.map((y) => (
+            <a key={y.slug} href={`/yogas/${y.slug}/`} className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span className={`badge ${y.category === 'Dosha' ? 'badge-amber' : 'badge-teal'}`}>{y.category}</span>
+                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{y.planets}</span>
+              </div>
+              <h2 className="serif-title" style={{ fontSize: 22, color: 'var(--text-main)' }}>{y.name}</h2>
+              <p style={{ fontSize: 13.5, color: 'var(--text-secondary)', flex: 1 }}>{y.rule}</p>
+              <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--gold)' }}>Read rule &amp; Bhanga checks →</span>
+            </a>
+          ))}
+        </div>
+      </div>
+    </SiteLayout>
+  );
+};
+
+export const YogaDetailPage: React.FC<{ yoga: YogaGuideEntry }> = ({ yoga }) => {
+  return (
+    <SiteLayout activePath={`/yogas/${yoga.slug}/`}>
+      <div className="site-container" style={{ maxWidth: 840 }}>
+        <nav className="breadcrumbs" aria-label="Breadcrumb">
+          <a href="/">Home</a>
+          <span>/</span>
+          <a href="/yogas/">Yogas &amp; Doshas</a>
+          <span>/</span>
+          <span>{yoga.name}</span>
+        </nav>
+
+        <header style={{ marginBottom: 22 }}>
+          <span className={`badge ${yoga.category === 'Dosha' ? 'badge-amber' : 'badge-teal'}`}>{yoga.category}</span>
+          <h1 className="serif-title" style={{ fontSize: 36, color: 'var(--text-main)', marginTop: 10 }}>
+            {yoga.name}
+          </h1>
+          <p style={{ fontSize: 14, color: 'var(--gold)', marginTop: 6 }}>
+            Participating Factors: {yoga.planets}
+          </p>
+        </header>
+
+        <aside className="quick-answer-box">
+          <div className="eyebrow" style={{ marginBottom: 5 }}>Formation Rule</div>
+          <p style={{ margin: 0, fontSize: 15, color: 'var(--text-main)' }}>{yoga.rule}</p>
+        </aside>
+
+        <div className="prose">
+          <h2>Classical Interpretation</h2>
+          <p>{yoga.interpretation}</p>
+
+          <h2>Cancellations, Nuance &amp; Bhanga Rules</h2>
+          <p>{yoga.cancellation}</p>
+        </div>
+
+        <div className="card card-gold" style={{ marginTop: 28, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 14 }}>
+          <div>
+            <div className="eyebrow">Check Your Birth Chart</div>
+            <div className="serif-title" style={{ fontSize: 21, color: 'var(--text-main)', marginTop: 4 }}>
+              Run a deterministic audit or ask AI Kundli
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <a href={yoga.toolHref} className="btn btn-outline">Check Free Now</a>
+            <a href={buildAppHref({ tab: 'ask', prompt: yoga.aiPrompt })} className="btn btn-primary">
+              <Sparkles size={14} /> Ask AI Kundli <ArrowRight size={14} />
+            </a>
+          </div>
+        </div>
+      </div>
+    </SiteLayout>
+  );
+};
+
+export const MethodologyPage: React.FC = () => {
+  return (
+    <SiteLayout activePath="/methodology/">
+      <div className="site-container" style={{ maxWidth: 860 }}>
+        <nav className="breadcrumbs" aria-label="Breadcrumb">
+          <a href="/">Home</a>
+          <span>/</span>
+          <span>Methodology</span>
+        </nav>
+
+        <header style={{ marginBottom: 24 }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }} className="badge badge-teal">
+            <ShieldCheck size={14} /> Transparent Jyotish Engineering
+          </div>
+          <h1 className="serif-title" style={{ fontSize: 38, color: 'var(--gold)', marginTop: 10 }}>
+            Calculation Standards, Ephemeris &amp; Ethics
+          </h1>
+          <p style={{ fontSize: 16, color: 'var(--text-secondary)', marginTop: 8 }}>
+            Astoraya separates exact astronomical computation from classical rule evaluation and evidence-verified AI synthesis—never guessing degrees or generating fear-based upsells.
+          </p>
+        </header>
+
+        <div className="prose">
+          <h2>1. Astronomical &amp; Ephemeris Pipeline</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>Parameter</th>
+                <th>Astoraya Default Standard</th>
+                <th>Supported Alternatives</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Ephemeris Core</strong></td>
+                <td>Swiss Ephemeris WASM (server-computed)</td>
+                <td>Astronomy Engine fallback</td>
+              </tr>
+              <tr>
+                <td><strong>Ayanamsha</strong></td>
+                <td>Chitra Paksha (Lahiri)</td>
+                <td>KP New, KP Old, B.V. Raman, Yukteshwar</td>
+              </tr>
+              <tr>
+                <td><strong>Lunar Nodes</strong></td>
+                <td>Mean Node (Rahu/Ketu)</td>
+                <td>Evaluated consistently across D1–D60</td>
+              </tr>
+              <tr>
+                <td><strong>House Systems</strong></td>
+                <td>Whole-Sign Parashari Bhava</td>
+                <td>Sripati Bhava Chalit &amp; KP Placidus Cusps</td>
+              </tr>
+              <tr>
+                <td><strong>Strength &amp; Timing</strong></td>
+                <td>6-fold Shadbala, Bhinna/Sarva Ashtakavarga, Vimshottari (3-level)</td>
+                <td>Yogini Dasha, Jaimini Chara Dasha, Tajaka Varshaphal</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <h2>2. Classical Texts &amp; Rule Architecture</h2>
+          <p>
+            Our deterministic rule layer evaluates over 570 structured Parashari, Arudha/Argala, K.N. Rao, and Tajaka rules against your in-memory chart workspace before AI synthesis begins. Every AI Kundli explanation verifies citation IDs against observed tool outputs so planetary positions and house lordships remain strictly grounded.
+          </p>
+
+          <h2>3. Ethical Jyotish Standards</h2>
+          <ul>
+            <li>No fatalistic predictions regarding death, severe calamity, or medical diagnoses.</li>
+            <li>Mandatory Bhanga (cancellation) verification alongside Dosha flags such as Mangal Dosha, Kaal Sarp, and Nadi Dosha.</li>
+            <li>Zero fear-based gemstone or paid ritual upsells.</li>
+          </ul>
+        </div>
+
+        <div style={{ marginTop: 28, display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+          <a href="/tools/free-kundli/" className="btn btn-outline">Test Free Kundli Engine</a>
+          <a href={buildAppHref({ tab: 'ask' })} className="btn btn-primary">
+            <Sparkles size={14} /> Open AI Kundli <ArrowRight size={14} />
+          </a>
+        </div>
+      </div>
+    </SiteLayout>
+  );
+};

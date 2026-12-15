@@ -52,6 +52,7 @@ import { registerProfileRoutes } from './routes/profiles.js';
 import { registerReadingRoutes } from './routes/reading.js';
 import { registerChatRoutes } from './routes/chat.js';
 import { registerJournalRoutes } from './routes/journal.js';
+import { registerPublicToolRoutes } from './routes/publicTools.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '../../..');
@@ -68,12 +69,14 @@ function canAccessProfile(profile: { userId?: string | null } | null, authUser: 
   return Boolean(authUser && authUser.sub === profile.userId);
 }
 
-export function createApiServer() {
-  const appDb = createAppDatabase(DB_PATH);
+export function createApiRequestHandler(opts?: { dbPath?: string; kbDbPath?: string }) {
+  const dbPath = opts?.dbPath || process.env.DB_PATH || DB_PATH;
+  const kbDbPath = opts?.kbDbPath || process.env.KB_DB_PATH || KB_DB_PATH;
+  const appDb = createAppDatabase(dbPath);
   const strengthConfig = loadStrengthConfig(STRENGTH_PATH);
   const { rules, version } = loadAllRulesFromDir(RULES_DIR);
 
-  const kb = createKnowledgeBase(KB_DB_PATH);
+  const kb = createKnowledgeBase(kbDbPath);
   const kbSync = kb.syncContentDirectory(KB_DIR, TOPICS_PATH);
   console.log(
     `[API KB] Knowledge Layer ready (${kbSync.itemCount} vetted items, ${kbSync.topicCount} topics, ${
@@ -395,8 +398,13 @@ export function createApiServer() {
   registerReadingRoutes(router, context);
   registerChatRoutes(router, context);
   registerJournalRoutes(router, context);
+  registerPublicToolRoutes(router, context);
 
-  return http.createServer(router.handle);
+  return router.handle;
+}
+
+export function createApiServer() {
+  return http.createServer(createApiRequestHandler());
 }
 
 export function startServer(port = Number(process.env.PORT || 3001), dbPath = DB_PATH) {

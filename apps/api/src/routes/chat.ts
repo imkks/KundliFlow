@@ -14,6 +14,7 @@ import type { AppRouter } from '../router/router.js';
 import type { ServerContext } from '../types.js';
 import { emptyThreadScratchpad, type ThreadScratchpad } from '../db.js';
 import { schedulePostTurnMemoryExtraction } from '../memoryWorker.js';
+import { getClientIp } from '../utils/clientIp.js';
 
 const MAX_QUESTION_CHARS = 2000;
 const RATE_WINDOW_MS = 60_000;
@@ -186,8 +187,8 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
     workspaceLru.set(key, entry);
   };
 
-  const getClientKey = (c: { authUser: { sub: string } | null; req: { socket?: { remoteAddress?: string } } }) =>
-    c.authUser?.sub ? `user:${c.authUser.sub}` : `ip:${c.req.socket?.remoteAddress || 'local'}`;
+  const getClientKey = (c: { authUser: { sub: string } | null; req: any }) =>
+    c.authUser?.sub ? `user:${c.authUser.sub}` : `ip:${getClientIp(c.req)}`;
 
   // --- Threads & Q&A History (Backward-Compatible) ---
   router.get('/api/threads/:profileId', (c) => {
@@ -401,6 +402,10 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
 
   // --- Level 3 DeepAgent Ask Endpoint ---
   router.post('/api/ask', async (c) => {
+    if (process.env.REQUIRE_AUTH_FOR_ASK !== 'false' && !c.authUser) {
+      c.error('Sign in required to use AI Kundli.', 401);
+      return;
+    }
     const wantsSse = (c.req.headers.accept ?? '').includes('text/event-stream');
     const clientKey = getClientKey(c);
     const requestId = `req_${crypto.randomUUID()}`;

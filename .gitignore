@@ -1,5 +1,7 @@
 node_modules/
 dist/
+dist-ssg/
+dist-pages/
 *.tsbuildinfo
 .DS_Store
 coverage/

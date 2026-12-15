@@ -1,0 +1,203 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Readable } from 'node:stream';
+import { createApiRequestHandler } from '../src/server.js';
+import { getClientIp, SlidingWindowLimiter } from '../src/utils/clientIp.js';
+
+async function invokeHandler(
+  handler: ReturnType<typeof createApiRequestHandler>,
+  method: 'GET' | 'POST',
+  url: string,
+  body?: unknown,
+  headers: Record<string, string> = {},
+): Promise<{ status: number; headers: Record<string, any>; json: any }> {
+  const payload = body !== undefined ? JSON.stringify(body) : '';
+  const req = Readable.from(payload ? [Buffer.from(payload)] : []) as any;
+  req.method = method;
+  req.url = url;
+  req.headers = {
+    host: 'localhost',
+    ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+    ...headers,
+  };
+  req.socket = { remoteAddress: '127.0.0.1' };
+
+  let statusCode = 200;
+  const resHeaders: Record<string, any> = {};
+  const chunks: Buffer[] = [];
+  let finished!: () => void;
+  const done = new Promise<void>((resolve) => {
+    finished = resolve;
+  });
+
+  const res: any = {
+    headersSent: false,
+    writableEnded: false,
+    setHeader(k: string, v: any) {
+      resHeaders[k.toLowerCase()] = v;
+    },
+    writeHead(status: number, hdrs?: Record<string, any>) {
+      statusCode = status;
+      res.headersSent = true;
+      if (hdrs) {
+        for (const [k, v] of Object.entries(hdrs)) {
+          resHeaders[k.toLowerCase()] = v;
+        }
+      }
+    },
+    write(chunk: any) {
+      chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+    },
+    end(chunk?: any) {
+      if (chunk) {
+        chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+      }
+      res.writableEnded = true;
+      finished();
+    },
+  };
+
+  await handler(req, res);
+  await done;
+  const raw = Buffer.concat(chunks).toString('utf8');
+  return {
+    status: statusCode,
+    headers: resHeaders,
+    json: raw ? JSON.parse(raw) : null,
+  };
+}
+
+describe('Public SEO Tools API & AI Auth Gate', () => {
+  let tmpDir: string;
+  let handler: ReturnType<typeof createApiRequestHandler>;
+  const prevDbPath = process.env.DB_PATH;
+  const prevKbPath = process.env.KB_DB_PATH;
+  const prevRequireAuth = process.env.REQUIRE_AUTH_FOR_ASK;
+
+  beforeAll(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'astoraya-api-test-'));
+    const dbPath = path.join(tmpDir, 'app.db');
+    const kbDbPath = path.join(tmpDir, 'kb.sqlite');
+    process.env.REQUIRE_AUTH_FOR_ASK = 'true';
+    handler = createApiRequestHandler({ dbPath, kbDbPath });
+  });
+
+  afterAll(() => {
+    if (prevDbPath === undefined) delete process.env.DB_PATH;
+    else process.env.DB_PATH = prevDbPath;
+    if (prevKbPath === undefined) delete process.env.KB_DB_PATH;
+    else process.env.KB_DB_PATH = prevKbPath;
+    if (prevRequireAuth === undefined) delete process.env.REQUIRE_AUTH_FOR_ASK;
+    else process.env.REQUIRE_AUTH_FOR_ASK = prevRequireAuth;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('extracts X-Forwarded-For behind loopback reverse proxies and enforces sliding window', () => {
+    const req = {
+      socket: { remoteAddress: '127.0.0.1' },
+      headers: { 'x-forwarded-for': '203.0.113.42, 10.0.0.1' },
+    } as any;
+    expect(getClientIp(req)).toBe('203.0.113.42');
+
+    const directReq = {
+      socket: { remoteAddress: '198.51.100.8' },
+      headers: { 'x-forwarded-for': '1.2.3.4' },
+    } as any;
+    expect(getClientIp(directReq)).toBe('198.51.100.8');
+
+    const limiter = new SlidingWindowLimiter(10_000, 2);
+    expect(limiter.allow('ip1', 1000)).toBe(true);
+    expect(limiter.allow('ip1', 2000)).toBe(true);
+    expect(limiter.allow('ip1', 3000)).toBe(false);
+    expect(limiter.allow('ip1', 12_000)).toBe(true);
+  });
+
+  it('rejects unauthenticated requests to POST /api/ask with 401', async () => {
+    const res = await invokeHandler(handler, 'POST', '/api/ask', {
+      question: 'Tell me about my 10th house',
+    });
+    expect(res.status).toBe(401);
+    expect(res.json.error).toMatch(/Sign in required/i);
+  });
+
+  it('serves stateless /api/public/cities and /api/public/panchang without auth', async () => {
+    const cityRes = await invokeHandler(handler, 'GET', '/api/public/cities?q=Varan');
+    expect(cityRes.status).toBe(200);
+    expect(cityRes.json.cities.some((c: any) => c.id === 'varanasi')).toBe(true);
+
+    const pRes = await invokeHandler(
+      handler,
+      'GET',
+      '/api/public/panchang?date=2026-12-15&lat=28.6139&lon=77.209&tzId=Asia/Kolkata&cityName=New%20Delhi',
+    );
+    expect(pRes.status).toBe(200);
+    expect(pRes.json.panchang?.tithi?.name).toBeTruthy();
+    expect(pRes.json.inauspicious?.rahuKalam?.startFormatted).toMatch(/^\d{2}:\d{2}$/);
+    expect(pRes.json.inauspicious?.abhijitMuhurta?.startFormatted).toMatch(/^\d{2}:\d{2}$/);
+    expect(pRes.json.moon?.nakshatra).toBeTruthy();
+  });
+
+  it('computes stateless Kundli teaser and full Guest Preview without writing profiles to SQLite', async () => {
+    const payload = {
+      name: 'Golden Sample',
+      birthDate: '1998-09-07',
+      birthTime: '23:20:34',
+      cityName: 'Jamshedpur',
+      lat: 22.8,
+      lon: 86.166667,
+      tzId: 'Asia/Kolkata',
+      ayanamsa: 'lahiri',
+    };
+
+    const teaserRes = await invokeHandler(handler, 'POST', '/api/public/kundli', payload);
+    expect(teaserRes.status).toBe(200);
+    expect(teaserRes.json.mode).toBe('teaser');
+    expect(teaserRes.json.summary?.lagnaSign).toBeTruthy();
+    expect(Array.isArray(teaserRes.json.yogas)).toBe(true);
+    expect(teaserRes.json.yogas.some((y: any) => y.id === 'kuja_dosha')).toBe(true);
+
+    const fullRes = await invokeHandler(handler, 'POST', '/api/public/kundli', {
+      ...payload,
+      mode: 'full',
+    });
+    expect(fullRes.status).toBe(200);
+    expect(fullRes.json.mode).toBe('full');
+    expect(fullRes.json.level1Static?.natal?.grahas?.moon?.sign).toBeTruthy();
+    expect(fullRes.json.level2Static?.standard?.houses).toHaveLength(12);
+    expect(fullRes.json.todayPayload?.dayView?.hourlyScores).toHaveLength(24);
+
+    // Ensure health reports 0 saved profiles in SQLite
+    const healthRes = await invokeHandler(handler, 'GET', '/health');
+    expect(healthRes.json.profilesCount).toBe(0);
+  });
+
+  it('computes 36-point Kundli Milan Ashtakoota and Kuja Dosha comparison', async () => {
+    const res = await invokeHandler(handler, 'POST', '/api/public/kundli-milan', {
+      personA: {
+        name: 'Partner A',
+        birthDate: '1995-08-15',
+        birthTime: '09:30:00',
+        cityName: 'New Delhi',
+        lat: 28.6139,
+        lon: 77.209,
+        tzId: 'Asia/Kolkata',
+      },
+      personB: {
+        name: 'Partner B',
+        birthDate: '1996-11-22',
+        birthTime: '18:15:00',
+        cityName: 'Mumbai',
+        lat: 19.076,
+        lon: 72.8777,
+        tzId: 'Asia/Kolkata',
+      },
+    });
+    expect(res.status).toBe(200);
+    expect(res.json.ashtakoota?.maxPoints).toBe(36);
+    expect(res.json.ashtakoota?.kootas).toHaveLength(8);
+    expect(typeof res.json.ashtakoota?.totalPoints).toBe('number');
+    expect(res.json.mangalCompatibility?.note).toBeTruthy();
+  });
+});
