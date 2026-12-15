@@ -12,9 +12,9 @@ export const SiteLayout: React.FC<SiteLayoutProps> = ({ activePath = '/', childr
     { href: '/tools/free-kundli/', label: 'Free Kundli' },
     { href: '/tools/kundli-milan/', label: 'Kundli Milan' },
     { href: '/tools/panchang/', label: 'Panchang' },
+    { href: '/dasha/', label: 'Dashas' },
     { href: '/blog/', label: 'Blog' },
     { href: '/nakshatras/', label: 'Nakshatras' },
-    { href: '/yogas/', label: 'Yogas' },
   ];
 
   const aiHref = buildAppHref({ tab: 'ask' });
@@ -81,6 +81,9 @@ export const SiteLayout: React.FC<SiteLayoutProps> = ({ activePath = '/', childr
               <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 7 }}>
                 <li><a href="/tools/free-kundli/">Free Janam Kundli Generator</a></li>
                 <li><a href="/tools/kundli-milan/">Kundli Milan &amp; 36-Pt Gun Milan</a></li>
+                <li><a href="/tools/vimshottari-dasha/">Vimshottari Dasha Calculator</a></li>
+                <li><a href="/tools/nakshatra-finder/">Janma Nakshatra &amp; Rashi Finder</a></li>
+                <li><a href="/tools/baby-names/">Baby Names by Nakshatra &amp; Pada</a></li>
                 <li><a href="/tools/panchang/">Daily Panchang &amp; Rahu Kaal</a></li>
                 <li><a href="/tools/mangal-dosha/">Mangal Dosha &amp; Bhanga Checker</a></li>
                 <li><a href="/tools/sade-sati/">Shani Sade-Sati Calculator</a></li>
@@ -90,11 +93,17 @@ export const SiteLayout: React.FC<SiteLayoutProps> = ({ activePath = '/', childr
             <div>
               <div className="eyebrow" style={{ marginBottom: 10 }}>Knowledge &amp; Trust</div>
               <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 7 }}>
-                <li><a href="/blog/">Vedic Astrology Blog &amp; Research</a></li>
+                <li><a href="/blog/">Vedic Astrology Blog &amp; 2027 Rashifal</a></li>
+                <li><a href="/dasha/">81 Mahadasha–Antardasha Guides</a></li>
+                <li><a href="/kundli-matching/">729 Nakshatra Compatibility Pairs</a></li>
+                <li><a href="/vedic-astrology/planets/">108 Planet-in-House Guides</a></li>
+                <li><a href="/vedic-astrology/house-lords/">144 House-Lord Guides</a></li>
                 <li><a href="/nakshatras/">27 Nakshatras &amp; Pada Guide</a></li>
+                <li><a href="/case-studies/">Historical Kundli Case Studies</a></li>
                 <li><a href="/yogas/">Classical Yogas &amp; Doshas</a></li>
+                <li><a href="/panchang/">Daily Panchang by City</a></li>
                 <li><a href="/methodology/">Calculation Methodology &amp; Ephemeris</a></li>
-                <li><a href="/privacy.html">Privacy Policy</a> · <a href="/terms.html">Terms</a></li>
+                <li><a href="/privacy.html">Privacy Policy</a> · <a href="/terms.html">Terms</a> · <a href="/llms.txt">llms.txt</a></li>
               </ul>
             </div>
           </div>

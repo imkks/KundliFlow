@@ -8,14 +8,16 @@ function cap(s?: string | null): string {
   return s.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-export const DailyPanchangTool: React.FC = () => {
+export const DailyPanchangTool: React.FC<{ initialCity?: CityChoice }> = ({ initialCity }) => {
   const [dateStr, setDateStr] = useState(() => new Date().toISOString().slice(0, 10));
-  const [city, setCity] = useState<CityChoice>({
-    cityName: 'New Delhi, Delhi, IN',
-    lat: 28.6139,
-    lon: 77.209,
-    tzId: 'Asia/Kolkata',
-  });
+  const [city, setCity] = useState<CityChoice>(
+    initialCity ?? {
+      cityName: 'New Delhi, Delhi, IN',
+      lat: 28.6139,
+      lon: 77.209,
+      tzId: 'Asia/Kolkata',
+    },
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<any>(null);

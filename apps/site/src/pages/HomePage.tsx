@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sparkles, Compass, HeartHandshake, Sun, ShieldCheck, Orbit, BookOpen, ArrowRight } from 'lucide-react';
+import { Sparkles, Compass, HeartHandshake, Sun, ShieldCheck, Orbit, BookOpen, ArrowRight, Clock, Star, Baby } from 'lucide-react';
 import { SiteLayout } from '../components/SiteLayout.tsx';
 import { KundliSvg, buildPlacementsFromNatal } from '../components/KundliSvg.tsx';
 import { buildAppHref } from '../config.ts';
@@ -37,6 +37,24 @@ const FEATURED_TOOLS = [
     Icon: Sun,
   },
   {
+    href: '/tools/vimshottari-dasha/',
+    title: 'Vimshottari Dasha Timeline',
+    desc: 'Inspect your full 120-year Mahadasha, Antardasha & Pratyantar sequence straight from your birth Moon.',
+    Icon: Clock,
+  },
+  {
+    href: '/tools/nakshatra-finder/',
+    title: 'Janma Nakshatra & Rashi',
+    desc: 'Discover exact Moon Nakshatra, Pada 1–4, Navamsha sign, and Avakahada attributes with zero account.',
+    Icon: Star,
+  },
+  {
+    href: '/tools/baby-names/',
+    title: 'Baby Name by Nakshatra',
+    desc: 'Find traditional Sanskrit naming syllables (108 Aksharas) aligned with your newborn’s exact Pada.',
+    Icon: Baby,
+  },
+  {
     href: '/tools/mangal-dosha/',
     title: 'Mangal Dosha & Bhanga Checker',
     desc: 'Verify Lagna & Moon Kuja placement alongside classical BPHS & Muhurta Chintamani cancellation rules.',
@@ -56,14 +74,8 @@ export const HomePage: React.FC<{ posts: ParsedBlogPost[] }> = ({ posts }) => {
       <div className="site-container" style={{ display: 'flex', flexDirection: 'column', gap: 52 }}>
         {/* Hero */}
         <section
-          className="card card-gold"
-          style={{
-            padding: '36px 28px',
-            display: 'grid',
-            gridTemplateColumns: '1.25fr 0.9fr',
-            gap: 28,
-            alignItems: 'center',
-          }}
+          className="card card-gold hero-grid"
+          style={{ padding: '36px 28px' }}
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -141,7 +153,10 @@ export const HomePage: React.FC<{ posts: ParsedBlogPost[] }> = ({ posts }) => {
           </div>
 
           <div className="grid-2">
-            {posts.slice(0, 4).map((post) => (
+            {[posts.find((p) => p.frontmatter.slug.includes('2027')), posts[0], posts[2], posts[7]]
+              .filter((p): p is ParsedBlogPost => Boolean(p))
+              .slice(0, 4)
+              .map((post) => (
               <a key={post.frontmatter.slug} href={`/blog/${post.frontmatter.slug}/`} className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12, color: 'var(--teal)' }}>
                   <BookOpen size={13} />
@@ -161,21 +176,62 @@ export const HomePage: React.FC<{ posts: ParsedBlogPost[] }> = ({ posts }) => {
         </section>
 
         {/* Reference Hubs */}
-        <section className="grid-2">
-          <a href="/nakshatras/" className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div className="eyebrow">27 Lunar Mansions</div>
-            <h3 className="serif-title" style={{ fontSize: 22, color: 'var(--gold)' }}>Nakshatra &amp; Pada Reference</h3>
-            <p style={{ fontSize: 13.5, color: 'var(--text-secondary)' }}>
-              Explore ruling deities, Navamsha Padas, baby-naming syllables, Gana, Yoni, Nadi, and career patterns across all 27 Nakshatras.
-            </p>
-          </a>
-          <a href="/yogas/" className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div className="eyebrow">Parashari &amp; Dosha Rules</div>
-            <h3 className="serif-title" style={{ fontSize: 22, color: 'var(--gold)' }}>Yogas &amp; Dosha Cancellations</h3>
-            <p style={{ fontSize: 13.5, color: 'var(--text-secondary)' }}>
-              Exact formation criteria and classical cancellation (Bhanga) exceptions for Raja Yogas, Kuja Dosha, Kaal Sarp, and Kemadruma.
-            </p>
-          </a>
+        <section>
+          <div style={{ marginBottom: 18 }}>
+            <div className="eyebrow">1,150+ Deterministic Jyotish Guides &amp; Charts</div>
+            <h2 className="serif-title" style={{ fontSize: 28, color: 'var(--gold)', marginTop: 4 }}>
+              Encyclopedia by Planet, Dasha, Compatibility &amp; City
+            </h2>
+          </div>
+          <div className="grid-3" style={{ gap: 18 }}>
+            <a href="/vedic-astrology/planets/" className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div className="eyebrow">9 Grahas × 12 Houses (108 Guides)</div>
+              <h3 className="serif-title" style={{ fontSize: 21, color: 'var(--gold)' }}>Planets in Houses + 12-Lagna Matrix</h3>
+              <p style={{ fontSize: 13.5, color: 'var(--text-secondary)' }}>
+                Compare how Sun through Ketu behave in every house across all 12 Ascendants with real-life expressions, myths, and K.N. Rao notes.
+              </p>
+            </a>
+            <a href="/vedic-astrology/house-lords/" className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div className="eyebrow">12 Lords × 12 Houses (144 Guides)</div>
+              <h3 className="serif-title" style={{ fontSize: 21, color: 'var(--gold)' }}>House Lords in Houses (Bhavesha)</h3>
+              <p style={{ fontSize: 13.5, color: 'var(--text-secondary)' }}>
+                Trace how 1st–12th house lords connect across Lagna charts to trigger Raja Yogas, Dhana Yogas, and Vipareeta combinations.
+              </p>
+            </a>
+            <a href="/dasha/" className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div className="eyebrow">9 × 9 Planetary Periods (81 Guides)</div>
+              <h3 className="serif-title" style={{ fontSize: 21, color: 'var(--gold)' }}>Mahadasha–Antardasha Matrix</h3>
+              <p style={{ fontSize: 13.5, color: 'var(--text-secondary)' }}>
+                Exact Antardasha durations, Swabhukti dynamics, and 12-Lagna functional tables across all 81 Vimshottari pairs.
+              </p>
+            </a>
+            <a href="/kundli-matching/" className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div className="eyebrow">27 × 27 Ashtakoota (729 Pairs)</div>
+              <h3 className="serif-title" style={{ fontSize: 21, color: 'var(--gold)' }}>Nakshatra Compatibility Index</h3>
+              <p style={{ fontSize: 13.5, color: 'var(--text-secondary)' }}>
+                Pada-accurate 36-point Gun Milan breakdowns with Nadi Bhanga &amp; cusp-Rashi variations for every couple match.
+              </p>
+            </a>
+            <a href="/nakshatras/" className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div className="eyebrow">27 Lunar Mansions · 108 Padas</div>
+              <h3 className="serif-title" style={{ fontSize: 21, color: 'var(--gold)' }}>Nakshatra, Deity &amp; Akshara Guide</h3>
+              <p style={{ fontSize: 13.5, color: 'var(--text-secondary)' }}>
+                Deity lore, Navamsha Padas, baby-naming syllables, Gana, Yoni, and Nadi traits across all 27 Nakshatras.
+              </p>
+            </a>
+            <a href="/panchang/" className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div className="eyebrow">30 Indian &amp; Diaspora Cities</div>
+              <h3 className="serif-title" style={{ fontSize: 21, color: 'var(--gold)' }}>City Daily Panchang &amp; Rahu Kaal</h3>
+              <p style={{ fontSize: 13.5, color: 'var(--text-secondary)' }}>
+                Local sunrise, sunset, Tithi, Nakshatra, Abhijit Muhurta, and Rahu Kaal calculated per city timezone.
+              </p>
+            </a>
+          </div>
+          <div style={{ marginTop: 14, display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+            <a href="/case-studies/" className="btn btn-outline">Inspect Verified Historical Chart Case Studies →</a>
+            <a href="/yogas/" className="btn btn-outline">Browse Classical Yogas &amp; Dosha Bhanga Rules →</a>
+            <a href="/methodology/" className="btn btn-outline">Why Tool-Grounded AI Kundli Beats Generic Chatbots →</a>
+          </div>
         </section>
       </div>
     </SiteLayout>

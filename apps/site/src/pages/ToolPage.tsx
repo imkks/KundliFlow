@@ -5,7 +5,15 @@ import { buildAppHref } from '../config.ts';
 
 export interface ToolPageSpec {
   slug: string;
-  toolKey: 'free-kundli' | 'kundli-milan' | 'panchang' | 'mangal-dosha' | 'sade-sati';
+  toolKey:
+    | 'free-kundli'
+    | 'kundli-milan'
+    | 'panchang'
+    | 'mangal-dosha'
+    | 'sade-sati'
+    | 'vimshottari-dasha'
+    | 'nakshatra-finder'
+    | 'baby-names';
   title: string;
   headline: string;
   description: string;
@@ -130,6 +138,77 @@ export const TOOL_PAGES: ToolPageSpec[] = [
       {
         question: 'Is Sade-Sati always difficult?',
         answer: 'No. When Saturn is a functional benefic (such as for Taurus or Libra Lagna), holds high Ashtakavarga bindus, or coincides with supportive Mahadashas, Sade-Sati frequently marks major career maturity and lasting achievements.',
+      },
+    ],
+  },
+  {
+    slug: 'vimshottari-dasha',
+    toolKey: 'vimshottari-dasha',
+    title: 'Free Vimshottari Dasha Calculator (Mahadasha, Antardasha & Pratyantar) | Astoraya',
+    headline: 'Vimshottari Dasha Calculator (3-Level Timeline)',
+    description: 'Calculate your exact 120-year Vimshottari Mahadasha, Antardasha, and Pratyantardasha timeline from your birth Moon Nakshatra degree with zero login.',
+    quickAnswer: 'Vimshottari Dasha divides a 120-year cycle across 9 planetary periods starting from the exact degree of your natal Moon in its Janma Nakshatra. Enter your birth details above to see your active Mahadasha, Antardasha, and Pratyantar dates immediately.',
+    aiPrompt: 'Analyze my active Mahadasha and Antardasha lords, their Lagna functional nature, Shadbala, D9 Navamsha dignity, and Double Transit activation.',
+    sections: [
+      {
+        heading: 'How Astrologers Judge Any Mahadasha–Antardasha Pair',
+        body: 'Raw stereotypes (“Jupiter is good, Saturn is harsh”) fail quickly in real Jyotish. An accurate reading always inspects functional Lagna lordship (such as Yogakaraka vs. Dusthana), the angular distance between the Mahadasha and Antardasha lords (6/8 and 2/12 friction vs. 5/9/4/10 mutual support), and D9 Navamsha confirmation.',
+      },
+      {
+        heading: 'Dasha Timing + Double Transit Cross-Check',
+        body: 'Once your timeline calculates, explore all 81 classical Mahadasha–Antardasha pair guides on Astoraya or inspect which house both Saturn and Jupiter simultaneously aspect in the AI Observatory.',
+      },
+    ],
+    faqs: [
+      {
+        question: 'Do minor changes in birth time alter my Vimshottari Dasha dates?',
+        answer: 'A 10-minute shift barely moves the Moon (~5 arcminutes), shifting Mahadasha transition dates by only a few days or weeks—except near the very end of a Nakshatra, where accurate birth time ensures the right starting lord.',
+      },
+      {
+        question: 'Does Astoraya compute Pratyantardasha dates too?',
+        answer: 'Yes. Selecting any Mahadasha and clicking an Antardasha row expands all 9 sub-sub Pratyantardasha windows immediately.',
+      },
+    ],
+  },
+  {
+    slug: 'nakshatra-finder',
+    toolKey: 'nakshatra-finder',
+    title: 'Free Janma Nakshatra, Pada & Moon Rashi Finder | Astoraya',
+    headline: 'Janma Nakshatra, Pada & Moon Sign (Rashi) Calculator',
+    description: 'Find your exact Janma Nakshatra, Pada quarter (1–4), Moon Rashi, Lagna, and Avakahada Chakra classifications (Gana, Nadi, Yoni) from exact Swiss Ephemeris longitudes.',
+    quickAnswer: 'Your Janma Nakshatra is the 13°20′ lunar mansion occupied by your sidereal Moon at birth. Enter birth date, time, and city above to reveal your exact Nakshatra, Pada 1–4, Navamsha sign, and Avakahada traits without login.',
+    aiPrompt: 'Interpret my Janma Nakshatra and Pada placement alongside its ruling planet and my Moon house in my chart.',
+    sections: [
+      {
+        heading: 'Why Accurate Birth Time Matters for Nakshatra Padas',
+        body: 'While the Moon stays in a full Nakshatra for roughly 24 hours, each of its 4 Padas spans just 3°20′ (~6 hours). Entering your city and birth time locks in the exact Pada, Navamsha D9 sign, and naming syllable.',
+      },
+    ],
+    faqs: [
+      {
+        question: 'What is the difference between Moon Rashi and Janma Nakshatra?',
+        answer: 'Moon Rashi is the 30° zodiac sign housing your Moon (used for Gochar transits and Rashifal), while Janma Nakshatra is the finer 13°20′ star constellation inside that sign governing your starting Vimshottari Dasha and Ashtakoota matching.',
+      },
+    ],
+  },
+  {
+    slug: 'baby-names',
+    toolKey: 'baby-names',
+    title: 'Baby Name Calculator by Birth Nakshatra & Pada (108 Aksharas) | Astoraya',
+    headline: 'Baby Name by Nakshatra & Pada Calculator (108 Syllables)',
+    description: 'Find your newborn baby’s exact Vedic Janma Nakshatra, Pada (1–4), and auspicious starting naming syllables (Akshara) with our live filterable 108-syllable reference.',
+    quickAnswer: 'Calculate your baby’s exact Moon Nakshatra and Pada above to spotlight the traditional starting letter (Akshara) anchored by their Navamsha quarter, or search all 108 traditional Vedic naming syllables below.',
+    aiPrompt: 'Give an auspicious overview of our newborn baby’s Janma Nakshatra, Pada temperament, and starting Mahadasha balance.',
+    sections: [
+      {
+        heading: 'How Classical Vedic Baby Naming Syllables Work',
+        body: 'In Jyotish tradition, each of the 27 Nakshatras divides into four 3°20′ quarters (Padas) totaling 108 sounds across the Sanskrit varnamala. Picking a joyful, easy-to-pronounce name honoring the active Pada Akshara harmonizes sound resonance with the birth Moon.',
+      },
+    ],
+    faqs: [
+      {
+        question: 'What if the parents prefer a different starting letter legally?',
+        answer: 'Many families keep their favorite legal name while giving the baby an affectionate household or ceremony name (Namakarana Rashi-naama) matching the calculated Pada syllable.',
       },
     ],
   },
