@@ -99,6 +99,7 @@ const DoshaAuditModal = React.lazy(() =>
 );
 import {
   fetchOrCreateStaticBundle,
+  fetchPublicKundliBundle,
   fetchTodaySky,
   clearTodaySkyCache,
   syncDeltaWithServer,
@@ -116,6 +117,35 @@ import {
 } from './store/useAppStore.ts';
 
 const ACTIVE_PROFILE_KEY = 'astro_active_profile_v1';
+const PENDING_HANDOFF_KEY = 'astro_pending_profile_v1';
+
+function readUrlEntryIntent(): { wantsAi: boolean; hasHandoff: boolean } {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const qTab = (params.get('tab') || '').toLowerCase();
+    const hash = window.location.hash.replace(/^#\/?/, '').toLowerCase();
+    return {
+      wantsAi: qTab === 'ask' || hash === 'ask',
+      hasHandoff: params.get('handoff') === '1',
+    };
+  } catch {
+    return { wantsAi: false, hasHandoff: false };
+  }
+}
+
+function loadPendingHandoff(): UserProfileInput | null {
+  try {
+    const raw = localStorage.getItem(PENDING_HANDOFF_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.birthDate && Number.isFinite(Number(parsed.lat))) {
+      return parsed as UserProfileInput;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
 
 interface AppShellProps {
   userName: string;
@@ -164,6 +194,7 @@ interface AppShellProps {
   authUser: AuthUser | null;
   savedProfiles: ServerProfileSummary[];
   onOpenAuthModal: () => void;
+  onAuthSuccess: (payload: { token: string; user: AuthUser; profiles: ServerProfileSummary[] }) => void;
   onLogout: () => void;
   onSwitchProfile: (p: ServerProfileSummary) => void;
   onDeleteProfile: (id: string) => void;
@@ -495,6 +526,10 @@ const AppShell: React.FC<AppShellProps> = (props) => {
                         type="button"
                         onClick={() => {
                           setChartsMenuOpen(false);
+                          if (!props.authUser) {
+                            props.onOpenAuthModal();
+                            return;
+                          }
                           props.onOpenAddProfile();
                         }}
                         style={{ fontSize: 11.5, color: 'var(--teal)', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 3 }}
@@ -690,18 +725,29 @@ const AppShell: React.FC<AppShellProps> = (props) => {
           )}
 
           {activeTab === 'ask' && (
-            <AskAiTab
-              profileId={props.backendProfileId}
-              profileName={props.userName}
-              natalChart={props.natalChart}
-              shadbala={props.shadbala}
-              ashtakvarga={props.ashtakvarga}
-              dashas={props.dashas}
-              transits={props.currentTransits}
-              chartStyle={props.chartStyle}
-              d1Placements={props.d1Placements}
-              onOpenDossier={props.onOpenLlmDossier}
-            />
+            props.authUser ? (
+              <AskAiTab
+                profileId={props.backendProfileId}
+                profileName={props.userName}
+                natalChart={props.natalChart}
+                shadbala={props.shadbala}
+                ashtakvarga={props.ashtakvarga}
+                dashas={props.dashas}
+                transits={props.currentTransits}
+                chartStyle={props.chartStyle}
+                d1Placements={props.d1Placements}
+                onOpenDossier={props.onOpenLlmDossier}
+              />
+            ) : (
+              <AuthOnboardingGate
+                embedded
+                headline="Sign in to Unlock AI Kundli"
+                subtitle={`Ready to analyze ${props.userName}'s chart (${lagnaSign} Lagna · ${moonNakshatra} Moon). Sign in with Google to ask Astoraya AI across your D1, D9, Shadbala, and Dashas.`}
+                onSuccess={props.onAuthSuccess}
+                secondaryLabel="← Back to Free Chart Explorer"
+                onSecondaryAction={() => setActiveTab('kundli')}
+              />
+            )
           )}
 
           {activeTab === 'kundli' && (
@@ -844,7 +890,9 @@ const AppShell: React.FC<AppShellProps> = (props) => {
 
 export default function App() {
   const [onboardingMode, setOnboardingMode] = useState<'add' | 'edit'>('edit');
+  const [guestAllowedWithoutAi, setGuestAllowedWithoutAi] = useState(false);
   const forceRecomputeRef = React.useRef(false);
+  const entryIntent = useMemo(() => readUrlEntryIntent(), []);
   const store = useAppStore((s) => s);
   const {
     savedProfile,
@@ -965,6 +1013,21 @@ export default function App() {
     }
   };
 
+  // Hydrate pending handoff from SEO calculators on initial load (even when not signed in)
+  useEffect(() => {
+    const pending = loadPendingHandoff();
+    if (pending && (entryIntent.hasHandoff || !savedProfile)) {
+      setSavedProfile(pending);
+      setTodayCityName(pending.cityName);
+      setTodayLocation({ name: pending.cityName, lat: pending.lat, lon: pending.lon, tzId: pending.tzId });
+      try {
+        localStorage.setItem(ACTIVE_PROFILE_KEY, JSON.stringify(pending));
+      } catch {
+        // ignore
+      }
+    }
+  }, []);
+
   // Restore Google-authenticated session & user's saved profile history on mount
   useEffect(() => {
     let cancelled = false;
@@ -974,7 +1037,16 @@ export default function App() {
         if (res) {
           setAuthUser(res.user);
           setSavedProfiles(res.profiles);
-          if (res.profiles.length > 0) {
+          const pending = loadPendingHandoff();
+          if (entryIntent.hasHandoff && pending) {
+            setSavedProfile(pending);
+            setSelectedServerProfileId(null);
+            try {
+              localStorage.removeItem(PENDING_HANDOFF_KEY);
+            } catch {
+              // ignore
+            }
+          } else if (res.profiles.length > 0) {
             let localId: string | null = null;
             try {
               localId = localStorage.getItem('astro_backend_profile_id_v1');
@@ -988,7 +1060,7 @@ export default function App() {
             applyServerProfileToState(active);
           } else {
             // Logged in but no saved charts yet -> show Step 2 birth details onboarding
-            setSavedProfile(null);
+            setSavedProfile(pending ?? null);
             setSelectedServerProfileId(null);
           }
         } else {
@@ -1008,6 +1080,24 @@ export default function App() {
   const handleAuthSuccess = (payload: { token: string; user: AuthUser; profiles: ServerProfileSummary[] }) => {
     setAuthUser(payload.user);
     setSavedProfiles(payload.profiles);
+    const pending = loadPendingHandoff();
+    const guestActive = pending ?? savedProfile;
+
+    if (guestActive && (entryIntent.hasHandoff || payload.profiles.length === 0 || !selectedServerProfileId)) {
+      // Preserve the visitor's active free calculator / guest chart and persist it to their Google account
+      setSelectedServerProfileId(null);
+      setBackendProfileId(null);
+      setSavedProfile(guestActive);
+      forceRecomputeRef.current = true;
+      setRetryTick((t) => t + 1);
+      try {
+        localStorage.removeItem(PENDING_HANDOFF_KEY);
+      } catch {
+        // ignore
+      }
+      return;
+    }
+
     if (payload.profiles.length > 0) {
       // Returning user: pick active saved profile immediately
       const active = payload.profiles.find((p) => p.isActive) ?? payload.profiles[0]!;
@@ -1163,7 +1253,7 @@ export default function App() {
   }, [todayLocation]);
 
   useEffect(() => {
-    if (!authUser || !savedProfile) {
+    if (!authChecked || !savedProfile) {
       setLoading(false);
       return;
     }
@@ -1178,6 +1268,51 @@ export default function App() {
       const todayStr = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, '0')}-${String(nowLocal.getDate()).padStart(2, '0')}`;
 
       try {
+        if (!authUser) {
+          // Guest Preview Mode: stateless calculation without saving profile to SQLite
+          const guestRes = await fetchPublicKundliBundle(
+            {
+              name: userName || 'My Natal Chart',
+              birthDate,
+              birthTime,
+              cityName,
+              lat,
+              lon,
+              tzId,
+              timeCertainty,
+              ayanamsa,
+            },
+            {
+              todayDate: todayStr,
+              todayTzId: activeCity.tzId || tzId,
+              todayLat: activeCity.lat,
+              todayLon: activeCity.lon,
+            },
+          );
+          if (cancelled) return;
+          setBackendProfileId(null);
+          const l1 = guestRes.level1Static;
+          const l2 = guestRes.level2Static;
+          const todayPayload = guestRes.todayPayload;
+          setServerLevel1(l1);
+          setServerLevel2(l2);
+          setNatalChart(l1.natal);
+          setAvakahada(l1.avakahada ?? null);
+          setPanchang(l1.panchang ?? null);
+          setDashas(l1.dashas ?? null);
+          setYoginiDashas(l1.yogini ?? null);
+          setCharaDashas(l1.chara ?? null);
+          setAshtakvarga(l1.ashtakvarga ?? null);
+          setChalit(l1.chalit ?? null);
+          setShadbala(l1.shadbala ?? null);
+          setDayView(todayPayload.dayView);
+          setServerTransits(todayPayload.transits);
+          setMonthPeakSummary(todayPayload.monthPeakSummary ?? null);
+          const curHour = nowLocal.getHours();
+          setCurrentScore(todayPayload.dayView?.hourlyScores?.[curHour] || todayPayload.dayView?.hourlyScores?.[12] || null);
+          return;
+        }
+
         const { profileId, bundle, fromServerMutation } = await fetchOrCreateStaticBundle({
           ...(selectedServerProfileId ? { id: selectedServerProfileId } : {}),
           forceRecompute,
@@ -1247,14 +1382,47 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [savedProfile, selectedServerProfileId, authUser?.id, userName, birthDate, birthTime, cityName, lat, lon, tzId, timeCertainty, ayanamsa, retryTick]);
+  }, [authChecked, savedProfile, selectedServerProfileId, authUser?.id, userName, birthDate, birthTime, cityName, lat, lon, tzId, timeCertainty, ayanamsa, retryTick]);
 
   // Refresh ONLY /today when the user changes their current location city (never mutates birth profile!)
   useEffect(() => {
-    if (!backendProfileId || !natalChart) return;
+    if (!natalChart) return;
     let cancelled = false;
     const nowLocal = new Date();
     const todayStr = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, '0')}-${String(nowLocal.getDate()).padStart(2, '0')}`;
+    if (!backendProfileId) {
+      fetchPublicKundliBundle(
+        {
+          name: userName || 'My Natal Chart',
+          birthDate,
+          birthTime,
+          cityName,
+          lat,
+          lon,
+          tzId,
+          timeCertainty,
+          ayanamsa,
+        },
+        {
+          todayDate: todayStr,
+          todayTzId: activeCity.tzId || tzId,
+          todayLat: activeCity.lat,
+          todayLon: activeCity.lon,
+        },
+      )
+        .then((res) => {
+          if (cancelled) return;
+          setDayView(res.todayPayload.dayView);
+          setServerTransits(res.todayPayload.transits);
+          setMonthPeakSummary(res.todayPayload.monthPeakSummary ?? null);
+          const curHour = nowLocal.getHours();
+          setCurrentScore(res.todayPayload.dayView?.hourlyScores?.[curHour] || res.todayPayload.dayView?.hourlyScores?.[12] || null);
+        })
+        .catch(() => {});
+      return () => {
+        cancelled = true;
+      };
+    }
     fetchTodaySky(backendProfileId, todayStr, activeCity.tzId || tzId, activeCity.lat, activeCity.lon)
       .then((todayPayload) => {
         if (cancelled) return;
@@ -1345,12 +1513,20 @@ export default function App() {
     );
   }
 
-  // Step 1 (Mandatory): Sign-In / Account Gate
-  if (!authUser) {
-    return <AuthOnboardingGate onSuccess={handleAuthSuccess} />;
+  // Step 1 (Only required upfront if visitor clicked "AI Kundli" directly without a saved/guest chart)
+  if (!authUser && !savedProfile && entryIntent.wantsAi && !guestAllowedWithoutAi) {
+    return (
+      <AuthOnboardingGate
+        headline="Sign in to Open AI Kundli"
+        subtitle="Sign in with Google to ask Astoraya AI across your D1, D9, Shadbala, and active Dashas, or explore deterministic charts first without an account."
+        onSuccess={handleAuthSuccess}
+        secondaryLabel="Explore Free Charts Without Signing In →"
+        onSecondaryAction={() => setGuestAllowedWithoutAi(true)}
+      />
+    );
   }
 
-  // Step 2: Signed in, no chart yet -> Enter Birth Details + Choose Experience Lens
+  // Step 2: No chart yet -> Enter Birth Details + Choose Experience Lens (no sign-in required!)
   if (!savedProfile) {
     return (
       <>
@@ -1363,39 +1539,51 @@ export default function App() {
             }
             handleSaveProfile(p, 'add');
           }}
+          onRequestSignIn={!authUser ? () => setShowAuthModal(true) : undefined}
         />
-        <div style={{ position: 'fixed', top: 16, right: 16, zIndex: 50, display: 'flex', alignItems: 'center', gap: 8 }}>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              padding: '5px 12px 5px 6px',
-              borderRadius: 20,
-              background: 'rgba(20, 17, 41, 0.92)',
-              border: '1px solid rgba(95, 194, 179, 0.45)',
-              fontSize: 12,
-              color: 'var(--teal)',
-              fontWeight: 600,
-            }}
-          >
-            {authUser.picture && (
-              <img
-                src={authUser.picture}
-                alt={authUser.name}
-                referrerPolicy="no-referrer"
-                style={{ width: 22, height: 22, borderRadius: '50%', objectFit: 'cover' }}
-              />
-            )}
-            <span>{authUser.name.split(' ')[0]}</span>
-            <button
-              onClick={handleLogout}
-              style={{ background: 'transparent', border: 'none', color: 'var(--amber)', cursor: 'pointer', fontSize: 11, fontWeight: 700, padding: '0 2px' }}
+        {authUser && (
+          <div style={{ position: 'fixed', top: 16, right: 16, zIndex: 50, display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                padding: '5px 12px 5px 6px',
+                borderRadius: 20,
+                background: 'rgba(20, 17, 41, 0.92)',
+                border: '1px solid rgba(95, 194, 179, 0.45)',
+                fontSize: 12,
+                color: 'var(--teal)',
+                fontWeight: 600,
+              }}
             >
-              Sign out
-            </button>
+              {authUser.picture && (
+                <img
+                  src={authUser.picture}
+                  alt={authUser.name}
+                  referrerPolicy="no-referrer"
+                  style={{ width: 22, height: 22, borderRadius: '50%', objectFit: 'cover' }}
+                />
+              )}
+              <span>{authUser.name.split(' ')[0]}</span>
+              <button
+                onClick={handleLogout}
+                style={{ background: 'transparent', border: 'none', color: 'var(--amber)', cursor: 'pointer', fontSize: 11, fontWeight: 700, padding: '0 2px' }}
+              >
+                Sign out
+              </button>
+            </div>
           </div>
-        </div>
+        )}
+        {showAuthModal && (
+          <React.Suspense fallback={null}>
+            <GoogleAuthModal
+              open={showAuthModal}
+              onClose={() => setShowAuthModal(false)}
+              onSuccess={handleAuthSuccess}
+            />
+          </React.Suspense>
+        )}
       </>
     );
   }
@@ -1508,6 +1696,7 @@ export default function App() {
         authUser={authUser}
         savedProfiles={savedProfiles}
         onOpenAuthModal={() => setShowAuthModal(true)}
+        onAuthSuccess={handleAuthSuccess}
         onLogout={handleLogout}
         onSwitchProfile={handleSwitchProfile}
         onDeleteProfile={handleDeleteProfile}

@@ -214,14 +214,21 @@ const ReadingContext = createContext<ReadingContextValue | null>(null);
 
 const DEPTH_STORAGE_KEY = 'astro_reading_depth_v1';
 
-function parseHashLocation(): { tab: MainTab; module?: KundliModuleId } {
+function parseHashLocation(): { tab: MainTab; module?: KundliModuleId; prompt?: string } {
   try {
+    const params = new URLSearchParams(window.location.search);
+    const qTab = (params.get('tab') || '').toLowerCase();
+    const qPrompt = params.get('prompt') || undefined;
+    if (qTab === 'today' || qTab === 'ask' || qTab === 'kundli' || qTab === 'journal') {
+      return { tab: qTab, ...(qPrompt ? { prompt: qPrompt } : {}) };
+    }
     const raw = window.location.hash.replace(/^#\/?/, '').toLowerCase();
     if (raw === 'today' || raw === 'ask' || raw === 'kundli' || raw === 'journal') {
-      return { tab: raw };
+      return { tab: raw, ...(qPrompt ? { prompt: qPrompt } : {}) };
     }
-    if (raw === 'timing') return { tab: 'kundli', module: 'dashas' };
-    if (raw === 'strengths') return { tab: 'kundli', module: 'strengths' };
+    if (raw === 'timing') return { tab: 'kundli', module: 'dashas', ...(qPrompt ? { prompt: qPrompt } : {}) };
+    if (raw === 'strengths') return { tab: 'kundli', module: 'strengths', ...(qPrompt ? { prompt: qPrompt } : {}) };
+    if (qPrompt) return { tab: 'today', prompt: qPrompt };
   } catch {
     // ignore
   }
@@ -273,7 +280,7 @@ export const ReadingProvider: React.FC<ReadingProviderProps> = ({
   const [selectedPlanet, setSelectedPlanet] = useState<string>('moon');
   const [activeTopic, setActiveTopic] = useState<LifeTopicId | null>('career');
   const [askOpen, setAskOpenState] = useState(false);
-  const [askPrefill, setAskPrefill] = useState('');
+  const [askPrefill, setAskPrefill] = useState(() => initialLoc.prompt ?? '');
 
   // Shared Modals State
   const [patternTarget, setPatternTarget] = useState<PatternTarget | null>(null);

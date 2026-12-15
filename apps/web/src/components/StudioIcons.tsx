@@ -8,7 +8,7 @@ interface IconProps {
 
 export const BrandDiamondEmblem: React.FC<IconProps> = ({ size = 28, style, className }) => (
   <img
-    src="/astoraya-icon.svg"
+    src={`${(import.meta as any).env?.BASE_URL || '/'}astoraya-icon.svg`}
     alt="Astoraya"
     width={size}
     height={size}

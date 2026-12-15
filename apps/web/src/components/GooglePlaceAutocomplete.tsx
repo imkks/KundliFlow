@@ -4,6 +4,7 @@ import { MapPin, Search, Navigation, Loader2, X } from 'lucide-react';
 import { useGoogleMapsLoaded } from '../utils/googleMapsLoader.ts';
 import { resolveTimezoneFromPlace } from '../utils/timezoneHelper.ts';
 import { requestCurrentLocation, type ResolvedLocation } from '../utils/geolocationHelper.ts';
+import { CITIES } from '@astro/content';
 
 export interface PlaceSelection {
   cityName: string;
@@ -16,7 +17,8 @@ interface SuggestionItem {
   id: string;
   title: string;
   subtitle?: string;
-  placePrediction: any;
+  placePrediction?: any;
+  fallbackPlace?: PlaceSelection;
 }
 
 interface Props {
@@ -155,7 +157,34 @@ export const GooglePlaceAutocomplete: React.FC<Props> = ({
         }
       }
 
-      setSuggestions([]);
+      const q = trimmed.toLowerCase();
+      const localMatches: SuggestionItem[] = CITIES.filter(
+        (c) =>
+          c.name.toLowerCase().includes(q) ||
+          (c.admin && c.admin.toLowerCase().includes(q)) ||
+          c.country.toLowerCase().includes(q),
+      )
+        .sort((a, b) => {
+          const aStarts = a.name.toLowerCase().startsWith(q) ? 0 : 1;
+          const bStarts = b.name.toLowerCase().startsWith(q) ? 0 : 1;
+          return aStarts - bStarts || a.name.localeCompare(b.name);
+        })
+        .slice(0, 8)
+        .map((c) => ({
+          id: `city-${c.id}`,
+          title: c.name,
+          subtitle: c.admin ? `${c.admin}, ${c.country}` : c.country,
+          fallbackPlace: {
+            cityName: c.admin ? `${c.name}, ${c.admin}, ${c.country}` : `${c.name}, ${c.country}`,
+            lat: c.lat,
+            lon: c.lon,
+            tzId: c.tzId,
+          },
+        }));
+
+      setSuggestions(localMatches);
+      setActiveIndex(-1);
+      setIsOpen(localMatches.length > 0);
       setLoadingSuggestions(false);
     },
     [],
@@ -176,6 +205,12 @@ export const GooglePlaceAutocomplete: React.FC<Props> = ({
     setIsOpen(false);
     const displayName = item.subtitle ? `${item.title}, ${item.subtitle}` : item.title;
     setInputValue(displayName);
+
+    if (item.fallbackPlace) {
+      setInputValue(item.fallbackPlace.cityName);
+      onPlaceSelect(item.fallbackPlace);
+      return;
+    }
 
     // Google Places API (New): prediction.toPlace()
     if (item.placePrediction?.toPlace) {

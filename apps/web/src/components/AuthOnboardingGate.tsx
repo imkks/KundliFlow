@@ -10,9 +10,21 @@ import {
 
 interface AuthOnboardingGateProps {
   onSuccess: (payload: { token: string; user: AuthUser; profiles: ServerProfileSummary[] }) => void;
+  embedded?: boolean;
+  headline?: string;
+  subtitle?: string;
+  secondaryLabel?: string;
+  onSecondaryAction?: () => void;
 }
 
-export const AuthOnboardingGate: React.FC<AuthOnboardingGateProps> = ({ onSuccess }) => {
+export const AuthOnboardingGate: React.FC<AuthOnboardingGateProps> = ({
+  onSuccess,
+  embedded = false,
+  headline = 'Astoraya',
+  subtitle = 'Sign in with Google to unlock AI Kundli, sync your birth charts, and keep your private consultation history.',
+  secondaryLabel,
+  onSecondaryAction,
+}) => {
   const gsiBtnRef = useRef<HTMLDivElement | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -87,13 +99,14 @@ export const AuthOnboardingGate: React.FC<AuthOnboardingGateProps> = ({ onSucces
   return (
     <div
       style={{
-        minHeight: '100vh',
+        minHeight: embedded ? '100%' : '100vh',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        padding: 20,
-        background:
-          'radial-gradient(circle at 20% 15%, rgba(212, 175, 55, 0.12), transparent 42%), radial-gradient(circle at 80% 85%, rgba(95, 194, 179, 0.12), transparent 45%), var(--bg-main)',
+        padding: embedded ? '28px 16px' : 20,
+        background: embedded
+          ? 'transparent'
+          : 'radial-gradient(circle at 20% 15%, rgba(212, 175, 55, 0.12), transparent 42%), radial-gradient(circle at 80% 85%, rgba(95, 194, 179, 0.12), transparent 45%), var(--bg-main)',
       }}
     >
       <div
@@ -111,7 +124,7 @@ export const AuthOnboardingGate: React.FC<AuthOnboardingGateProps> = ({ onSucces
         {/* Brand Header */}
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 10 }}>
           <img
-            src="/astoraya-icon.svg"
+            src={`${(import.meta as any).env?.BASE_URL || '/'}astoraya-icon.svg`}
             alt="Astoraya"
             width={60}
             height={60}
@@ -119,13 +132,13 @@ export const AuthOnboardingGate: React.FC<AuthOnboardingGateProps> = ({ onSucces
           />
           <div>
             <div style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--teal)', letterSpacing: '0.1em', textTransform: 'uppercase' }}>
-              Vedic Observatory
+              Vedic Observatory · AI Kundli
             </div>
             <h1 className="serif-title" style={{ margin: '4px 0 6px', fontSize: 26, color: 'var(--text-main)' }}>
-              Astoraya
+              {headline}
             </h1>
             <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.5 }}>
-              Sign in with Google to sync your birth charts, daily sky, and AI Copilot across Web &amp; Android.
+              {subtitle}
             </p>
           </div>
         </div>
@@ -254,6 +267,16 @@ export const AuthOnboardingGate: React.FC<AuthOnboardingGateProps> = ({ onSucces
               </button>
             </div>
           </form>
+        )}
+        {onSecondaryAction && secondaryLabel && (
+          <button
+            type="button"
+            onClick={onSecondaryAction}
+            className="btn btn-outline"
+            style={{ width: '100%', justifyContent: 'center', fontSize: 12.5 }}
+          >
+            {secondaryLabel}
+          </button>
         )}
         {/* Minimalist single-line privacy footer */}
         <div style={{ textAlign: 'center', fontSize: 11, color: 'var(--text-muted)', opacity: 0.78, marginTop: 2 }}>

@@ -376,6 +376,45 @@ export async function fetchTodaySky(
   return data;
 }
 
+export async function fetchPublicKundliBundle(
+  profileInput: {
+    name: string;
+    birthDate: string;
+    birthTime: string;
+    cityName: string;
+    lat: number;
+    lon: number;
+    tzId: string;
+    timeCertainty: string;
+    ayanamsa: string;
+  },
+  todayCtx?: {
+    todayDate: string;
+    todayTzId: string;
+    todayLat: number;
+    todayLon: number;
+  },
+): Promise<{
+  level1Static: any;
+  level2Static: any;
+  todayPayload: TodayPayloadResponse;
+}> {
+  const res = await fetch(`${API_BASE_URL}/api/public/kundli`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      ...profileInput,
+      mode: 'full',
+      ...(todayCtx ?? {}),
+    }),
+  });
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}));
+    throw new Error(errBody?.error || `Guest chart preview failed (HTTP ${res.status})`);
+  }
+  return await res.json();
+}
+
 export async function syncDeltaWithServer(profileId: string): Promise<{
   journalEntries: any[];
   lifeEvents: any[];

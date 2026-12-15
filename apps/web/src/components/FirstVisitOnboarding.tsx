@@ -17,6 +17,7 @@ import { GooglePlaceAutocomplete } from './GooglePlaceAutocomplete.tsx';
 
 interface FirstVisitOnboardingProps {
   onComplete: (profile: UserProfileInput, lens: ReadingDepth) => void;
+  onRequestSignIn?: () => void;
 }
 
 const LENS_CHOICES: Array<{
@@ -51,6 +52,7 @@ const LENS_CHOICES: Array<{
 
 export const FirstVisitOnboarding: React.FC<FirstVisitOnboardingProps> = ({
   onComplete,
+  onRequestSignIn,
 }) => {
   const [name, setName] = useState('');
   const [birthDate, setBirthDate] = useState('1995-08-15');
@@ -109,7 +111,7 @@ export const FirstVisitOnboarding: React.FC<FirstVisitOnboardingProps> = ({
         <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 18 }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
-              <img src="/astoraya-icon.svg" alt="Astoraya" width={34} height={34} style={{ borderRadius: 9 }} />
+              <img src={`${(import.meta as any).env?.BASE_URL || '/'}astoraya-icon.svg`} alt="Astoraya" width={34} height={34} style={{ borderRadius: 9 }} />
               <span className="serif-title" style={{ fontSize: 21, color: 'var(--text-main)', fontWeight: 600 }}>
                 Astoraya
               </span>
@@ -291,6 +293,18 @@ export const FirstVisitOnboarding: React.FC<FirstVisitOnboardingProps> = ({
           <button type="submit" className="btn btn-primary" style={{ padding: '12px 16px', fontSize: 13.5, marginTop: 4 }}>
             Generate My Chart <ArrowRight size={15} />
           </button>
+          {onRequestSignIn && (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 4, fontSize: 12 }}>
+              <a href="/" style={{ color: 'var(--text-muted)', textDecoration: 'none' }}>← Back to Blog &amp; Free Tools</a>
+              <button
+                type="button"
+                onClick={onRequestSignIn}
+                style={{ background: 'transparent', border: 'none', color: 'var(--gold)', fontWeight: 600, cursor: 'pointer', padding: 0 }}
+              >
+                Already saved charts? Sign in →
+              </button>
+            </div>
+          )}
         </form>
       </div>
     </div>
