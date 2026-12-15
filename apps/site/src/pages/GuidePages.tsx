@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sparkles, ArrowRight, ShieldCheck } from 'lucide-react';
+import { Sparkles, ArrowRight, ArrowLeft, ShieldCheck } from 'lucide-react';
 import { SiteLayout } from '../components/SiteLayout.tsx';
 import { buildAppHref } from '../config.ts';
 import {
@@ -52,6 +52,8 @@ export const NakshatraIndexPage: React.FC = () => {
 
 export const NakshatraDetailPage: React.FC<{ nak: NakshatraGuideEntry }> = ({ nak }) => {
   const aiPrompt = `Explain ${nak.name} Nakshatra traits, Pada ${nak.padas.join('/')} nuances, and how planets in ${nak.name} behave in my birth chart.`;
+  const prevNak = NAKSHATRA_GUIDES[(nak.index + 26) % 27]!;
+  const nextNak = NAKSHATRA_GUIDES[(nak.index + 1) % 27]!;
   return (
     <SiteLayout activePath={`/nakshatras/${nak.slug}/`}>
       <div className="site-container" style={{ maxWidth: 860 }}>
@@ -121,7 +123,14 @@ export const NakshatraDetailPage: React.FC<{ nak: NakshatraGuideEntry }> = ({ na
           </table>
         </div>
 
-        <div className="grid-2" style={{ marginBottom: 26 }}>
+        <div className="prose" style={{ marginBottom: 24 }}>
+          <h2>Deity Lore &amp; Inner Psychology</h2>
+          <p>{nak.mythologyStory}</p>
+          <h2>Practical Life Guidance</h2>
+          <p>{nak.practicalAdvice}</p>
+        </div>
+
+        <div className="grid-2" style={{ marginBottom: 24 }}>
           <div className="card">
             <h3 className="serif-title" style={{ fontSize: 19, color: 'var(--gold)', marginBottom: 6 }}>Career &amp; Skills</h3>
             <p style={{ fontSize: 14, color: 'var(--text-secondary)' }}>{nak.careerThemes}</p>
@@ -129,8 +138,38 @@ export const NakshatraDetailPage: React.FC<{ nak: NakshatraGuideEntry }> = ({ na
           <div className="card">
             <h3 className="serif-title" style={{ fontSize: 19, color: 'var(--teal)', marginBottom: 6 }}>Relationships &amp; Compatibility</h3>
             <p style={{ fontSize: 14, color: 'var(--text-secondary)' }}>{nak.relationshipThemes}</p>
+            <p style={{ fontSize: 13, marginTop: 8, marginBottom: 0 }}>
+              <a href="/kundli-matching/" style={{ color: 'var(--gold)', fontWeight: 600 }}>
+                Explore all 27 Nakshatra matches for {nak.name} →
+              </a>
+            </p>
           </div>
         </div>
+
+        <section className="card" style={{ marginBottom: 24 }}>
+          <h2 className="serif-title" style={{ fontSize: 22, color: 'var(--gold)', marginBottom: 8 }}>
+            Frequently Asked Questions
+          </h2>
+          {nak.faqs.map((faq) => (
+            <div key={faq.question} className="faq-item">
+              <h3 style={{ fontSize: 16, fontWeight: 600, color: 'var(--text-main)', marginBottom: 4 }}>{faq.question}</h3>
+              <p style={{ fontSize: 14, color: 'var(--text-secondary)', margin: 0 }}>{faq.answer}</p>
+            </div>
+          ))}
+        </section>
+
+        <section className="card" style={{ marginBottom: 22, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+          <a href={`/nakshatras/${prevNak.slug}/`} className="badge">
+            <ArrowLeft size={12} /> #{prevNak.index + 1} {prevNak.name}
+          </a>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <a href="/tools/nakshatra-finder/" className="badge badge-teal">Nakshatra Finder</a>
+            <a href="/tools/baby-names/" className="badge badge-gold">Baby Name Syllables</a>
+          </div>
+          <a href={`/nakshatras/${nextNak.slug}/`} className="badge">
+            #{nextNak.index + 1} {nextNak.name} <ArrowRight size={12} />
+          </a>
+        </section>
 
         <div className="card card-gold" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 14 }}>
           <div>
@@ -140,7 +179,7 @@ export const NakshatraDetailPage: React.FC<{ nak: NakshatraGuideEntry }> = ({ na
             </div>
           </div>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <a href="/tools/free-kundli/" className="btn btn-outline">Free Kundli Calculator</a>
+            <a href="/tools/nakshatra-finder/" className="btn btn-outline">Nakshatra Calculator</a>
             <a href={buildAppHref({ tab: 'ask', prompt: aiPrompt })} className="btn btn-primary">
               <Sparkles size={14} /> Ask AI Kundli <ArrowRight size={14} />
             </a>
@@ -220,9 +259,24 @@ export const YogaDetailPage: React.FC<{ yoga: YogaGuideEntry }> = ({ yoga }) => 
           <h2>Classical Interpretation</h2>
           <p>{yoga.interpretation}</p>
 
+          <h2>How Astrologers Verify It in Real Charts</h2>
+          <p>{yoga.howItManifests}</p>
+
           <h2>Cancellations, Nuance &amp; Bhanga Rules</h2>
           <p>{yoga.cancellation}</p>
         </div>
+
+        <section className="card" style={{ marginTop: 24 }}>
+          <h2 className="serif-title" style={{ fontSize: 22, color: 'var(--gold)', marginBottom: 8 }}>
+            Frequently Asked Questions
+          </h2>
+          {yoga.faqs.map((faq) => (
+            <div key={faq.question} className="faq-item">
+              <h3 style={{ fontSize: 16, fontWeight: 600, color: 'var(--text-main)', marginBottom: 4 }}>{faq.question}</h3>
+              <p style={{ fontSize: 14, color: 'var(--text-secondary)', margin: 0 }}>{faq.answer}</p>
+            </div>
+          ))}
+        </section>
 
         <div className="card card-gold" style={{ marginTop: 28, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 14 }}>
           <div>
