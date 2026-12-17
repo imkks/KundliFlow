@@ -42,4 +42,4 @@ Before forecasting any sub-period, check the MD and AD lords from six distinct a
 5. **Natural Karakatwa:** Intrinsic significations of both planets.
 6. **Difficult Star Lords:** Check whether the Dasha ruler governs your 3rd (`Vipat`), 5th (`Pratyak`), 7th (`Naidhana`), or 23rd (`Vainashika`) birth Nakshatra.
 
-Find your active 3-level `MD / AD / PD` stack right now via the [Free Janam Kundli Tool](/tools/free-kundli/), or inspect individual [House-Lord Placements](/vedic-astrology/house-lords/).
+Find your active 3-level `MD / AD / PD` stack right now via the [Vimshottari Dasha Calculator](/tools/vimshottari-dasha/), explore our 9 [Mahadasha Pillars & 81 Antardasha Guides](/dasha/) (such as [Ketu Mahadasha – Venus Antardasha](/dasha/ketu-mahadasha-venus-antardasha/) or [Venus Mahadasha](/dasha/venus-mahadasha/)), or inspect individual [House-Lord Placements](/vedic-astrology/house-lords/).

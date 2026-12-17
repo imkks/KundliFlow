@@ -9,12 +9,12 @@ interface SiteLayoutProps {
 
 export const SiteLayout: React.FC<SiteLayoutProps> = ({ activePath = '/', children }) => {
   const navItems = [
-    { href: '/tools/free-kundli/', label: 'Free Kundli' },
+    { href: '/tools/', label: 'Free Tools' },
+    { href: '/zodiac-signs/', label: 'Zodiac' },
     { href: '/tools/kundli-milan/', label: 'Kundli Milan' },
-    { href: '/tools/panchang/', label: 'Panchang' },
+    { href: '/ai-astrology/', label: 'AI Astro' },
     { href: '/dasha/', label: 'Dashas' },
     { href: '/blog/', label: 'Blog' },
-    { href: '/nakshatras/', label: 'Nakshatras' },
   ];
 
   const aiHref = buildAppHref({ tab: 'ask' });
@@ -77,25 +77,35 @@ export const SiteLayout: React.FC<SiteLayoutProps> = ({ activePath = '/', childr
             </div>
 
             <div>
-              <div className="eyebrow" style={{ marginBottom: 10 }}>Free Vedic Tools</div>
+              <div className="eyebrow" style={{ marginBottom: 10 }}>18 Free Vedic Tools</div>
               <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 7 }}>
+                <li><a href="/tools/">All 18 Free Calculators Hub</a></li>
                 <li><a href="/tools/free-kundli/">Free Janam Kundli Generator</a></li>
                 <li><a href="/tools/kundli-milan/">Kundli Milan &amp; 36-Pt Gun Milan</a></li>
-                <li><a href="/tools/vimshottari-dasha/">Vimshottari Dasha Calculator</a></li>
-                <li><a href="/tools/nakshatra-finder/">Janma Nakshatra &amp; Rashi Finder</a></li>
-                <li><a href="/tools/baby-names/">Baby Names by Nakshatra &amp; Pada</a></li>
-                <li><a href="/tools/panchang/">Daily Panchang &amp; Rahu Kaal</a></li>
+                <li><a href="/tools/numerology-calculator/">Moolank &amp; Bhagyank Numerology</a></li>
+                <li><a href="/tools/choghadiya/">Today&apos;s Choghadiya &amp; Muhurta</a></li>
+                <li><a href="/tools/rahu-kaal/">Rahu Kaal &amp; Abhijit Today</a></li>
+                <li><a href="/tools/kaal-sarp-dosha/">Kaal Sarp &amp; Nodal Dosha Checker</a></li>
                 <li><a href="/tools/mangal-dosha/">Mangal Dosha &amp; Bhanga Checker</a></li>
                 <li><a href="/tools/sade-sati/">Shani Sade-Sati Calculator</a></li>
+                <li><a href="/tools/vimshottari-dasha/">Vimshottari Dasha Timeline</a></li>
+                <li><a href="/tools/moon-sign-calculator/">Moon Sign (Rashi) &amp; Lagna</a></li>
+                <li><a href="/tools/navamsha-chart/">D9 Navamsha &amp; Vargas (D1–D60)</a></li>
+                <li><a href="/tools/yoga-calculator/">Raj Yoga &amp; Dhana Calculator</a></li>
+                <li><a href="/tools/ashtakavarga-calculator/">Ashtakavarga &amp; Shadbala</a></li>
+                <li><a href="/tools/jaimini-karakas/">Atmakaraka, AL &amp; Jaimini</a></li>
+                <li><a href="/tools/kp-astrology-calculator/">KP System &amp; Sub-Lord Calculator</a></li>
               </ul>
             </div>
 
             <div>
               <div className="eyebrow" style={{ marginBottom: 10 }}>Knowledge &amp; Trust</div>
               <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 7 }}>
+                <li><a href="/ai-astrology/"><strong>AI Astrology &amp; Verified AI Kundli</strong></a></li>
+                <li><a href="/zodiac-signs/"><strong>12 Vedic Zodiac Signs (Mesha–Meena)</strong></a></li>
                 <li><a href="/blog/">Vedic Astrology Blog &amp; 2027 Rashifal</a></li>
-                <li><a href="/dasha/">81 Mahadasha–Antardasha Guides</a></li>
-                <li><a href="/kundli-matching/">729 Nakshatra Compatibility Pairs</a></li>
+                <li><a href="/dasha/">9 Mahadasha &amp; 81 Antardasha Guides</a></li>
+                <li><a href="/kundli-matching/">378 Canonical Compatibility Pairs</a></li>
                 <li><a href="/vedic-astrology/planets/">108 Planet-in-House Guides</a></li>
                 <li><a href="/vedic-astrology/house-lords/">144 House-Lord Guides</a></li>
                 <li><a href="/nakshatras/">27 Nakshatras &amp; Pada Guide</a></li>
@@ -103,7 +113,8 @@ export const SiteLayout: React.FC<SiteLayoutProps> = ({ activePath = '/', childr
                 <li><a href="/yogas/">Classical Yogas &amp; Doshas</a></li>
                 <li><a href="/panchang/">Daily Panchang by City</a></li>
                 <li><a href="/methodology/">Calculation Methodology &amp; Ephemeris</a></li>
-                <li><a href="/privacy.html">Privacy Policy</a> · <a href="/terms.html">Terms</a> · <a href="/llms.txt">llms.txt</a></li>
+                <li><a href="/sitemap/">HTML Sitemap</a> · <a href="/sitemap.xml">XML Sitemap</a> · <a href="/llms.txt">llms.txt</a></li>
+                <li><a href="/privacy.html">Privacy Policy</a> · <a href="/terms.html">Terms</a></li>
               </ul>
             </div>
           </div>

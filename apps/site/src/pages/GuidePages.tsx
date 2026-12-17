@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sparkles, ArrowRight, ArrowLeft, ShieldCheck } from 'lucide-react';
+import { Sparkles, ArrowRight, ArrowLeft, ShieldCheck, HeartHandshake } from 'lucide-react';
 import { SiteLayout } from '../components/SiteLayout.tsx';
 import { buildAppHref } from '../config.ts';
 import {
@@ -8,6 +8,7 @@ import {
   type NakshatraGuideEntry,
   type YogaGuideEntry,
 } from '../data/jyotishCatalog.ts';
+import { NAKSHATRA_MATCH_MATRIX } from '../data/compatibilityCatalog.ts';
 
 export const NakshatraIndexPage: React.FC = () => {
   return (
@@ -54,6 +55,15 @@ export const NakshatraDetailPage: React.FC<{ nak: NakshatraGuideEntry }> = ({ na
   const aiPrompt = `Explain ${nak.name} Nakshatra traits, Pada ${nak.padas.join('/')} nuances, and how planets in ${nak.name} behave in my birth chart.`;
   const prevNak = NAKSHATRA_GUIDES[(nak.index + 26) % 27]!;
   const nextNak = NAKSHATRA_GUIDES[(nak.index + 1) % 27]!;
+  const partnerScores = NAKSHATRA_GUIDES.map((other) => {
+    const m = NAKSHATRA_MATCH_MATRIX.get(`${nak.slug}:${other.slug}`);
+    return {
+      other,
+      canonicalSlug: m?.slug ?? `${nak.slug}-and-${other.slug}`,
+      score: m?.score ?? 18,
+      verdict: m?.verdict ?? 'Average',
+    };
+  }).sort((a, b) => b.score - a.score);
   return (
     <SiteLayout activePath={`/nakshatras/${nak.slug}/`}>
       <div className="site-container" style={{ maxWidth: 860 }}>
@@ -126,6 +136,11 @@ export const NakshatraDetailPage: React.FC<{ nak: NakshatraGuideEntry }> = ({ na
         <div className="prose" style={{ marginBottom: 24 }}>
           <h2>Deity Lore &amp; Inner Psychology</h2>
           <p>{nak.mythologyStory}</p>
+          <h2>Starting Vimshottari Mahadasha &amp; Growth Rhythm</h2>
+          <p>
+            Whenever your natal Moon occupies {nak.name} ({nak.rashiSpan}), life opens under the{' '}
+            <a href={`/dasha/${nak.lord.toLowerCase()}-mahadasha/`}>{nak.lord} Mahadasha</a> cycle. Rather than treating every star sign trait as permanent, watch how your Moon&apos;s exact Pada (1 through 4) shifts Navamsha expression across {nak.navamshaPadas.join(', ')}.
+          </p>
           <h2>Practical Life Guidance</h2>
           <p>{nak.practicalAdvice}</p>
         </div>
@@ -139,12 +154,47 @@ export const NakshatraDetailPage: React.FC<{ nak: NakshatraGuideEntry }> = ({ na
             <h3 className="serif-title" style={{ fontSize: 19, color: 'var(--teal)', marginBottom: 6 }}>Relationships &amp; Compatibility</h3>
             <p style={{ fontSize: 14, color: 'var(--text-secondary)' }}>{nak.relationshipThemes}</p>
             <p style={{ fontSize: 13, marginTop: 8, marginBottom: 0 }}>
-              <a href="/kundli-matching/" style={{ color: 'var(--gold)', fontWeight: 600 }}>
-                Explore all 27 Nakshatra matches for {nak.name} →
+              <a href={`/kundli-matching/#nak-${nak.slug}`} style={{ color: 'var(--gold)', fontWeight: 600 }}>
+                See full {nak.name} Ashtakoota matching index →
               </a>
             </p>
           </div>
         </div>
+
+        <section className="card" style={{ marginBottom: 24 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+            <h2 className="serif-title" style={{ fontSize: 22, color: 'var(--gold)' }}>
+              <HeartHandshake size={18} style={{ display: 'inline', verticalAlign: '-3px', marginRight: 7 }} />
+              {nak.name} Marriage Compatibility Across All 27 Nakshatras
+            </h2>
+            <a href="/tools/kundli-milan/" className="badge badge-gold">Check Exact Birth Kundli Milan →</a>
+          </div>
+          <p style={{ fontSize: 13.5, color: 'var(--text-secondary)', marginBottom: 12 }}>
+            Sorted highest to lowest by classical 36-point Ashtakoota Gun Milan score. Click any pair to inspect bidirectional order sensitivity, Tara Bala, and Nadi Bhanga rules:
+          </p>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: 8 }}>
+            {partnerScores.map(({ other, canonicalSlug, score }) => (
+              <a
+                key={other.slug}
+                href={`/kundli-matching/${canonicalSlug}/`}
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: 8,
+                  background: 'var(--bg-well)',
+                  border: '1px solid var(--border-subtle)',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  fontSize: 13,
+                }}
+              >
+                <span style={{ color: 'var(--text-main)' }}>{other.name}</span>
+                <span style={{ fontFamily: 'var(--font-mono)', color: score >= 24 ? 'var(--teal)' : score >= 18 ? 'var(--gold)' : 'var(--amber)' }}>
+                  {score}/36
+                </span>
+              </a>
+            ))}
+          </div>
+        </section>
 
         <section className="card" style={{ marginBottom: 24 }}>
           <h2 className="serif-title" style={{ fontSize: 22, color: 'var(--gold)', marginBottom: 8 }}>
@@ -262,9 +312,50 @@ export const YogaDetailPage: React.FC<{ yoga: YogaGuideEntry }> = ({ yoga }) => 
           <h2>How Astrologers Verify It in Real Charts</h2>
           <p>{yoga.howItManifests}</p>
 
+          <h2>Practical Diagnostic Checklist Before Drawing Conclusions</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>Verification Step</th>
+                <th>What Experienced Astrologers Check</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>1. Functional Lordship</strong></td>
+                <td>Does a participating planet rule Kendra, Trikona, or Lagna for your exact Ascendant, or does it own 6th/8th/12th Dusthana houses?</td>
+              </tr>
+              <tr>
+                <td><strong>2. Shadbala &amp; Combustion</strong></td>
+                <td>Does the Yoga-forming planet meet minimum Shadbala Rupas and stand clear of tight solar combustion (&lt;3°) or deep planetary war?</td>
+              </tr>
+              <tr>
+                <td><strong>3. D9 Navamsha Confirmation</strong></td>
+                <td>Do the Yoga lords hold supportive, Vargottama, or own-sign dignity inside the D9 harmonic chart, confirming staying power?</td>
+              </tr>
+              <tr>
+                <td><strong>4. Vimshottari &amp; Double Transit Timing</strong></td>
+                <td>Is an adult Mahadasha or Antardasha of one of the Yoga planets active while Saturn and Jupiter jointly aspect its natal house?</td>
+              </tr>
+            </tbody>
+          </table>
+
           <h2>Cancellations, Nuance &amp; Bhanga Rules</h2>
           <p>{yoga.cancellation}</p>
         </div>
+
+        <section className="card" style={{ marginTop: 22 }}>
+          <h2 className="serif-title" style={{ fontSize: 20, color: 'var(--gold)', marginBottom: 10 }}>
+            Continue Exploring Related Rules &amp; Tools
+          </h2>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            <a href="/tools/yoga-calculator/" className="badge badge-gold">Raj Yoga Calculator</a>
+            <a href="/tools/navamsha-chart/" className="badge badge-teal">D9 Navamsha Checker</a>
+            <a href="/tools/ashtakavarga-calculator/" className="badge">Shadbala &amp; Ashtakavarga</a>
+            <a href="/dasha/" className="badge">81 Dasha Timing Guides</a>
+            <a href="/vedic-astrology/planets/" className="badge">108 Planet Placements</a>
+          </div>
+        </section>
 
         <section className="card" style={{ marginTop: 24 }}>
           <h2 className="serif-title" style={{ fontSize: 22, color: 'var(--gold)', marginBottom: 8 }}>

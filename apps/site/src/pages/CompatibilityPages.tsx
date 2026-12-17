@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sparkles, ArrowRight, HeartHandshake, BookOpen, ShieldCheck } from 'lucide-react';
+import { Sparkles, ArrowRight, HeartHandshake, BookOpen, ShieldCheck, ArrowLeftRight } from 'lucide-react';
 import { SiteLayout } from '../components/SiteLayout.tsx';
 import { buildAppHref } from '../config.ts';
 import { NAKSHATRA_GUIDES } from '../data/jyotishCatalog.ts';
@@ -18,16 +18,16 @@ export const CompatibilityHubPage: React.FC<{ guides: NakshatraCompatibilityGuid
         <nav className="breadcrumbs" aria-label="Breadcrumb">
           <a href="/">Home</a>
           <span>/</span>
-          <span>Nakshatra Marriage Compatibility (729 Pairs)</span>
+          <span>Nakshatra Marriage Compatibility ({guides.length} Canonical Pairs)</span>
         </nav>
 
         <header style={{ marginBottom: 28 }}>
-          <div className="eyebrow">36-Point Ashtakoota Matrix · Pada-Accurate Cancellations</div>
+          <div className="eyebrow">36-Point Ashtakoota Matrix · Forward &amp; Reverse Roles Evaluated</div>
           <h1 className="serif-title" style={{ fontSize: 38, color: 'var(--gold)', marginTop: 6 }}>
-            Nakshatra Compatibility &amp; Gun Milan Directory (All 729 Pairs)
+            Nakshatra Compatibility &amp; Gun Milan Directory ({guides.length} Canonical Pairs)
           </h1>
           <p style={{ fontSize: 16, color: 'var(--text-secondary)', marginTop: 8, maxWidth: 760 }}>
-            Explore deterministic 36-point Ashtakoota scores, 14×14 Yoni checks, Bhakoot Rashi distances, and classical Nadi Dosha cancellations (Chatur-Naadi &amp; Pancha-Naadi) across every Nakshatra pair—zero signup required.
+            Every canonical pair below evaluates BOTH partner orders side-by-side (`A → B` and `B → A`), exact 1–9 Tara Bala quality, 14×14 Yoni compatibility, Bhakoot Rashi distances, and Chatur/Pancha-Naadi cancellations—with zero signup required.
           </p>
           <div style={{ marginTop: 16, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             <a href="/tools/kundli-milan/" className="btn btn-primary">
@@ -41,7 +41,7 @@ export const CompatibilityHubPage: React.FC<{ guides: NakshatraCompatibilityGuid
 
         <section className="card" style={{ marginBottom: 26 }}>
           <h2 className="serif-title" style={{ fontSize: 21, color: 'var(--gold)', marginBottom: 10 }}>
-            Jump to Partner A Nakshatra
+            Jump to Starting Nakshatra Group
           </h2>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             {NAKSHATRA_GUIDES.map((n) => (
@@ -54,10 +54,11 @@ export const CompatibilityHubPage: React.FC<{ guides: NakshatraCompatibilityGuid
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
           {NAKSHATRA_GUIDES.map((nakA) => {
-            const pairs = guides.filter((g) => g.nakA.index === nakA.index);
+            const pairs = guides.filter((g) => g.nakA.index === nakA.index || g.nakB.index === nakA.index);
             const topPairs = [...pairs]
               .sort((a, b) => b.primaryResult.totalPoints - a.primaryResult.totalPoints)
-              .slice(0, 6);
+              .slice(0, 5);
+            const directCanonicalPairs = guides.filter((g) => g.nakA.index === nakA.index);
             return (
               <section key={nakA.slug} id={`nak-${nakA.slug}`} className="card">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
@@ -70,44 +71,48 @@ export const CompatibilityHubPage: React.FC<{ guides: NakshatraCompatibilityGuid
                     </p>
                   </div>
                   <a href={`/nakshatras/${nakA.slug}/`} className="btn btn-outline" style={{ fontSize: 12.5 }}>
-                    {nakA.name} Traits
+                    Full {nakA.name} Guide &amp; 27 Matches
                   </a>
                 </div>
 
                 <div style={{ marginBottom: 12 }}>
-                  <div className="eyebrow" style={{ marginBottom: 8 }}>Top Ashtakoota Pairings for {nakA.name}</div>
+                  <div className="eyebrow" style={{ marginBottom: 8 }}>Top Ashtakoota Matches for {nakA.name}</div>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                     {topPairs.map((p) => (
                       <a key={p.slug} href={`/kundli-matching/${p.slug}/`} className={`badge ${verdictBadgeClass(p.primaryResult.verdict)}`}>
-                        {nakA.name} + {p.nakB.name} ({p.primaryResult.totalPoints}/36)
+                        {p.nakA.name} + {p.nakB.name} ({p.primaryResult.totalPoints}/36)
                       </a>
                     ))}
                   </div>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(215px, 1fr))', gap: 8 }}>
-                  {pairs.map((p) => (
-                    <a
-                      key={p.slug}
-                      href={`/kundli-matching/${p.slug}/`}
-                      style={{
-                        padding: '8px 11px',
-                        borderRadius: 9,
-                        background: 'var(--bg-well)',
-                        border: '1px solid var(--border-subtle)',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        fontSize: 13,
-                      }}
-                    >
-                      <span style={{ color: 'var(--text-main)', fontWeight: 500 }}>{p.nakB.name}</span>
-                      <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--teal)' }}>
-                        {p.primaryResult.totalPoints}/36
-                      </span>
-                    </a>
-                  ))}
-                </div>
+                {directCanonicalPairs.length > 0 && (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(225px, 1fr))', gap: 8 }}>
+                    {directCanonicalPairs.map((p) => (
+                      <a
+                        key={p.slug}
+                        href={`/kundli-matching/${p.slug}/`}
+                        style={{
+                          padding: '8px 11px',
+                          borderRadius: 9,
+                          background: 'var(--bg-well)',
+                          border: '1px solid var(--border-subtle)',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          fontSize: 13,
+                        }}
+                      >
+                        <span style={{ color: 'var(--text-main)', fontWeight: 500 }}>
+                          {p.nakA.name} + {p.nakB.name}
+                        </span>
+                        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--teal)' }}>
+                          {p.primaryResult.totalPoints}/36
+                        </span>
+                      </a>
+                    ))}
+                  </div>
+                )}
               </section>
             );
           })}
@@ -118,12 +123,12 @@ export const CompatibilityHubPage: React.FC<{ guides: NakshatraCompatibilityGuid
 };
 
 export const CompatibilityDetailPage: React.FC<{ guide: NakshatraCompatibilityGuide }> = ({ guide }) => {
-  const { nakA, nakB, primaryResult } = guide;
+  const { nakA, nakB, primaryResult, reverseResult } = guide;
   const aiPrompt = `Compare full birth charts beyond Ashtakoota (${primaryResult.totalPoints}/36) for ${nakA.name} and ${nakB.name}: inspect 7th house strength, D9 Navamsha synastry, Mangal Dosha parity, and active Dashas.`;
 
   return (
     <SiteLayout activePath={`/kundli-matching/${guide.slug}/`}>
-      <div className="site-container" style={{ maxWidth: 940 }}>
+      <div className="site-container" style={{ maxWidth: 960 }}>
         <nav className="breadcrumbs" aria-label="Breadcrumb">
           <a href="/">Home</a>
           <span>/</span>
@@ -145,12 +150,15 @@ export const CompatibilityDetailPage: React.FC<{ guide: NakshatraCompatibilityGu
             <span className="badge">
               {nakA.gana} × {nakB.gana} Gana
             </span>
+            <span className="badge badge-teal">
+              Tara: {guide.taraAtoB.name.split(' ')[0]} / {guide.taraBtoA.name.split(' ')[0]}
+            </span>
           </div>
           <h1 className="serif-title" style={{ fontSize: 36, color: 'var(--text-main)' }}>
             {nakA.name} &amp; {nakB.name} Nakshatra Compatibility — {primaryResult.totalPoints}/36 Gun Milan
           </h1>
           <p style={{ fontSize: 15, color: 'var(--text-secondary)', marginTop: 6 }}>
-            {nakA.name} ({nakA.lord}, {nakA.nadi} Nadi) paired with {nakB.name} ({nakB.lord}, {nakB.nadi} Nadi)
+            {nakA.name} ({nakA.lord}, {nakA.nadi} Nadi, {nakA.yoni}) paired with {nakB.name} ({nakB.lord}, {nakB.nadi} Nadi, {nakB.yoni})
           </p>
         </header>
 
@@ -159,39 +167,86 @@ export const CompatibilityDetailPage: React.FC<{ guide: NakshatraCompatibilityGu
           <p style={{ margin: 0, fontSize: 15.5, color: 'var(--text-main)' }}>{guide.quickAnswer}</p>
         </aside>
 
+        {/* Bidirectional Comparison Matrix */}
         <section className="card" style={{ marginBottom: 24 }}>
-          <h2 className="serif-title" style={{ fontSize: 23, color: 'var(--gold)', marginBottom: 10 }}>
-            8-Fold Ashtakoota Breakdown ({guide.primarySignALabel} / {guide.primarySignBLabel})
-          </h2>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+            <h2 className="serif-title" style={{ fontSize: 23, color: 'var(--gold)' }}>
+              8-Fold Ashtakoota Breakdown (Both Partner Orders)
+            </h2>
+            {nakA.index !== nakB.index && (
+              <span className="badge badge-gold">
+                <ArrowLeftRight size={12} /> {nakA.name}→{nakB.name}: {primaryResult.totalPoints}/36 vs {nakB.name}→{nakA.name}: {reverseResult.totalPoints}/36
+              </span>
+            )}
+          </div>
+          <p style={{ fontSize: 13.5, color: 'var(--text-secondary)', marginBottom: 12 }}>
+            {guide.orderDifferenceNote}
+          </p>
           <div style={{ overflowX: 'auto' }}>
             <table className="data-table" style={{ margin: 0 }}>
               <thead>
                 <tr>
                   <th>Koota Factor</th>
-                  <th>Obtained / Max</th>
+                  <th>{nakA.name} → {nakB.name}</th>
+                  {nakA.index !== nakB.index && <th>{nakB.name} → {nakA.name}</th>}
                   <th>Analytical Basis</th>
                 </tr>
               </thead>
               <tbody>
-                {primaryResult.kootas.map((k) => (
-                  <tr key={k.name}>
-                    <td><strong>{k.name}</strong></td>
-                    <td style={{ fontFamily: 'var(--font-mono)', color: k.points === 0 ? 'var(--amber)' : 'var(--teal)' }}>
-                      {k.points} / {k.maxPoints}
-                    </td>
-                    <td>{k.note}</td>
-                  </tr>
-                ))}
+                {primaryResult.kootas.map((k, idx) => {
+                  const rk = reverseResult.kootas[idx];
+                  return (
+                    <tr key={k.name}>
+                      <td><strong>{k.name}</strong></td>
+                      <td style={{ fontFamily: 'var(--font-mono)', color: k.points === 0 ? 'var(--amber)' : 'var(--teal)' }}>
+                        {k.points} / {k.maxPoints}
+                      </td>
+                      {nakA.index !== nakB.index && (
+                        <td style={{ fontFamily: 'var(--font-mono)', color: rk?.points === 0 ? 'var(--amber)' : 'var(--teal)' }}>
+                          {rk?.points} / {rk?.maxPoints}
+                        </td>
+                      )}
+                      <td>{k.note}</td>
+                    </tr>
+                  );
+                })}
                 <tr>
                   <td><strong>Total Ashtakoota Score</strong></td>
                   <td style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--gold)' }}>
-                    {primaryResult.totalPoints} / 36
+                    {primaryResult.totalPoints} / 36 ({primaryResult.verdict})
                   </td>
-                  <td>Verdict: {primaryResult.verdict}</td>
+                  {nakA.index !== nakB.index && (
+                    <td style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--gold)' }}>
+                      {reverseResult.totalPoints} / 36 ({reverseResult.verdict})
+                    </td>
+                  )}
+                  <td>Combined 8-factor Gun Milan score</td>
                 </tr>
               </tbody>
             </table>
           </div>
+        </section>
+
+        {/* Bidirectional Tara Bala Section */}
+        <section className="card" style={{ marginBottom: 24 }}>
+          <h2 className="serif-title" style={{ fontSize: 22, color: 'var(--gold)', marginBottom: 12 }}>
+            Bidirectional Tara Bala &amp; Planetary Ruling Pair
+          </h2>
+          <div className="grid-2" style={{ gap: 14, marginBottom: 14 }}>
+            <div style={{ padding: 14, borderRadius: 10, background: 'var(--bg-well)', border: '1px solid var(--border-subtle)' }}>
+              <div className="eyebrow">{nakA.name} → {nakB.name}: {guide.taraAtoB.name}</div>
+              <div style={{ fontWeight: 600, color: 'var(--teal)', marginTop: 4 }}>{guide.taraAtoB.quality}</div>
+              <p style={{ fontSize: 13.5, color: 'var(--text-secondary)', margin: '4px 0 0' }}>{guide.taraAtoB.meaning}</p>
+            </div>
+            <div style={{ padding: 14, borderRadius: 10, background: 'var(--bg-well)', border: '1px solid var(--border-subtle)' }}>
+              <div className="eyebrow">{nakB.name} → {nakA.name}: {guide.taraBtoA.name}</div>
+              <div style={{ fontWeight: 600, color: 'var(--gold)', marginTop: 4 }}>{guide.taraBtoA.quality}</div>
+              <p style={{ fontSize: 13.5, color: 'var(--text-secondary)', margin: '4px 0 0' }}>{guide.taraBtoA.meaning}</p>
+            </div>
+          </div>
+          <p style={{ fontSize: 14.5, color: 'var(--text-main)', margin: 0 }}>
+            <strong>Dasha Lord Synergy ({nakA.lord} + {nakB.lord}):</strong> {guide.lordPairInsight}
+          </p>
         </section>
 
         {guide.alternateVariants.length > 0 && (
@@ -235,8 +290,15 @@ export const CompatibilityDetailPage: React.FC<{ guide: NakshatraCompatibilityGu
         )}
 
         <section className="prose" style={{ marginBottom: 24 }}>
-          <h2>How {nakA.name} and {nakB.name} Relate in Everyday Partnership</h2>
+          <h2>Deity Archetypes &amp; Relationship Chemistry</h2>
+          <p>{guide.deityDynamic}</p>
+
+          <h2>How {nakA.name} and {nakB.name} Relate Day to Day</h2>
           <p>{guide.relationshipNarrative}</p>
+
+          <h2>Household Communication, Finance &amp; Pada Depth</h2>
+          <p>{guide.communicationAndHome}</p>
+          <p>{guide.padaGuidance}</p>
 
           <div className="grid-2" style={{ marginTop: 14 }}>
             <div className="card">
@@ -270,15 +332,28 @@ export const CompatibilityDetailPage: React.FC<{ guide: NakshatraCompatibilityGu
           ))}
         </section>
 
+        {guide.topRelatedLinks.length > 0 && (
+          <section className="card" style={{ marginBottom: 22 }}>
+            <h2 className="serif-title" style={{ fontSize: 19, color: 'var(--gold)', marginBottom: 10 }}>
+              Top Compatible Matches for {nakA.name} &amp; {nakB.name}
+            </h2>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              {guide.topRelatedLinks.map((lnk) => (
+                <a key={lnk.slug} href={`/kundli-matching/${lnk.slug}/`} className="badge badge-teal">
+                  {lnk.label} ({lnk.score}/36)
+                </a>
+              ))}
+            </div>
+          </section>
+        )}
+
         <section className="card" style={{ marginBottom: 22, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <a href={`/nakshatras/${nakA.slug}/`} className="badge badge-gold">{nakA.name} Guide</a>
-            <a href={`/nakshatras/${nakB.slug}/`} className="badge badge-gold">{nakB.name} Guide</a>
-            {guide.slug !== guide.reverseSlug && (
-              <a href={`/kundli-matching/${guide.reverseSlug}/`} className="badge">
-                Reverse: {nakB.name} + {nakA.name}
-              </a>
+            <a href={`/nakshatras/${nakA.slug}/`} className="badge badge-gold">{nakA.name} Traits</a>
+            {nakA.slug !== nakB.slug && (
+              <a href={`/nakshatras/${nakB.slug}/`} className="badge badge-gold">{nakB.name} Traits</a>
             )}
+            <a href="/tools/mangal-dosha/" className="badge">Mangal Dosha Checker</a>
           </div>
           <a href="/blog/kundli-milan-36-guna-ashtakoota-and-nadi-exceptions/" className="badge badge-teal">
             Nadi &amp; Bhakoot Exceptions

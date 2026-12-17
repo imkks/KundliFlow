@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { computeChoghadiya } from '@astro/engine';
 import { loadBlogPosts, markdownToHtml } from '../src/lib/markdown.js';
 import { NAKSHATRA_GUIDES, YOGA_GUIDES } from '../src/data/jyotishCatalog.js';
 import {
@@ -9,10 +10,33 @@ import {
   loadPlanetInHouseGuides,
 } from '../src/data/programmaticCatalog.js';
 import { buildLlmsFullTxt, buildLlmsTxt } from '../src/ssg/llms.js';
+import {
+  buildSitemapIndexXml,
+  buildSitemapXsl,
+  buildUrlSetXml,
+  normalizeLastMod,
+  SITEMAP_CLUSTERS,
+  STATIC_CATALOG_LASTMOD,
+  type SitemapCluster,
+  type SitemapEntry,
+} from '../src/ssg/sitemap.js';
 import { TOOL_PAGES } from '../src/pages/ToolPage.tsx';
-import { DASHA_PAIR_GUIDES } from '../src/data/dashaCatalog.js';
-import { NAKSHATRA_MATCH_GUIDES } from '../src/data/compatibilityCatalog.js';
+import { DASHA_PAIR_GUIDES, MAHADASHA_PILLAR_GUIDES } from '../src/data/dashaCatalog.js';
+import {
+  NAKSHATRA_MATCH_GUIDES,
+  NAKSHATRA_MATCH_MATRIX,
+  NAKSHATRA_REVERSE_MIRRORS,
+} from '../src/data/compatibilityCatalog.js';
 import { buildCaseStudies } from '../src/data/caseStudies.js';
+import { ZODIAC_SIGN_GUIDES } from '../src/data/zodiacCatalog.js';
+import { HOME_FAQS } from '../src/pages/HomePage.tsx';
+import { AI_ASTROLOGY_FAQS } from '../src/pages/AiAstrologyPage.tsx';
+import {
+  ZODIAC_COMPATIBILITY_GUIDES,
+  ZODIAC_COMPATIBILITY_REVERSE_MIRRORS,
+  ZODIAC_COMPATIBILITY_LOOKUP,
+} from '../src/data/zodiacCompatibilityCatalog.js';
+import { calculateVedicNumerology } from '../src/lib/numerology.js';
 import { buildAppHref } from '../src/config.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -21,9 +45,9 @@ const REPO_ROOT = path.resolve(SITE_ROOT, '../..');
 const BLOG_DIR = path.resolve(SITE_ROOT, 'content/blog');
 
 describe('Astoraya Top-1% SEO, Programmatic Matrices & AI Citation Artifacts', () => {
-  it('loads and validates all 11 pillar blog posts (including 2027 Rashifal)', () => {
+  it('loads and validates all 17 pillar blog posts (including viral Sade Sati, Numerology, Big 3 & 7th House)', () => {
     const posts = loadBlogPosts(BLOG_DIR);
-    expect(posts.length).toBeGreaterThanOrEqual(11);
+    expect(posts.length).toBeGreaterThanOrEqual(17);
     const slugs = new Set<string>();
     for (const p of posts) {
       expect(p.frontmatter.title.length).toBeGreaterThan(15);
@@ -34,6 +58,12 @@ describe('Astoraya Top-1% SEO, Programmatic Matrices & AI Citation Artifacts', (
       slugs.add(p.frontmatter.slug);
     }
     expect(slugs.has('2027-yearly-rashifal-saturn-jupiter-transit-by-moon-sign')).toBe(true);
+    expect(slugs.has('vedic-astrology-kundli-and-sidereal-zodiac-guide')).toBe(true);
+    expect(slugs.has('sade-sati-2026-2027-dates-aquarius-pisces-aries-dhaiya')).toBe(true);
+    expect(slugs.has('moolank-bhagyank-numerology-2027-personal-year-guide')).toBe(true);
+    expect(slugs.has('vedic-big-3-vs-western-sun-moon-rising-signs')).toBe(true);
+    expect(slugs.has('7th-house-spouse-prediction-harsh-truths-vs-navamsha-d9')).toBe(true);
+    expect(slugs.has('hanuman-chalisa-saturn-rahu-remedies-40-day-discipline')).toBe(true);
   });
 
   it('renders Markdown tables, blockquotes, and embedded widgets cleanly', () => {
@@ -87,7 +117,14 @@ describe('Astoraya Top-1% SEO, Programmatic Matrices & AI Citation Artifacts', (
       expect(c.sunriseTime).toMatch(/^\d{2}:\d{2}:\d{2}$/);
       expect(c.rahuKaal).toMatch(/^\d{2}:\d{2} – \d{2}:\d{2}$/);
       expect(c.abhijitMuhurta).toMatch(/^\d{2}:\d{2} – \d{2}:\d{2}$/);
+      expect(c.dayChoghadiya).toHaveLength(8);
     }
+
+    const chogSun = computeChoghadiya(0, '2026-12-20T06:50:00+05:30', '2026-12-20T17:30:00+05:30', '2026-12-21T06:51:00+05:30');
+    expect(chogSun.day).toHaveLength(8);
+    expect(chogSun.night).toHaveLength(8);
+    expect(chogSun.day[0]?.name).toBe('Udveg');
+    expect(chogSun.night[0]?.name).toBe('Shubh');
 
     const llmsTxt = buildLlmsTxt({
       posts,
@@ -97,7 +134,10 @@ describe('Astoraya Top-1% SEO, Programmatic Matrices & AI Citation Artifacts', (
       dashasCount: DASHA_PAIR_GUIDES.length,
       compatibilityCount: NAKSHATRA_MATCH_GUIDES.length,
       caseStudiesCount: 5,
+      zodiacCount: ZODIAC_SIGN_GUIDES.length,
     });
+    expect(llmsTxt).toContain('https://astoraya.com/ai-astrology/');
+    expect(llmsTxt).toContain('https://astoraya.com/zodiac-signs/');
     expect(llmsTxt).toContain('https://astoraya.com/tools/free-kundli/');
     expect(llmsTxt).toContain('https://astoraya.com/dasha/');
     expect(llmsTxt).toContain('https://astoraya.com/kundli-matching/');
@@ -110,29 +150,47 @@ describe('Astoraya Top-1% SEO, Programmatic Matrices & AI Citation Artifacts', (
     expect(llmsFull).toContain('Revati');
   });
 
-  it('builds all 81 Vimshottari Mahadasha-Antardasha guides with exact math & 12-Lagna tables', () => {
+  it('builds 9 Mahadasha pillars & 81 Antardasha guides with exact Pratyantars & 12-Lagna tables', () => {
+    expect(MAHADASHA_PILLAR_GUIDES).toHaveLength(9);
+    for (const p of MAHADASHA_PILLAR_GUIDES) {
+      expect(p.subPeriods).toHaveLength(9);
+      expect(p.faqs.length).toBeGreaterThanOrEqual(2);
+    }
+
     expect(DASHA_PAIR_GUIDES).toHaveLength(81);
     const venusVenus = DASHA_PAIR_GUIDES.find((g) => g.slug === 'venus-mahadasha-venus-antardasha');
     expect(venusVenus?.exactDurationText).toBe('3 years 4 months');
     const satMerc = DASHA_PAIR_GUIDES.find((g) => g.slug === 'saturn-mahadasha-mercury-antardasha');
     expect(satMerc?.exactDurationText).toBe('2 years 8 months 9 days');
+    const ketuVen = DASHA_PAIR_GUIDES.find((g) => g.slug === 'ketu-mahadasha-venus-antardasha');
+    expect(ketuVen?.pratyantardashas[0]?.daysApprox).toBe(70); // Ketu-Venus-Venus = 7*20*20/40 = 70d
     for (const g of DASHA_PAIR_GUIDES) {
       expect(g.lagnaNotes).toHaveLength(12);
+      expect(g.pratyantardashas).toHaveLength(9);
+      expect(g.axisGuides).toHaveLength(5);
+      expect(g.siblingAntardashas).toHaveLength(9);
       expect(g.faqs).toHaveLength(3);
       expect(g.diagnosticChecklist.length).toBeGreaterThanOrEqual(4);
     }
   });
 
-  it('pre-computes all 729 Nakshatra Compatibility pairs with cusp-Rashi variations', () => {
-    expect(NAKSHATRA_MATCH_GUIDES).toHaveLength(729);
+  it('consolidates 729 compatibility combinations into 378 canonical pairs + 351 reverse canonical bridges', () => {
+    expect(NAKSHATRA_MATCH_GUIDES).toHaveLength(378);
+    expect(NAKSHATRA_REVERSE_MIRRORS).toHaveLength(351);
+    expect(NAKSHATRA_MATCH_MATRIX.size).toBe(729);
     for (const m of NAKSHATRA_MATCH_GUIDES) {
+      expect(m.isCanonical).toBe(true);
       expect(m.primaryResult.totalPoints).toBeGreaterThanOrEqual(0);
       expect(m.primaryResult.totalPoints).toBeLessThanOrEqual(36);
-      expect(m.primaryResult.kootas).toHaveLength(8);
-      expect(m.faqs).toHaveLength(3);
+      expect(m.reverseResult.kootas).toHaveLength(8);
+      expect(m.taraAtoB.name).toBeTruthy();
+      expect(m.taraBtoA.name).toBeTruthy();
+      expect(m.faqs).toHaveLength(4);
     }
     const krittikaRohini = NAKSHATRA_MATCH_GUIDES.find((m) => m.slug === 'krittika-and-rohini');
     expect(krittikaRohini?.alternateVariants.length).toBeGreaterThanOrEqual(1);
+    const revatiMirror = NAKSHATRA_REVERSE_MIRRORS.find((m) => m.slug === 'revati-and-ashwini');
+    expect(revatiMirror?.canonicalSlug).toBe('ashwini-and-revati');
   });
 
   it('computes 5 real ephemeris Historical Case Studies with D1, D9 & Dashas', async () => {
@@ -146,7 +204,7 @@ describe('Astoraya Top-1% SEO, Programmatic Matrices & AI Citation Artifacts', (
     }
   });
 
-  it('exposes complete 27 Nakshatra guides with FAQs, Yoga FAQs, 8 interactive tools, and AI handoff URLs', () => {
+  it('exposes complete 27 Nakshatra guides with FAQs, Yoga FAQs, 17 interactive tools, and AI handoff URLs', () => {
     expect(NAKSHATRA_GUIDES).toHaveLength(27);
     for (const nak of NAKSHATRA_GUIDES) {
       expect(nak.padas).toHaveLength(4);
@@ -159,9 +217,78 @@ describe('Astoraya Top-1% SEO, Programmatic Matrices & AI Citation Artifacts', (
       expect(y.faqs.length).toBeGreaterThanOrEqual(1);
       expect(y.howItManifests.length).toBeGreaterThan(40);
     }
-    expect(TOOL_PAGES).toHaveLength(8);
+    expect(TOOL_PAGES).toHaveLength(18);
+    const slugs = new Set(TOOL_PAGES.map((t) => t.slug));
+    for (const reqSlug of ['choghadiya', 'rahu-kaal', 'kaal-sarp-dosha', 'moon-sign-calculator', 'navamsha-chart', 'yoga-calculator', 'ashtakavarga-calculator', 'jaimini-karakas', 'kp-astrology-calculator', 'numerology-calculator']) {
+      expect(slugs.has(reqSlug)).toBe(true);
+    }
     expect(buildAppHref({ tab: 'ask', handoff: true, prompt: 'Check my D9' })).toBe(
       '/app/?tab=ask&handoff=1&prompt=Check+my+D9',
     );
+  });
+
+  it('builds deduplicated, XSLT-styled cluster XML sitemaps and accurate sitemapindex', () => {
+    expect(SITEMAP_CLUSTERS).toHaveLength(8);
+    expect(normalizeLastMod('2026-11-20', STATIC_CATALOG_LASTMOD)).toBe('2026-11-20');
+    expect(normalizeLastMod('invalid', STATIC_CATALOG_LASTMOD)).toBe(STATIC_CATALOG_LASTMOD);
+
+    const { xml, entries } = buildUrlSetXml([
+      { url: 'https://astoraya.com/tools/rahu-kaal/', lastmod: '2026-12-15', changefreq: 'daily', priority: '0.95' },
+      { url: 'https://astoraya.com/', lastmod: '2026-12-15', changefreq: 'daily', priority: '1.0' },
+      { url: 'https://astoraya.com/', lastmod: '2026-12-15', changefreq: 'daily', priority: '1.0' },
+    ]);
+    expect(entries).toHaveLength(2);
+    expect(entries[0]?.url).toBe('https://astoraya.com/');
+    expect(xml).toContain('<?xml-stylesheet type="text/xsl" href="/sitemap.xsl"?>');
+    expect(xml).toContain('<changefreq>daily</changefreq>');
+
+    const buckets = Object.fromEntries(SITEMAP_CLUSTERS.map((c) => [c.key, [] as SitemapEntry[]])) as Record<
+      SitemapCluster,
+      SitemapEntry[]
+    >;
+    buckets.tools = entries;
+    buckets.editorial = [
+      { url: 'https://astoraya.com/blog/', lastmod: '2026-12-10', changefreq: 'weekly', priority: '0.9' },
+    ];
+    const indexXml = buildSitemapIndexXml('https://astoraya.com', buckets, STATIC_CATALOG_LASTMOD);
+    expect(indexXml).toContain('<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">');
+    expect(indexXml).toContain('https://astoraya.com/sitemap-tools.xml');
+    expect(indexXml).toContain('https://astoraya.com/sitemap-editorial.xml');
+    expect(indexXml).not.toContain('sitemap-planets.xml'); // empty buckets omitted cleanly
+
+    const xsl = buildSitemapXsl('https://astoraya.com');
+    expect(xsl).toContain('<xsl:stylesheet');
+    expect(xsl).toContain('Astoraya SEO Sitemap Index');
+  });
+
+  it('validates all 12 Vedic Zodiac Sign guides plus Home & AI Astrology FAQ schemas', () => {
+    expect(ZODIAC_SIGN_GUIDES).toHaveLength(12);
+    for (const sign of ZODIAC_SIGN_GUIDES) {
+      expect(sign.constituentNakshatras).toHaveLength(3);
+      expect(sign.faqs).toHaveLength(4);
+      expect(sign.luckyProfile.ghatakDay).toBeTruthy();
+      expect(sign.luckyProfile.ghatakNakshatra).toBeTruthy();
+    }
+    expect(HOME_FAQS).toHaveLength(4);
+    expect(AI_ASTROLOGY_FAQS).toHaveLength(4);
+  });
+
+  it('computes Vedic Numerology (Moolank, Bhagyank, 2027 Year, Chaldean) and 78 canonical Zodiac Love pairs', () => {
+    const num = calculateVedicNumerology('1998-09-07', 'Aarav');
+    expect(num.moolank).toBe(7);
+    expect(num.bhagyank).toBe(7);
+    expect(num.personalYear2027).toBe(9);
+    expect(num.universalYear2027).toEqual({ compound: 11, single: 2 });
+    expect(num.chaldeanName.compoundTotal).toBe(11);
+    expect(num.chaldeanName.singleDigit).toBe(2);
+
+    expect(ZODIAC_COMPATIBILITY_GUIDES).toHaveLength(78);
+    expect(ZODIAC_COMPATIBILITY_REVERSE_MIRRORS).toHaveLength(66);
+    expect(ZODIAC_COMPATIBILITY_LOOKUP.size).toBe(144);
+
+    const ariesLeo = ZODIAC_COMPATIBILITY_LOOKUP.get('leo::aries');
+    expect(ariesLeo?.canonicalSlug).toBe('aries-and-leo');
+    expect(ariesLeo?.guide.subNakshatraSamples).toHaveLength(9);
+    expect(ariesLeo?.guide.faqs).toHaveLength(3);
   });
 });

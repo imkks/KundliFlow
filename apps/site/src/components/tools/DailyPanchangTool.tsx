@@ -8,7 +8,17 @@ function cap(s?: string | null): string {
   return s.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-export const DailyPanchangTool: React.FC<{ initialCity?: CityChoice }> = ({ initialCity }) => {
+function choghadiyaBadgeStyle(quality: string): { badgeClass: string; label: string } {
+  if (quality === 'best') return { badgeClass: 'badge-teal', label: 'Best (Amrit)' };
+  if (quality === 'good') return { badgeClass: 'badge-teal', label: 'Auspicious' };
+  if (quality === 'neutral') return { badgeClass: 'badge-gold', label: 'Movable' };
+  return { badgeClass: 'badge-amber', label: 'Caution' };
+}
+
+export const DailyPanchangTool: React.FC<{
+  initialCity?: CityChoice;
+  focusMode?: 'panchang' | 'rahu-kaal' | 'choghadiya';
+}> = ({ initialCity, focusMode = 'panchang' }) => {
   const [dateStr, setDateStr] = useState(() => new Date().toISOString().slice(0, 10));
   const [city, setCity] = useState<CityChoice>(
     initialCity ?? {
@@ -74,7 +84,14 @@ export const DailyPanchangTool: React.FC<{ initialCity?: CityChoice }> = ({ init
           />
         </div>
         <button type="submit" disabled={loading} className="btn btn-primary" style={{ height: 42 }}>
-          <Sun size={15} /> {loading ? 'Updating…' : 'Show Panchang'}
+          <Sun size={15} />{' '}
+          {loading
+            ? 'Updating…'
+            : focusMode === 'choghadiya'
+            ? 'Show Choghadiya'
+            : focusMode === 'rahu-kaal'
+            ? 'Check Rahu Kaal'
+            : 'Show Panchang'}
         </button>
       </form>
 
@@ -86,6 +103,86 @@ export const DailyPanchangTool: React.FC<{ initialCity?: CityChoice }> = ({ init
 
       {data && (
         <>
+          {focusMode === 'rahu-kaal' && (
+            <div className="card card-gold">
+              <div className="eyebrow">Instant Precaution Window · {data.cityName} ({data.date})</div>
+              <div className="grid-2" style={{ gap: 16, marginTop: 10 }}>
+                <div style={{ padding: 14, borderRadius: 10, background: 'var(--amber-soft)', border: '1px solid rgba(224,138,79,0.4)' }}>
+                  <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--amber)' }}>TODAY&apos;S RAHU KAAL (AVOID NEW STARTS)</div>
+                  <div className="serif-title" style={{ fontSize: 28, color: 'var(--text-main)', marginTop: 4, fontFamily: 'var(--font-mono)' }}>
+                    {data.inauspicious?.rahuKalam?.startFormatted} – {data.inauspicious?.rahuKalam?.endFormatted}
+                  </div>
+                  <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 4 }}>
+                    {data.panchang?.wara?.name} · Sunrise {data.sunTimes?.sunriseTime} · Sunset {data.sunTimes?.sunsetTime}
+                  </div>
+                </div>
+                <div style={{ padding: 14, borderRadius: 10, background: 'var(--teal-soft)', border: '1px solid var(--teal-border)' }}>
+                  <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--teal)' }}>ABHIJIT MUHURTA (PEAK AUSPICIOUS)</div>
+                  <div className="serif-title" style={{ fontSize: 28, color: 'var(--text-main)', marginTop: 4, fontFamily: 'var(--font-mono)' }}>
+                    {data.inauspicious?.abhijitMuhurta?.startFormatted} – {data.inauspicious?.abhijitMuhurta?.endFormatted}
+                  </div>
+                  <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 4 }}>
+                    Yamaganda: {data.inauspicious?.yamaganda?.startFormatted}–{data.inauspicious?.yamaganda?.endFormatted} · Gulika: {data.inauspicious?.gulika?.startFormatted}–{data.inauspicious?.gulika?.endFormatted}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {focusMode === 'choghadiya' && data.choghadiya && (
+            <div className="card card-gold">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+                <div>
+                  <div className="eyebrow">Day &amp; Night Shubh Muhurta Windows · {data.panchang?.wara?.name}</div>
+                  <h2 className="serif-title" style={{ fontSize: 24, color: 'var(--gold)', marginTop: 4 }}>
+                    {data.cityName} Choghadiya ({data.date})
+                  </h2>
+                </div>
+                <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', fontFamily: 'var(--font-mono)' }}>
+                  Sunrise {data.sunTimes?.sunriseTime} · Sunset {data.sunTimes?.sunsetTime}
+                </span>
+              </div>
+
+              <div className="grid-2" style={{ gap: 18 }}>
+                {[
+                  { title: 'Daytime Choghadiya (Sunrise → Sunset)', slots: data.choghadiya.day },
+                  { title: 'Nighttime Choghadiya (Sunset → Next Sunrise)', slots: data.choghadiya.night },
+                ].map((group) => (
+                  <div key={group.title}>
+                    <h3 style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-main)', marginBottom: 8 }}>{group.title}</h3>
+                    <table className="data-table" style={{ margin: 0 }}>
+                      <thead>
+                        <tr>
+                          <th>Muhurta</th>
+                          <th>Local Time</th>
+                          <th>Quality</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {group.slots.map((slot: any) => {
+                          const st = choghadiyaBadgeStyle(slot.quality);
+                          return (
+                            <tr key={`${group.title}-${slot.index}`}>
+                              <td>
+                                <strong>{slot.name}</strong>{' '}
+                                <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>({cap(slot.lord)})</span>
+                              </td>
+                              <td style={{ fontFamily: 'var(--font-mono)', fontSize: 12.5 }}>
+                                {slot.startFormatted} – {slot.endFormatted}
+                              </td>
+                              <td>
+                                <span className={`badge ${st.badgeClass}`}>{st.label}</span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="grid-2" style={{ gap: 18 }}>
             <div className="card">
               <div className="eyebrow">Five Limbs (Pancha-Anga) at Sunrise</div>
@@ -158,6 +255,35 @@ export const DailyPanchangTool: React.FC<{ initialCity?: CityChoice }> = ({ init
               </div>
             </div>
           </div>
+
+          {focusMode !== 'choghadiya' && data.choghadiya?.day && (
+            <div className="card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
+                <h3 className="serif-title" style={{ fontSize: 19, color: 'var(--gold)' }}>
+                  Daytime Choghadiya Muhurta ({data.cityName})
+                </h3>
+                <a href="/tools/choghadiya/" style={{ fontSize: 12.5, color: 'var(--teal)', fontWeight: 600 }}>
+                  Full Day &amp; Night Choghadiya →
+                </a>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))', gap: 8 }}>
+                {data.choghadiya.day.map((slot: any) => {
+                  const st = choghadiyaBadgeStyle(slot.quality);
+                  return (
+                    <div key={slot.index} style={{ padding: '8px 10px', borderRadius: 8, background: 'var(--bg-well)', border: '1px solid var(--border-subtle)', fontSize: 12.5 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <strong style={{ color: 'var(--text-main)' }}>{slot.name}</strong>
+                        <span className={`badge ${st.badgeClass}`} style={{ fontSize: 10, padding: '2px 7px' }}>{st.label}</span>
+                      </div>
+                      <div style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-muted)', fontSize: 11.5, marginTop: 3 }}>
+                        {slot.startFormatted} – {slot.endFormatted}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {Array.isArray(data.horas) && data.horas.length > 0 && (
             <div className="card">

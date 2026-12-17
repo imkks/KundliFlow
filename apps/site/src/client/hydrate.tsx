@@ -8,18 +8,42 @@ import { MangalDoshaTool } from '../components/tools/MangalDoshaTool.tsx';
 import { SadeSatiTool } from '../components/tools/SadeSatiTool.tsx';
 import { DashaTool } from '../components/tools/DashaTool.tsx';
 import { NakshatraFinderTool } from '../components/tools/NakshatraFinderTool.tsx';
+import { DoshaAndYogaTool } from '../components/tools/DoshaAndYogaTool.tsx';
+import { MoonSignTool } from '../components/tools/MoonSignTool.tsx';
+import { DivisionalChartsTool } from '../components/tools/DivisionalChartsTool.tsx';
+import { StrengthAndJaiminiTool } from '../components/tools/StrengthAndJaiminiTool.tsx';
+import { KpCalculatorTool } from '../components/tools/KpCalculatorTool.tsx';
+import { NumerologyTool } from '../components/tools/NumerologyTool.tsx';
+import { AiPromptLauncher } from '../components/tools/AiPromptLauncher.tsx';
 
 const BabyNamesTool: React.FC = () => React.createElement(NakshatraFinderTool, { focusMode: 'baby-names' });
+const RahuKaalTool: React.FC<any> = (p) => React.createElement(DailyPanchangTool, { ...p, focusMode: 'rahu-kaal' });
+const ChoghadiyaTool: React.FC<any> = (p) => React.createElement(DailyPanchangTool, { ...p, focusMode: 'choghadiya' });
+const KaalSarpTool: React.FC = () => React.createElement(DoshaAndYogaTool, { focusMode: 'kaal-sarp' });
+const YogaCheckerTool: React.FC = () => React.createElement(DoshaAndYogaTool, { focusMode: 'yogas' });
+const AshtakavargaTool: React.FC = () => React.createElement(StrengthAndJaiminiTool, { focusMode: 'ashtakavarga' });
+const JaiminiTool: React.FC = () => React.createElement(StrengthAndJaiminiTool, { focusMode: 'jaimini' });
 
 const TOOL_MAP: Record<string, React.FC<any>> = {
   'free-kundli': FreeKundliTool,
   'kundli-milan': KundliMilanTool,
   panchang: DailyPanchangTool,
+  'rahu-kaal': RahuKaalTool,
+  choghadiya: ChoghadiyaTool,
   'mangal-dosha': MangalDoshaTool,
+  'kaal-sarp-dosha': KaalSarpTool,
   'sade-sati': SadeSatiTool,
   'vimshottari-dasha': DashaTool,
   'nakshatra-finder': NakshatraFinderTool,
   'baby-names': BabyNamesTool,
+  'moon-sign-calculator': MoonSignTool,
+  'navamsha-chart': DivisionalChartsTool,
+  'yoga-calculator': YogaCheckerTool,
+  'ashtakavarga-calculator': AshtakavargaTool,
+  'jaimini-karakas': JaiminiTool,
+  'kp-astrology-calculator': KpCalculatorTool,
+  'numerology-calculator': NumerologyTool,
+  'ai-launcher': AiPromptLauncher,
 };
 
 function mountIslands() {

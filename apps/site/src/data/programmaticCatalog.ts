@@ -3,6 +3,7 @@ import path from 'node:path';
 import { load as parseYaml } from 'js-yaml';
 import {
   calculateSunTimes,
+  computeChoghadiya,
   computeDayHoras,
   computeInauspiciousWindows,
   computePanchakaRahita,
@@ -713,6 +714,10 @@ export interface CityPanchangSnapshot {
   abhijitMuhurta: string;
   panchakaVerdict: string;
   specialMuhurta: string;
+  dayChoghadiya: Array<{ name: string; quality: string; startFormatted: string; endFormatted: string }>;
+  bestChoghadiyaWindows: string;
+  dayHoras: Array<{ index: number; lord: string; startFormatted: string; endFormatted: string }>;
+  faqs: Array<{ question: string; answer: string }>;
 }
 
 const FEATURED_PANCHANG_IDS = [
@@ -758,8 +763,16 @@ export async function buildFeaturedCityPanchangs(): Promise<CityPanchangSnapshot
       (snap.lagna?.signIndex ?? 0) + 1,
     );
     const special = evaluateSpecialMuhurtas(vaaraNum, snap.grahas.moon.nakshatraIndex + 1);
-    // Reference computeDayHoras so tree-shaking stays aligned with live endpoint
-    computeDayHoras(dow, sunTimes.sunriseIso, sunTimes.sunsetIso, nextSunTimes.sunriseIso);
+    const dayHorasRaw = computeDayHoras(dow, sunTimes.sunriseIso, sunTimes.sunsetIso, nextSunTimes.sunriseIso);
+    const choghadiya = computeChoghadiya(dow, sunTimes.sunriseIso, sunTimes.sunsetIso, nextSunTimes.sunriseIso);
+    const bestDaySlots = choghadiya.day
+      .filter((s) => s.quality === 'best' || s.quality === 'good')
+      .map((s) => `${s.name} (${s.startFormatted}–${s.endFormatted})`)
+      .join(', ');
+    const rahuStr = `${inauspicious.rahuKalam.startFormatted} – ${inauspicious.rahuKalam.endFormatted}`;
+    const abhijitStr = inauspicious.abhijitMuhurta
+      ? `${inauspicious.abhijitMuhurta.startFormatted} – ${inauspicious.abhijitMuhurta.endFormatted}`
+      : '—';
 
     results.push({
       city,
@@ -774,14 +787,35 @@ export async function buildFeaturedCityPanchangs(): Promise<CityPanchangSnapshot
       moonSign: cap(snap.grahas.moon.sign),
       yoga: panchang.yoga.name,
       karana: panchang.karana.name,
-      rahuKaal: `${inauspicious.rahuKalam.startFormatted} – ${inauspicious.rahuKalam.endFormatted}`,
+      rahuKaal: rahuStr,
       yamaganda: `${inauspicious.yamaganda.startFormatted} – ${inauspicious.yamaganda.endFormatted}`,
       gulika: `${inauspicious.gulika.startFormatted} – ${inauspicious.gulika.endFormatted}`,
-      abhijitMuhurta: inauspicious.abhijitMuhurta
-        ? `${inauspicious.abhijitMuhurta.startFormatted} – ${inauspicious.abhijitMuhurta.endFormatted}`
-        : '—',
+      abhijitMuhurta: abhijitStr,
       panchakaVerdict: panchaka.defectName === 'Shuddha' ? 'Shuddha (Clean)' : `${panchaka.defectName} Panchaka`,
       specialMuhurta: special.description,
+      dayChoghadiya: choghadiya.day.map((s) => ({
+        name: s.name,
+        quality: s.quality,
+        startFormatted: s.startFormatted,
+        endFormatted: s.endFormatted,
+      })),
+      bestChoghadiyaWindows: bestDaySlots || '—',
+      dayHoras: dayHorasRaw.slice(0, 12).map((h) => ({
+        index: h.index,
+        lord: cap(h.lord),
+        startFormatted: h.startFormatted,
+        endFormatted: h.endFormatted,
+      })),
+      faqs: [
+        {
+          question: `What time is Rahu Kaal in ${city.name} today (${dateStr})?`,
+          answer: `For ${dateStr} in ${city.name} (${city.tzId}), sunrise occurs at ${sunTimes.sunriseTime} and sunset at ${sunTimes.sunsetTime}, placing local Rahu Kaal strictly from ${rahuStr}.`,
+        },
+        {
+          question: `Which are the best Shubh Muhurta & Choghadiya times in ${city.name} today?`,
+          answer: `Midday Abhijit Muhurta runs ${abhijitStr}, while today's favorable daytime Choghadiya blocks (${panchang.wara.name}) are ${bestDaySlots || 'Amrit/Shubh/Labh intervals'}.`,
+        },
+      ],
     });
   }
 
