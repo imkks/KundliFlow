@@ -107,6 +107,38 @@ export const SadeSatiTool: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Quick 2026-2028 Lahiri Sidereal Saturn Timeline Reference */}
+      <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div className="eyebrow">2026–2028 Lahiri Sidereal Saturn Reference</div>
+        <div className="grid-3" style={{ gap: 10, fontSize: 13 }}>
+          <div style={{ padding: 10, borderRadius: 10, background: 'var(--bg-well)', border: '1px solid var(--border-subtle)' }}>
+            <strong style={{ color: 'var(--teal)' }}>Aquarius (Kumbha) Moon</strong>
+            <p style={{ margin: '4px 0 0', color: 'var(--text-secondary)' }}>
+              Setting (3rd) Phase until Feb 23, 2028 (brief relief break Jun 3 – Oct 20, 2027).
+            </p>
+          </div>
+          <div style={{ padding: 10, borderRadius: 10, background: 'var(--bg-well)', border: '1px solid var(--border-subtle)' }}>
+            <strong style={{ color: 'var(--gold)' }}>Pisces (Meena) Moon</strong>
+            <p style={{ margin: '4px 0 0', color: 'var(--text-secondary)' }}>
+              Peak (2nd) Phase in Pisces through Feb 2028 (steps briefly to Setting Jun–Oct 2027).
+            </p>
+          </div>
+          <div style={{ padding: 10, borderRadius: 10, background: 'var(--bg-well)', border: '1px solid var(--border-subtle)' }}>
+            <strong style={{ color: 'var(--amber)' }}>Aries (Mesha) Moon</strong>
+            <p style={{ margin: '4px 0 0', color: 'var(--text-secondary)' }}>
+              Rising (1st) Phase now; previews Peak Jun 3 – Oct 20, 2027 before full entry Feb 23, 2028.
+            </p>
+          </div>
+        </div>
+        <p style={{ fontSize: 12.5, color: 'var(--text-muted)', margin: 0 }}>
+          Also active while Saturn occupies Pisces: <strong>Leo Moon</strong> (8th Dhaiya / Ashtama Shani) &amp;{' '}
+          <strong>Sagittarius Moon</strong> (4th Dhaiya / Kantaka Shani). Read the{' '}
+          <a href="/blog/sade-sati-2026-2027-dates-aquarius-pisces-aries-dhaiya/" style={{ color: 'var(--gold)', fontWeight: 600 }}>
+            full 2026–2027 Sade Sati timeline &amp; remedies guide →
+          </a>
+        </p>
+      </div>
     </div>
   );
 };

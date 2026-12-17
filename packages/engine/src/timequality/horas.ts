@@ -169,3 +169,92 @@ export const computeInauspiciousWindows = (
     abhijitMuhurta,
   };
 };
+
+export type ChoghadiyaName = 'Amrit' | 'Shubh' | 'Labh' | 'Chal' | 'Udveg' | 'Rog' | 'Kaal';
+export type ChoghadiyaQuality = 'best' | 'good' | 'neutral' | 'caution' | 'avoid';
+
+export interface ChoghadiyaSlot {
+  index: number; // 1..8
+  name: ChoghadiyaName;
+  lord: VedicGraha;
+  quality: ChoghadiyaQuality;
+  meaning: string;
+  isDay: boolean;
+  startIso: string;
+  endIso: string;
+  startFormatted: string;
+  endFormatted: string;
+}
+
+export interface ChoghadiyaResult {
+  day: ChoghadiyaSlot[];
+  night: ChoghadiyaSlot[];
+}
+
+const CHOGHADIYA_META: Record<ChoghadiyaName, { lord: VedicGraha; quality: ChoghadiyaQuality; meaning: string }> = {
+  Amrit: { lord: 'moon', quality: 'best', meaning: 'Most auspicious nectar window — ideal for new beginnings, travel, ceremonies, and property.' },
+  Shubh: { lord: 'jupiter', quality: 'good', meaning: 'Benefic wisdom window — auspicious for education, marriage talks, spiritual & family starts.' },
+  Labh: { lord: 'mercury', quality: 'good', meaning: 'Gain-oriented window — strong for business launches, commerce, contracts, and skill study.' },
+  Chal: { lord: 'venus', quality: 'neutral', meaning: 'Movable/dynamic window — good for routine travel, logistics, and collaborative work.' },
+  Udveg: { lord: 'sun', quality: 'caution', meaning: 'Restless solar urgency — workable for government errands; avoid sensitive emotional promises.' },
+  Rog: { lord: 'mars', quality: 'avoid', meaning: 'Friction & fatigue — skip celebratory launches; limit to medical recovery or tough cleanup.' },
+  Kaal: { lord: 'saturn', quality: 'avoid', meaning: 'Delay & austerity — avoid commercial starts; stick to routine discipline or research.' },
+};
+
+const DAY_CHOGHADIYA_RING: readonly ChoghadiyaName[] = ['Udveg', 'Chal', 'Labh', 'Amrit', 'Kaal', 'Shubh', 'Rog'];
+const NIGHT_CHOGHADIYA_RING: readonly ChoghadiyaName[] = ['Shubh', 'Amrit', 'Chal', 'Rog', 'Kaal', 'Labh', 'Udveg'];
+const DAY_CHOGHADIYA_START = [0, 3, 6, 2, 5, 1, 4] as const; // Sun..Sat
+const NIGHT_CHOGHADIYA_START = [0, 2, 4, 6, 1, 3, 5] as const; // Sun..Sat
+
+/**
+ * Computes all 8 Daytime Choghadiya (Sunrise -> Sunset) and 8 Nighttime Choghadiya
+ * (Sunset -> Next Sunrise) intervals for the local weekday & location.
+ */
+export const computeChoghadiya = (
+  dayOfWeekIndex: number,
+  sunriseIso: string,
+  sunsetIso: string,
+  nextSunriseIso: string,
+): ChoghadiyaResult => {
+  const dow = ((dayOfWeekIndex % 7) + 7) % 7;
+  const rise = DateTime.fromISO(sunriseIso, { setZone: true });
+  const set = DateTime.fromISO(sunsetIso, { setZone: true });
+  const nextRise = DateTime.fromISO(nextSunriseIso, { setZone: true });
+
+  const daySlotMs = set.diff(rise, 'milliseconds').milliseconds / 8;
+  const nightSlotMs = nextRise.diff(set, 'milliseconds').milliseconds / 8;
+
+  const dayStartIdx = DAY_CHOGHADIYA_START[dow]!;
+  const nightStartIdx = NIGHT_CHOGHADIYA_START[dow]!;
+
+  const buildSlots = (
+    origin: DateTime,
+    slotMs: number,
+    ring: readonly ChoghadiyaName[],
+    startIdx: number,
+    isDay: boolean,
+  ): ChoghadiyaSlot[] =>
+    Array.from({ length: 8 }, (_, i) => {
+      const name = ring[(startIdx + i) % 7]!;
+      const meta = CHOGHADIYA_META[name];
+      const start = origin.plus({ milliseconds: i * slotMs });
+      const end = origin.plus({ milliseconds: (i + 1) * slotMs });
+      return {
+        index: i + 1,
+        name,
+        lord: meta.lord,
+        quality: meta.quality,
+        meaning: meta.meaning,
+        isDay,
+        startIso: start.toISO()!,
+        endIso: end.toISO()!,
+        startFormatted: start.toFormat('HH:mm'),
+        endFormatted: end.toFormat('HH:mm'),
+      };
+    });
+
+  return {
+    day: buildSlots(rise, daySlotMs, DAY_CHOGHADIYA_RING, dayStartIdx, true),
+    night: buildSlots(set, nightSlotMs, NIGHT_CHOGHADIYA_RING, nightStartIdx, false),
+  };
+};

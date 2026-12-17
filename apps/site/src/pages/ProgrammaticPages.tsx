@@ -513,7 +513,7 @@ export const CityPanchangDetailPage: React.FC<{ snap: CityPanchangSnapshot; allC
         <header style={{ marginBottom: 20 }}>
           <div className="eyebrow">Local Sunrise Vedic Almanac · {city.tzId}</div>
           <h1 className="serif-title" style={{ fontSize: 36, color: 'var(--text-main)', marginTop: 6 }}>
-            Today&apos;s Panchang in {city.name} — Rahu Kaal &amp; Abhijit Muhurta
+            Today&apos;s Panchang, Rahu Kaal &amp; Choghadiya in {city.name}
           </h1>
           <p style={{ fontSize: 15, color: 'var(--text-secondary)', marginTop: 6 }}>
             Coordinates: {city.lat.toFixed(2)}° N, {city.lon.toFixed(2)}° E · Lahiri Chitra Paksha Ayanamsha
@@ -549,11 +549,76 @@ export const CityPanchangDetailPage: React.FC<{ snap: CityPanchangSnapshot; allC
                   <tr><th>Abhijit Muhurta (Auspicious)</th><td style={{ color: 'var(--teal)' }}>{snap.abhijitMuhurta}</td></tr>
                   <tr><th>Rahu Kaal (Caution)</th><td style={{ color: 'var(--amber)' }}>{snap.rahuKaal}</td></tr>
                   <tr><th>Yamaganda / Gulika</th><td>{snap.yamaganda} / {snap.gulika}</td></tr>
+                  <tr><th>Shubh Choghadiya Windows</th><td style={{ color: 'var(--teal)' }}>{snap.bestChoghadiyaWindows}</td></tr>
                   <tr><th>Panchaka Check</th><td>{snap.panchakaVerdict} · {snap.specialMuhurta}</td></tr>
                 </tbody>
               </table>
             </div>
           </div>
+        </section>
+
+        <section className="card" style={{ marginBottom: 24 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
+            <h2 className="serif-title" style={{ fontSize: 20, color: 'var(--gold)' }}>
+              {city.name} Daytime Choghadiya &amp; Dedicated Timing Tools
+            </h2>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <a href="/tools/choghadiya/" className="badge badge-teal">Full Day/Night Choghadiya →</a>
+              <a href="/tools/rahu-kaal/" className="badge badge-gold">Rahu Kaal Calculator →</a>
+            </div>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))', gap: 8 }}>
+            {snap.dayChoghadiya.map((c, idx) => (
+              <div
+                key={idx}
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: 8,
+                  background: 'var(--bg-well)',
+                  border: '1px solid var(--border-subtle)',
+                  fontSize: 12.5,
+                }}
+              >
+                <strong style={{ color: c.quality === 'best' || c.quality === 'good' ? 'var(--teal)' : c.quality === 'avoid' ? 'var(--amber)' : 'var(--gold)' }}>
+                  {c.name}
+                </strong>
+                <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11.5, color: 'var(--text-muted)' }}>
+                  {c.startFormatted} – {c.endFormatted}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="card" style={{ marginBottom: 24 }}>
+          <h2 className="serif-title" style={{ fontSize: 20, color: 'var(--gold)', marginBottom: 10 }}>
+            {city.name} Daytime Planetary Horas ({snap.vara})
+          </h2>
+          <p style={{ fontSize: 13.5, color: 'var(--text-secondary)', marginBottom: 12 }}>
+            Each planetary Hora divides daylight ({snap.sunriseTime} to {snap.sunsetTime}) into twelve unequal hours starting with {snap.vara}&apos;s ruling planet.
+          </p>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 8 }}>
+            {snap.dayHoras.map((h) => (
+              <div key={h.index} style={{ padding: '7px 10px', borderRadius: 8, background: 'var(--bg-well)', border: '1px solid var(--border-subtle)', fontSize: 12.5 }}>
+                <strong style={{ color: 'var(--gold)' }}>Hora {h.index} · {h.lord}</strong>
+                <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11.5, color: 'var(--text-muted)' }}>
+                  {h.startFormatted} – {h.endFormatted}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="card" style={{ marginBottom: 24 }}>
+          <h2 className="serif-title" style={{ fontSize: 21, color: 'var(--gold)', marginBottom: 8 }}>
+            {city.name} Panchang Frequently Asked Questions
+          </h2>
+          {snap.faqs.map((faq) => (
+            <div key={faq.question} className="faq-item">
+              <h3 style={{ fontSize: 15.5, fontWeight: 600, color: 'var(--text-main)', marginBottom: 4 }}>{faq.question}</h3>
+              <p style={{ fontSize: 14, color: 'var(--text-secondary)', margin: 0 }}>{faq.answer}</p>
+            </div>
+          ))}
         </section>
 
         <section className="card" style={{ marginBottom: 24 }}>

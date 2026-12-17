@@ -11,9 +11,12 @@ import {
   loadLordInHouseGuides,
   loadPlanetInHouseGuides,
 } from '../data/programmaticCatalog.ts';
-import { HomePage } from '../pages/HomePage.tsx';
+import { HomePage, HOME_FAQS } from '../pages/HomePage.tsx';
 import { BlogIndexPage, BlogPostPage } from '../pages/BlogPages.tsx';
-import { ToolPage, TOOL_PAGES } from '../pages/ToolPage.tsx';
+import { ToolPage, ToolsHubPage, TOOL_PAGES } from '../pages/ToolPage.tsx';
+import { AiAstrologyPage, AI_ASTROLOGY_FAQS } from '../pages/AiAstrologyPage.tsx';
+import { ZODIAC_SIGN_GUIDES } from '../data/zodiacCatalog.ts';
+import { ZodiacHubPage, ZodiacDetailPage } from '../pages/ZodiacPages.tsx';
 import {
   NakshatraIndexPage,
   NakshatraDetailPage,
@@ -29,12 +32,32 @@ import {
   PanchangCitiesHubPage,
   CityPanchangDetailPage,
 } from '../pages/ProgrammaticPages.tsx';
-import { DASHA_PAIR_GUIDES } from '../data/dashaCatalog.ts';
-import { DashaHubPage, DashaPairDetailPage } from '../pages/DashaPages.tsx';
-import { NAKSHATRA_MATCH_GUIDES } from '../data/compatibilityCatalog.ts';
+import { DASHA_PAIR_GUIDES, MAHADASHA_PILLAR_GUIDES } from '../data/dashaCatalog.ts';
+import { DashaHubPage, MahadashaPillarPage, DashaPairDetailPage } from '../pages/DashaPages.tsx';
+import { NAKSHATRA_MATCH_GUIDES, NAKSHATRA_REVERSE_MIRRORS } from '../data/compatibilityCatalog.ts';
 import { CompatibilityHubPage, CompatibilityDetailPage } from '../pages/CompatibilityPages.tsx';
+import {
+  ZODIAC_COMPATIBILITY_GUIDES,
+  ZODIAC_COMPATIBILITY_REVERSE_MIRRORS,
+} from '../data/zodiacCompatibilityCatalog.ts';
+import {
+  ZodiacCompatibilityHubPage,
+  ZodiacCompatibilityDetailPage,
+} from '../pages/ZodiacCompatibilityPages.tsx';
 import { buildCaseStudies } from '../data/caseStudies.ts';
 import { CaseStudiesHubPage, CaseStudyDetailPage } from '../pages/CaseStudyPages.tsx';
+import { SitemapPage } from '../pages/SitemapPage.tsx';
+import {
+  buildSitemapIndexXml,
+  buildSitemapXsl,
+  buildUrlSetXml,
+  normalizeLastMod,
+  SITEMAP_CLUSTERS,
+  STATIC_CATALOG_LASTMOD,
+  type ChangeFreq,
+  type SitemapCluster,
+  type SitemapEntry,
+} from './sitemap.ts';
 import { buildLlmsFullTxt, buildLlmsTxt } from './llms.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -86,7 +109,9 @@ interface PageMeta {
   jsonLd?: Record<string, any>[];
   includeHydration?: boolean;
   priority?: string;
-  sitemapCluster?: 'core' | 'planets' | 'lords' | 'dasha' | 'compatibility';
+  sitemapCluster?: SitemapCluster;
+  lastmod?: string;
+  changefreq?: ChangeFreq;
 }
 
 function writeHtmlPage(
@@ -120,10 +145,16 @@ function writeHtmlPage(
     <meta property="og:title" content="${escapeAttr(meta.title)}" />
     <meta property="og:description" content="${escapeAttr(meta.description)}" />
     <meta property="og:url" content="${escapeAttr(canonicalUrl)}" />
-    <meta property="og:image" content="${SITE_ORIGIN}/astoraya-icon.svg" />
-    <meta name="twitter:card" content="summary" />
+    <meta property="og:image" content="${SITE_ORIGIN}/og-cover.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Astoraya — Swiss Ephemeris Vedic Astrology, Free Janam Kundli & AI Kundli" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="${SITE_ORIGIN}/og-cover.png" />
     <link rel="alternate" type="text/plain" title="LLM Context" href="/llms.txt" />
+    <link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap.xml" />
     <link rel="icon" type="image/svg+xml" href="/astoraya-icon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet" />
@@ -200,8 +231,11 @@ async function main() {
   const cityPanchangs = await buildFeaturedCityPanchangs();
   const caseStudies = await buildCaseStudies();
 
-  const sitemapBuckets: Record<'core' | 'planets' | 'lords' | 'dasha' | 'compatibility', Array<{ url: string; lastmod: string; priority: string }>> = {
-    core: [],
+  const sitemapBuckets: Record<SitemapCluster, SitemapEntry[]> = {
+    tools: [],
+    editorial: [],
+    panchang: [],
+    jyotish: [],
     planets: [],
     lords: [],
     dasha: [],
@@ -209,24 +243,29 @@ async function main() {
   };
   let totalPagesBuilt = 0;
   const today = new Date().toISOString().slice(0, 10);
+  const dailyToolSlugs = new Set(['panchang', 'choghadiya', 'rahu-kaal', 'sade-sati']);
 
   const emit = (meta: PageMeta, el: React.ReactElement) => {
     writeHtmlPage(meta, el, assets);
     totalPagesBuilt += 1;
-    sitemapBuckets[meta.sitemapCluster ?? 'core'].push({
+    sitemapBuckets[meta.sitemapCluster ?? 'tools'].push({
       url: `${SITE_ORIGIN}${meta.relPath}`,
-      lastmod: today,
+      lastmod: normalizeLastMod(meta.lastmod, STATIC_CATALOG_LASTMOD),
+      changefreq: meta.changefreq ?? 'monthly',
       priority: meta.priority ?? '0.8',
     });
   };
 
-  // 1. Home with rich Organization + WebSite + Tool ItemList Schema
+  // 1. Home with rich Organization + WebSite + SoftwareApplication + ItemList + FAQ Schema
   emit(
     {
       relPath: '/',
-      title: 'Astoraya — Free Vedic Kundli Tools, Jyotish Guides & Verified AI Kundli',
-      description: 'Free Janam Kundli, 36-point Kundli Milan, Daily Panchang, Mangal Dosha Bhanga checker, 108 Planet & 144 House-Lord guides—plus Swiss Ephemeris AI Kundli.',
+      title: 'Astoraya: Free Vedic Astrology, Janam Kundli & AI Astrologer',
+      description: 'Generate your free Janam Kundli, 36-point Kundli Milan, Vedic Zodiac Sign (Rashi) report, Choghadiya, Rahu Kaal & Vimshottari Dasha without signing in—plus Swiss Ephemeris AI Kundli.',
       priority: '1.0',
+      sitemapCluster: 'tools',
+      lastmod: today,
+      changefreq: 'daily',
       jsonLd: [
         {
           '@context': 'https://schema.org',
@@ -235,14 +274,27 @@ async function main() {
               '@type': 'Organization',
               name: 'Astoraya',
               url: `${SITE_ORIGIN}/`,
-              logo: `${SITE_ORIGIN}/astoraya-icon.svg`,
+              logo: `${SITE_ORIGIN}/og-cover.png`,
               description: 'Deterministic Swiss Ephemeris Vedic Astrology (Jyotish) observatory and evidence-verified AI Kundli platform.',
-              knowsAbout: ['Vedic Astrology', 'Jyotish', 'Swiss Ephemeris', 'Janam Kundli', 'Ashtakoota Gun Milan', 'Vimshottari Dasha', 'Ashtakavarga', 'Panchang'],
+              knowsAbout: ['Vedic Astrology', 'Jyotish', 'Swiss Ephemeris', 'Janam Kundli', 'Vedic Zodiac', 'AI Astrology', 'Ashtakoota Gun Milan', 'Vimshottari Dasha', 'Ashtakavarga', 'Panchang'],
             },
             {
               '@type': 'WebSite',
               name: 'Astoraya',
               url: `${SITE_ORIGIN}/`,
+            },
+            {
+              '@type': 'SoftwareApplication',
+              name: 'Astoraya Vedic Astrology & AI Kundli',
+              operatingSystem: 'Web',
+              applicationCategory: 'LifestyleApplication',
+              url: `${SITE_ORIGIN}/`,
+              offers: {
+                '@type': 'Offer',
+                price: '0',
+                priceCurrency: 'USD',
+              },
+              featureList: 'Free Janam Kundli, D1-D60 Divisional Charts, 36-Point Ashtakoota Gun Milan, Daily Panchang & Choghadiya, Vimshottari Dasha Timeline, Evidence-Verified AI Kundli',
             },
             {
               '@type': 'ItemList',
@@ -256,18 +308,63 @@ async function main() {
             },
           ],
         },
+        buildFaqSchema(HOME_FAQS),
       ],
     },
     React.createElement(HomePage, { posts }),
   );
 
+  // 1b. AI Astrology Showcase Landing Page
+  emit(
+    {
+      relPath: '/ai-astrology/',
+      title: 'AI Astrology & Verified AI Kundli — Ask Vedic Questions | Astoraya',
+      description: 'Ask personal career, marriage, and Dasha timing questions to an AI Astrologer powered by Swiss Ephemeris geometry and Parashari/Jaimini/KP chart citations—never hallucinated signs.',
+      priority: '0.96',
+      sitemapCluster: 'tools',
+      lastmod: today,
+      changefreq: 'weekly',
+      includeHydration: true,
+      jsonLd: [
+        {
+          '@context': 'https://schema.org',
+          '@type': 'SoftwareApplication',
+          name: 'Astoraya AI Kundli',
+          operatingSystem: 'Web',
+          applicationCategory: 'LifestyleApplication',
+          url: `${SITE_ORIGIN}/ai-astrology/`,
+          offers: {
+            '@type': 'Offer',
+            price: '0',
+            priceCurrency: 'USD',
+          },
+          description: 'Evidence-verified Vedic AI Astrologer grounded in deterministic Swiss Ephemeris D1-D60 charts, Shadbala, Ashtakavarga, and Vimshottari/Chara Dashas.',
+        },
+        buildBreadcrumbs([
+          { name: 'Home', relPath: '/' },
+          { name: 'AI Astrology & Verified AI Kundli', relPath: '/ai-astrology/' },
+        ]),
+        buildFaqSchema(AI_ASTROLOGY_FAQS),
+      ],
+    },
+    React.createElement(AiAstrologyPage),
+  );
+
   // 2. Blog index & pillar articles
+  const latestPostDate = posts.reduce((max, p) => {
+    const d = normalizeLastMod(p.frontmatter.updatedAt || p.frontmatter.publishedAt, STATIC_CATALOG_LASTMOD);
+    return d > max ? d : max;
+  }, STATIC_CATALOG_LASTMOD);
+
   emit(
     {
       relPath: '/blog/',
       title: 'Vedic Astrology Blog & Classical Guides | Astoraya',
       description: 'Read classical Parashari, K.N. Rao, Ashtakoota, D9 Navamsha, Double Transit, and Panchang timing guides grounded in Swiss Ephemeris precision.',
       priority: '0.9',
+      sitemapCluster: 'editorial',
+      lastmod: latestPostDate,
+      changefreq: 'weekly',
       jsonLd: [buildBreadcrumbs([{ name: 'Home', relPath: '/' }, { name: 'Blog', relPath: '/blog/' }])],
     },
     React.createElement(BlogIndexPage, { posts }),
@@ -275,6 +372,10 @@ async function main() {
 
   for (const post of posts) {
     const related = posts.filter((p) => p.frontmatter.slug !== post.frontmatter.slug);
+    const postLastMod = normalizeLastMod(
+      post.frontmatter.updatedAt || post.frontmatter.publishedAt,
+      STATIC_CATALOG_LASTMOD,
+    );
     emit(
       {
         relPath: `/blog/${post.frontmatter.slug}/`,
@@ -284,12 +385,34 @@ async function main() {
         jsonLd: buildBlogJsonLd(post),
         includeHydration: true,
         priority: '0.88',
+        sitemapCluster: 'editorial',
+        lastmod: postLastMod,
+        changefreq: 'monthly',
       },
       React.createElement(BlogPostPage, { post, related }),
     );
   }
 
-  // 3. Five Interactive Tools with WebApplication + HowTo + FAQPage + BreadcrumbList
+  // 3. Tools Directory Hub + 17 Interactive Tools with WebApplication + HowTo + FAQPage + BreadcrumbList
+  emit(
+    {
+      relPath: '/tools/',
+      title: `All ${TOOL_PAGES.length} Free Vedic Astrology Calculators (No Login) | Astoraya`,
+      description: 'Free Janam Kundli, 36-pt Gun Milan, Choghadiya, Rahu Kaal, Kaal Sarp, Mangal Dosha, Sade-Sati, Navamsha, Ashtakavarga, Jaimini, and KP Sub-Lord calculators.',
+      priority: '0.96',
+      sitemapCluster: 'tools',
+      lastmod: today,
+      changefreq: 'weekly',
+      jsonLd: [
+        buildBreadcrumbs([
+          { name: 'Home', relPath: '/' },
+          { name: 'Free Vedic Calculators', relPath: '/tools/' },
+        ]),
+      ],
+    },
+    React.createElement(ToolsHubPage),
+  );
+
   for (const spec of TOOL_PAGES) {
     const url = `${SITE_ORIGIN}/tools/${spec.slug}/`;
     const toolJsonLd: Record<string, any>[] = [
@@ -314,11 +437,13 @@ async function main() {
       },
       buildBreadcrumbs([
         { name: 'Home', relPath: '/' },
+        { name: 'Free Calculators', relPath: '/tools/' },
         { name: spec.headline, relPath: `/tools/${spec.slug}/` },
       ]),
       buildFaqSchema(spec.faqs),
     ];
 
+    const isDailyTool = dailyToolSlugs.has(spec.slug);
     emit(
       {
         relPath: `/tools/${spec.slug}/`,
@@ -327,18 +452,94 @@ async function main() {
         jsonLd: toolJsonLd,
         includeHydration: true,
         priority: '0.95',
+        sitemapCluster: 'tools',
+        lastmod: isDailyTool ? today : STATIC_CATALOG_LASTMOD,
+        changefreq: isDailyTool ? 'daily' : 'weekly',
       },
       React.createElement(ToolPage, { spec }),
     );
   }
 
-  // 4. Nakshatra Reference Pages (Index + 27 Guides)
+  // 4. 12 Vedic Zodiac Signs (Rashis) & 27 Nakshatra Reference Pages
+  emit(
+    {
+      relPath: '/zodiac-signs/',
+      title: '12 Vedic Zodiac Signs (Rashis) — Sidereal Dates, Traits & Lagna Guide | Astoraya',
+      description: 'Complete sidereal Lahiri Vedic Zodiac guide covering all 12 Rashis (Mesha to Meena): true star dates vs Western tropical signs, Lagna & Moon traits, lucky profile, and 2027 transits.',
+      priority: '0.9',
+      sitemapCluster: 'jyotish',
+      lastmod: STATIC_CATALOG_LASTMOD,
+      changefreq: 'monthly',
+      jsonLd: [
+        {
+          '@context': 'https://schema.org',
+          '@type': 'ItemList',
+          name: '12 Vedic Zodiac Signs (Sidereal Rashis)',
+          itemListElement: ZODIAC_SIGN_GUIDES.map((z, idx) => ({
+            '@type': 'ListItem',
+            position: idx + 1,
+            name: `${z.englishName} (${z.sanskritName})`,
+            url: `${SITE_ORIGIN}/zodiac-signs/${z.slug}/`,
+          })),
+        },
+        buildBreadcrumbs([
+          { name: 'Home', relPath: '/' },
+          { name: 'Vedic Zodiac Signs', relPath: '/zodiac-signs/' },
+        ]),
+      ],
+    },
+    React.createElement(ZodiacHubPage),
+  );
+
+  for (const sign of ZODIAC_SIGN_GUIDES) {
+    emit(
+      {
+        relPath: `/zodiac-signs/${sign.slug}/`,
+        title: `${sign.englishName} (${sign.sanskritName}) Vedic Zodiac: Lagna, Moon Sign & Dates | Astoraya`,
+        description: `${sign.englishName} (${sign.sanskritName}) sidereal astrology guide: true Vedic Sun dates (${sign.siderealSunDates}), ${sign.ruler} ruler, constituent Nakshatras, Ghatak & lucky profile, and 2027 transits.`,
+        ogType: 'article',
+        priority: '0.84',
+        sitemapCluster: 'jyotish',
+        lastmod: STATIC_CATALOG_LASTMOD,
+        changefreq: 'monthly',
+        jsonLd: [
+          {
+            '@context': 'https://schema.org',
+            '@type': 'DefinedTerm',
+            name: `${sign.englishName} (${sign.sanskritName}) Vedic Zodiac Sign`,
+            description: `${sign.englishName} (${sign.sanskritName}) Rashi ruled by ${sign.ruler}; ${sign.element} element, ${sign.modality}.`,
+            inDefinedTermSet: `${SITE_ORIGIN}/zodiac-signs/`,
+          },
+          {
+            '@context': 'https://schema.org',
+            '@type': 'Article',
+            headline: `${sign.englishName} (${sign.sanskritName}) in Vedic Astrology: Lagna, Moon Sign & Traits`,
+            description: sign.lagnaProfile,
+            author: { '@type': 'Organization', name: 'Astoraya Jyotish Research Desk' },
+            datePublished: STATIC_CATALOG_LASTMOD,
+            dateModified: STATIC_CATALOG_LASTMOD,
+          },
+          buildBreadcrumbs([
+            { name: 'Home', relPath: '/' },
+            { name: 'Vedic Zodiac Signs', relPath: '/zodiac-signs/' },
+            { name: `${sign.englishName} (${sign.sanskritName})`, relPath: `/zodiac-signs/${sign.slug}/` },
+          ]),
+          buildFaqSchema(sign.faqs),
+        ],
+      },
+      React.createElement(ZodiacDetailPage, { sign }),
+    );
+  }
+
   emit(
     {
       relPath: '/nakshatras/',
       title: 'All 27 Nakshatras — Lords, Padas, Syllables & Compatibility | Astoraya',
       description: 'Complete classical guide to the 27 Vedic Nakshatras including Navamsha Padas, 108 baby-naming aksharas, Gana, Nadi, and Yoni.',
       priority: '0.85',
+      sitemapCluster: 'jyotish',
+      lastmod: STATIC_CATALOG_LASTMOD,
+      changefreq: 'monthly',
       jsonLd: [buildBreadcrumbs([{ name: 'Home', relPath: '/' }, { name: 'Nakshatras', relPath: '/nakshatras/' }])],
     },
     React.createElement(NakshatraIndexPage),
@@ -352,6 +553,9 @@ async function main() {
         description: `${nak.name} Nakshatra (${nak.rashiSpan}, ruled by ${nak.lord}): deity ${nak.deity}, Navamsha Padas, naming syllables (${nak.padas.join(', ')}), career, and compatibility.`,
         ogType: 'article',
         priority: '0.78',
+        sitemapCluster: 'jyotish',
+        lastmod: STATIC_CATALOG_LASTMOD,
+        changefreq: 'monthly',
         jsonLd: [
           {
             '@context': 'https://schema.org',
@@ -379,6 +583,9 @@ async function main() {
       title: 'Classical Vedic Yogas & Dosha Cancellation Rules | Astoraya',
       description: 'Explore Gaja-Kesari, Pancha Mahapurusha, Vipareeta Raja, Neecha Bhanga, Kuja Dosha, Kaal Sarp, and Kemadruma rules and Bhanga exceptions.',
       priority: '0.85',
+      sitemapCluster: 'jyotish',
+      lastmod: STATIC_CATALOG_LASTMOD,
+      changefreq: 'monthly',
       jsonLd: [buildBreadcrumbs([{ name: 'Home', relPath: '/' }, { name: 'Yogas & Doshas', relPath: '/yogas/' }])],
     },
     React.createElement(YogaIndexPage),
@@ -392,6 +599,9 @@ async function main() {
         description: `${yoga.name}: exact classical formation rules, Bhanga cancellations, and interpretation.`,
         ogType: 'article',
         priority: '0.78',
+        sitemapCluster: 'jyotish',
+        lastmod: STATIC_CATALOG_LASTMOD,
+        changefreq: 'monthly',
         jsonLd: [
           buildBreadcrumbs([
             { name: 'Home', relPath: '/' },
@@ -434,8 +644,8 @@ async function main() {
             headline: `${guide.planetLabel} in ${guide.ordinal} House in Vedic Astrology`,
             description: guide.statement,
             author: { '@type': 'Organization', name: 'Astoraya Jyotish Research Desk' },
-            datePublished: '2026-12-15',
-            dateModified: today,
+            datePublished: STATIC_CATALOG_LASTMOD,
+            dateModified: STATIC_CATALOG_LASTMOD,
           },
           buildBreadcrumbs([
             { name: 'Home', relPath: '/' },
@@ -478,8 +688,8 @@ async function main() {
             headline: `${guide.ownerOrdinal} Lord in ${guide.placedOrdinal} House`,
             description: guide.statement,
             author: { '@type': 'Organization', name: 'Astoraya Jyotish Research Desk' },
-            datePublished: '2026-12-15',
-            dateModified: today,
+            datePublished: STATIC_CATALOG_LASTMOD,
+            dateModified: STATIC_CATALOG_LASTMOD,
           },
           buildBreadcrumbs([
             { name: 'Home', relPath: '/' },
@@ -500,6 +710,9 @@ async function main() {
       title: 'Daily Panchang & Rahu Kaal by City (India & Global) | Astoraya',
       description: 'Live sunrise-anchored Tithi, Nakshatra, Abhijit Muhurta, and Rahu Kaal for 30 major Indian and global diaspora cities.',
       priority: '0.9',
+      sitemapCluster: 'panchang',
+      lastmod: today,
+      changefreq: 'daily',
       jsonLd: [buildBreadcrumbs([{ name: 'Home', relPath: '/' }, { name: 'City Panchang', relPath: '/panchang/' }])],
     },
     React.createElement(PanchangCitiesHubPage, { cities: cityPanchangs }),
@@ -509,10 +722,13 @@ async function main() {
     emit(
       {
         relPath: `/panchang/${snap.city.id}/`,
-        title: `Today's Panchang in ${snap.city.name} — Rahu Kaal & Muhurta | Astoraya`,
+        title: `Today's Panchang, Rahu Kaal & Choghadiya in ${snap.city.name} | Astoraya`,
         description: `Live ${snap.city.name} Panchang (${snap.dateStr}): Sunrise ${snap.sunriseTime}, Sunset ${snap.sunsetTime}, Rahu Kaal ${snap.rahuKaal}, Abhijit Muhurta ${snap.abhijitMuhurta}, ${snap.tithi}, ${snap.nakshatra}.`,
         includeHydration: true,
-        priority: '0.82',
+        priority: '0.84',
+        sitemapCluster: 'panchang',
+        lastmod: snap.dateStr,
+        changefreq: 'daily',
         jsonLd: [
           {
             '@context': 'https://schema.org',
@@ -530,33 +746,65 @@ async function main() {
             { name: 'City Panchang', relPath: '/panchang/' },
             { name: snap.city.name, relPath: `/panchang/${snap.city.id}/` },
           ]),
+          buildFaqSchema(snap.faqs),
         ],
       },
       React.createElement(CityPanchangDetailPage, { snap, allCities: cityPanchangs }),
     );
   }
 
-  // 9. 81 Vimshottari Mahadasha–Antardasha Guides (Hub + 81 Pairs)
+  // 9. 9 Mahadasha Pillar Hubs + 81 Vimshottari Mahadasha–Antardasha Guides
   emit(
     {
       relPath: '/dasha/',
-      title: 'All 81 Vimshottari Mahadasha & Antardasha Combinations | Astoraya',
-      description: 'Complete Laghu Parashari & K.N. Rao guide to all 81 Mahadasha–Antardasha periods with exact Antardasha lengths, Swabhukti dynamics, and 12-Lagna tables.',
-      priority: '0.88',
+      title: 'All 9 Mahadashas & 81 Antardasha Combinations | Astoraya',
+      description: 'Complete Laghu Parashari & K.N. Rao guide to all 9 Mahadashas and 81 Antardasha periods with Pratyantardasha day tables and 12-Lagna matrices.',
+      priority: '0.9',
       sitemapCluster: 'dasha',
       jsonLd: [buildBreadcrumbs([{ name: 'Home', relPath: '/' }, { name: 'Vimshottari Dasha', relPath: '/dasha/' }])],
     },
     React.createElement(DashaHubPage, { guides: DASHA_PAIR_GUIDES }),
   );
 
+  for (const pillar of MAHADASHA_PILLAR_GUIDES) {
+    emit(
+      {
+        relPath: `/dasha/${pillar.slug}/`,
+        title: `${pillar.label} Mahadasha (${pillar.totalYears} Years) — Effects & 9 Antardashas | Astoraya`,
+        description: `${pillar.label} (${pillar.sanskrit}) Mahadasha ${pillar.totalYears}-year guide: birth stars (${pillar.nakshatras.join(', ')}), thriving conditions, caution zones, and all 9 Antardashas.`,
+        ogType: 'article',
+        priority: '0.84',
+        sitemapCluster: 'dasha',
+        jsonLd: [
+          {
+            '@context': 'https://schema.org',
+            '@type': 'Article',
+            headline: `${pillar.label} Mahadasha (${pillar.totalYears} Years) Guide`,
+            description: pillar.quickAnswer,
+            author: { '@type': 'Organization', name: 'Astoraya Jyotish Research Desk' },
+            datePublished: STATIC_CATALOG_LASTMOD,
+            dateModified: STATIC_CATALOG_LASTMOD,
+          },
+          buildBreadcrumbs([
+            { name: 'Home', relPath: '/' },
+            { name: 'Vimshottari Dasha', relPath: '/dasha/' },
+            { name: `${pillar.label} Mahadasha`, relPath: `/dasha/${pillar.slug}/` },
+          ]),
+          buildFaqSchema(pillar.faqs),
+        ],
+      },
+      React.createElement(MahadashaPillarPage, { guide: pillar }),
+    );
+  }
+
   for (const guide of DASHA_PAIR_GUIDES) {
     emit(
       {
         relPath: `/dasha/${guide.slug}/`,
-        title: `${guide.mdLabel} Mahadasha ${guide.adLabel} Antardasha — Meaning & 12-Lagna Effects | Astoraya`,
-        description: `${guide.mdLabel} Mahadasha ${guide.adLabel} Antardasha (${guide.exactDurationText}): ${guide.dynamicTag}, career, relationships, and functional Lagna roles.`,
+        title: `${guide.mdLabel} Mahadasha ${guide.adLabel} Antardasha — Pratyantar & 12-Lagna Guide | Astoraya`,
+        description: `${guide.mdLabel} Mahadasha ${guide.adLabel} Antardasha (${guide.exactDurationText}): all 9 Pratyantardasha durations, ${guide.dynamicTag}, and functional Lagna roles.`,
         ogType: 'article',
-        priority: '0.75',
+        priority: '0.78',
         sitemapCluster: 'dasha',
         jsonLd: [
           {
@@ -565,12 +813,13 @@ async function main() {
             headline: `${guide.mdLabel} Mahadasha – ${guide.adLabel} Antardasha`,
             description: guide.quickAnswer,
             author: { '@type': 'Organization', name: 'Astoraya Jyotish Research Desk' },
-            datePublished: '2026-12-15',
-            dateModified: today,
+            datePublished: STATIC_CATALOG_LASTMOD,
+            dateModified: STATIC_CATALOG_LASTMOD,
           },
           buildBreadcrumbs([
             { name: 'Home', relPath: '/' },
             { name: 'Vimshottari Dasha', relPath: '/dasha/' },
+            { name: `${guide.mdLabel} Mahadasha`, relPath: `/dasha/${guide.mdSlug}/` },
             { name: `${guide.mdLabel}–${guide.adLabel}`, relPath: `/dasha/${guide.slug}/` },
           ]),
           buildFaqSchema(guide.faqs),
@@ -580,13 +829,13 @@ async function main() {
     );
   }
 
-  // 10. 729 Nakshatra Marriage Compatibility Pages (Hub + 729 Pairs)
+  // 10. 378 Canonical Nakshatra Marriage Compatibility Pages (+ 351 non-indexed reverse canonical bridges)
   emit(
     {
       relPath: '/kundli-matching/',
-      title: 'All 729 Nakshatra Compatibility & Ashtakoota Gun Milan Pairs | Astoraya',
-      description: 'Look up exact 36-point Gun Milan scores, Nadi Dosha Bhanga exceptions, Bhakoot Rashi variants, and Yoni harmony across all 729 Nakshatra combinations.',
-      priority: '0.9',
+      title: `All ${NAKSHATRA_MATCH_GUIDES.length} Nakshatra Compatibility & Ashtakoota Pairs | Astoraya`,
+      description: 'Look up exact bidirectional 36-point Gun Milan scores, 1–9 Tara Bala quality, Nadi Dosha Bhanga exceptions, and Pada marriage guidance across every Nakshatra combination.',
+      priority: '0.92',
       sitemapCluster: 'compatibility',
       jsonLd: [buildBreadcrumbs([{ name: 'Home', relPath: '/' }, { name: 'Kundli Matching', relPath: '/kundli-matching/' }])],
     },
@@ -598,9 +847,9 @@ async function main() {
       {
         relPath: `/kundli-matching/${guide.slug}/`,
         title: `${guide.nakA.name} & ${guide.nakB.name} Nakshatra Compatibility (${guide.primaryResult.totalPoints}/36 Gun Milan) | Astoraya`,
-        description: `${guide.nakA.name} and ${guide.nakB.name} Gun Milan score: ${guide.primaryResult.totalPoints}/36 (${guide.primaryResult.verdict}), Nadi & Bhakoot checks, and marriage guidance.`,
+        description: `${guide.nakA.name} and ${guide.nakB.name} Gun Milan score: ${guide.primaryResult.totalPoints}/36 (${guide.primaryResult.verdict}), bidirectional Tara Bala, Nadi & Bhakoot checks, and marriage guidance.`,
         ogType: 'article',
-        priority: '0.7',
+        priority: '0.76',
         sitemapCluster: 'compatibility',
         jsonLd: [
           {
@@ -609,8 +858,8 @@ async function main() {
             headline: `${guide.nakA.name} and ${guide.nakB.name} Nakshatra Compatibility`,
             description: guide.quickAnswer,
             author: { '@type': 'Organization', name: 'Astoraya Jyotish Research Desk' },
-            datePublished: '2026-12-15',
-            dateModified: today,
+            datePublished: STATIC_CATALOG_LASTMOD,
+            dateModified: STATIC_CATALOG_LASTMOD,
           },
           buildBreadcrumbs([
             { name: 'Home', relPath: '/' },
@@ -624,6 +873,95 @@ async function main() {
     );
   }
 
+  // Emit clean non-sitemap HTML canonical bridges for reverse-order slugs (avoids 404 while eliminating duplicate indexing)
+  for (const mirror of NAKSHATRA_REVERSE_MIRRORS) {
+    const mirrorOutDir = path.join(DIST_DIR, 'kundli-matching', mirror.slug);
+    fs.mkdirSync(mirrorOutDir, { recursive: true });
+    const targetUrl = `${SITE_ORIGIN}/kundli-matching/${mirror.canonicalSlug}/`;
+    const bridgeHtml = `<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="robots" content="noindex, follow" />
+    <link rel="canonical" href="${escapeAttr(targetUrl)}" />
+    <meta http-equiv="refresh" content="0; url=${escapeAttr(targetUrl)}" />
+    <title>${escapeAttr(`${mirror.nakAName} & ${mirror.nakBName} Nakshatra Compatibility | Astoraya`)}</title>
+  </head>
+  <body style="font-family:sans-serif;background:#0c0d14;color:#f3efe6;padding:32px">
+    <p>Redirecting to canonical compatibility guide: <a style="color:#daaf62" href="${escapeAttr(targetUrl)}">${escapeAttr(mirror.nakAName)} &amp; ${escapeAttr(mirror.nakBName)} Compatibility</a>…</p>
+  </body>
+</html>`;
+    fs.writeFileSync(path.join(mirrorOutDir, 'index.html'), bridgeHtml, 'utf8');
+  }
+
+  // 10b. 78 Canonical Zodiac Love Compatibility Pairs (+ 66 non-sitemap canonical bridges)
+  emit(
+    {
+      relPath: '/zodiac-compatibility/',
+      title: `Vedic Zodiac Love Compatibility Matrix: All ${ZODIAC_COMPATIBILITY_GUIDES.length} Canonical Pairs | Astoraya`,
+      description: 'Compare any two Vedic Zodiac signs using Graha Maitri friendship, Bhakoot (2/12, 5/9, 6/8) cancellations, Elemental chemistry, and 36-pt Nakshatra sub-matches.',
+      priority: '0.92',
+      sitemapCluster: 'compatibility',
+      lastmod: STATIC_CATALOG_LASTMOD,
+      changefreq: 'monthly',
+      jsonLd: [buildBreadcrumbs([{ name: 'Home', relPath: '/' }, { name: 'Zodiac Compatibility', relPath: '/zodiac-compatibility/' }])],
+    },
+    React.createElement(ZodiacCompatibilityHubPage, { guides: ZODIAC_COMPATIBILITY_GUIDES }),
+  );
+
+  for (const zc of ZODIAC_COMPATIBILITY_GUIDES) {
+    emit(
+      {
+        relPath: `/zodiac-compatibility/${zc.slug}/`,
+        title: `${zc.signA.englishName} & ${zc.signB.englishName} Love Compatibility (${zc.loveScoreOutOf100}% Vedic Match) | Astoraya`,
+        description: `${zc.signA.englishName} (${zc.signA.sanskritName}) & ${zc.signB.englishName} (${zc.signB.sanskritName}) Vedic compatibility: ${zc.axisProfile.pairLabel} Bhakoot (${zc.bhakootPoints}/7), Graha Maitri (${zc.maitriPoints}/5), and constituent Nakshatra Ashtakoota links.`,
+        ogType: 'article',
+        priority: '0.82',
+        sitemapCluster: 'compatibility',
+        lastmod: STATIC_CATALOG_LASTMOD,
+        changefreq: 'monthly',
+        jsonLd: [
+          {
+            '@context': 'https://schema.org',
+            '@type': 'Article',
+            headline: `${zc.signA.englishName} and ${zc.signB.englishName} Vedic Love Compatibility`,
+            description: zc.relationshipHeadline,
+            author: { '@type': 'Organization', name: 'Astoraya Jyotish Research Desk' },
+            datePublished: STATIC_CATALOG_LASTMOD,
+            dateModified: STATIC_CATALOG_LASTMOD,
+          },
+          buildBreadcrumbs([
+            { name: 'Home', relPath: '/' },
+            { name: 'Zodiac Compatibility', relPath: '/zodiac-compatibility/' },
+            { name: `${zc.signA.englishName} & ${zc.signB.englishName}`, relPath: `/zodiac-compatibility/${zc.slug}/` },
+          ]),
+          buildFaqSchema(zc.faqs),
+        ],
+      },
+      React.createElement(ZodiacCompatibilityDetailPage, { guide: zc }),
+    );
+  }
+
+  for (const mirror of ZODIAC_COMPATIBILITY_REVERSE_MIRRORS) {
+    const mirrorOutDir = path.join(DIST_DIR, 'zodiac-compatibility', mirror.slug);
+    fs.mkdirSync(mirrorOutDir, { recursive: true });
+    const targetUrl = `${SITE_ORIGIN}/zodiac-compatibility/${mirror.canonicalSlug}/`;
+    const bridgeHtml = `<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="robots" content="noindex, follow" />
+    <link rel="canonical" href="${escapeAttr(targetUrl)}" />
+    <meta http-equiv="refresh" content="0; url=${escapeAttr(targetUrl)}" />
+    <title>${escapeAttr(`${mirror.titleA} & ${mirror.titleB} Love Compatibility | Astoraya`)}</title>
+  </head>
+  <body style="font-family:sans-serif;background:#0c0d14;color:#f3efe6;padding:32px">
+    <p>Redirecting to canonical compatibility guide: <a style="color:#daaf62" href="${escapeAttr(targetUrl)}">${escapeAttr(mirror.titleA)} &amp; ${escapeAttr(mirror.titleB)} Compatibility</a>…</p>
+  </body>
+</html>`;
+    fs.writeFileSync(path.join(mirrorOutDir, 'index.html'), bridgeHtml, 'utf8');
+  }
+
   // 11. Ephemeris-Verified Historical Case Studies (Hub + 5 Icons)
   emit(
     {
@@ -631,6 +969,9 @@ async function main() {
       title: 'Famous Kundli Case Studies (Ephemeris-Verified Charts & Dashas) | Astoraya',
       description: 'Inspect deterministic D1 Rashi, D9 Navamsha, Yogas, and historical Vimshottari Dasha milestones across iconic historical birth charts.',
       priority: '0.86',
+      sitemapCluster: 'editorial',
+      lastmod: STATIC_CATALOG_LASTMOD,
+      changefreq: 'monthly',
       jsonLd: [buildBreadcrumbs([{ name: 'Home', relPath: '/' }, { name: 'Case Studies', relPath: '/case-studies/' }])],
     },
     React.createElement(CaseStudiesHubPage, { studies: caseStudies }),
@@ -644,6 +985,9 @@ async function main() {
         description: `${study.name} Vedic birth chart (${study.birthDisplay}): ${study.lagnaSign} Lagna, ${study.moonSign} Moon (${study.moonNakshatra}), D1/D9 SVGs, Yogas & Dasha timeline.`,
         ogType: 'article',
         priority: '0.82',
+        sitemapCluster: 'editorial',
+        lastmod: STATIC_CATALOG_LASTMOD,
+        changefreq: 'monthly',
         jsonLd: [
           {
             '@context': 'https://schema.org',
@@ -651,8 +995,8 @@ async function main() {
             headline: `${study.name} Vedic Birth Chart Case Study`,
             description: study.keyTakeaways[0],
             author: { '@type': 'Organization', name: 'Astoraya Jyotish Research Desk' },
-            datePublished: '2026-12-15',
-            dateModified: today,
+            datePublished: STATIC_CATALOG_LASTMOD,
+            dateModified: STATIC_CATALOG_LASTMOD,
           },
           buildBreadcrumbs([
             { name: 'Home', relPath: '/' },
@@ -666,16 +1010,38 @@ async function main() {
     );
   }
 
-  // 12. Methodology Page
+  // 12. Methodology & Curated HTML Sitemap Page
   emit(
     {
       relPath: '/methodology/',
       title: 'Vedic Calculation Methodology & Swiss Ephemeris Standards | Astoraya',
       description: 'How Astoraya computes planetary longitudes, Lahiri Chitra Paksha ayanamsha, Shadbala, Ashtakavarga, and verified AI citations.',
       priority: '0.8',
+      sitemapCluster: 'tools',
+      lastmod: STATIC_CATALOG_LASTMOD,
+      changefreq: 'monthly',
       jsonLd: [buildBreadcrumbs([{ name: 'Home', relPath: '/' }, { name: 'Methodology', relPath: '/methodology/' }])],
     },
     React.createElement(MethodologyPage),
+  );
+
+  emit(
+    {
+      relPath: '/sitemap/',
+      title: 'Astoraya Complete HTML Sitemap & Vedic Guide Directory',
+      description: 'Browse all 18 free Vedic astrology calculators, research articles, Zodiac compatibility pairs, historical chart case studies, Nakshatra references, and city Panchang hubs.',
+      priority: '0.6',
+      sitemapCluster: 'tools',
+      lastmod: today,
+      changefreq: 'weekly',
+      jsonLd: [buildBreadcrumbs([{ name: 'Home', relPath: '/' }, { name: 'Sitemap', relPath: '/sitemap/' }])],
+    },
+    React.createElement(SitemapPage, {
+      posts,
+      cityPanchangs,
+      caseStudies,
+      totalPagesCount: totalPagesBuilt + 1,
+    }),
   );
 
   // Copy shared root static files from apps/web/public
@@ -697,6 +1063,7 @@ async function main() {
       dashasCount: DASHA_PAIR_GUIDES.length,
       compatibilityCount: NAKSHATRA_MATCH_GUIDES.length,
       caseStudiesCount: caseStudies.length,
+      zodiacCount: ZODIAC_SIGN_GUIDES.length,
     }),
     'utf8',
   );
@@ -706,52 +1073,21 @@ async function main() {
     'utf8',
   );
 
-  // Emit modular cluster sitemaps + root sitemapindex at sitemap.xml
-  const writeClusterSitemap = (filename: string, entries: Array<{ url: string; lastmod: string; priority: string }>) => {
-    const xml = `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${entries
-  .map(
-    (item) => `  <url>
-    <loc>${escapeAttr(item.url)}</loc>
-    <lastmod>${item.lastmod}</lastmod>
-    <priority>${item.priority}</priority>
-  </url>`,
-  )
-  .join('\n')}
-</urlset>
-`;
-    fs.writeFileSync(path.join(DIST_DIR, filename), xml, 'utf8');
-  };
+  // Emit human-readable XSLT stylesheet + 8 modular cluster XML sitemaps + root sitemapindex
+  fs.writeFileSync(path.join(DIST_DIR, 'sitemap.xsl'), buildSitemapXsl(SITE_ORIGIN), 'utf8');
 
-  const clusterFiles: Array<{ filename: string; key: keyof typeof sitemapBuckets }> = [
-    { filename: 'sitemap-core.xml', key: 'core' },
-    { filename: 'sitemap-planets.xml', key: 'planets' },
-    { filename: 'sitemap-lords.xml', key: 'lords' },
-    { filename: 'sitemap-dasha.xml', key: 'dasha' },
-    { filename: 'sitemap-compatibility.xml', key: 'compatibility' },
-  ];
-
-  for (const cf of clusterFiles) {
-    writeClusterSitemap(cf.filename, sitemapBuckets[cf.key]);
+  for (const cf of SITEMAP_CLUSTERS) {
+    const { xml } = buildUrlSetXml(sitemapBuckets[cf.key]);
+    fs.writeFileSync(path.join(DIST_DIR, cf.filename), xml, 'utf8');
   }
 
-  const sitemapIndexXml = `<?xml version="1.0" encoding="UTF-8"?>
-<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${clusterFiles
-  .map(
-    (cf) => `  <sitemap>
-    <loc>${SITE_ORIGIN}/${cf.filename}</loc>
-    <lastmod>${today}</lastmod>
-  </sitemap>`,
-  )
-  .join('\n')}
-</sitemapindex>
-`;
+  const sitemapIndexXml = buildSitemapIndexXml(SITE_ORIGIN, sitemapBuckets, STATIC_CATALOG_LASTMOD);
   fs.writeFileSync(path.join(DIST_DIR, 'sitemap.xml'), sitemapIndexXml, 'utf8');
 
   // Emit robots.txt welcoming Google, Bing & AI Search/Retrieval Bots
   const robotsTxt = `# Astoraya Robots & AI Crawler Policy
+# Sitemap index: ${SITE_ORIGIN}/sitemap.xml
+# HTML directory: ${SITE_ORIGIN}/sitemap/
 # LLM context index: ${SITE_ORIGIN}/llms.txt
 
 User-agent: *
@@ -781,7 +1117,7 @@ Sitemap: ${SITE_ORIGIN}/sitemap.xml
   fs.writeFileSync(path.join(DIST_DIR, 'robots.txt'), robotsTxt, 'utf8');
 
   console.log(
-    `[SSG] Built ${totalPagesBuilt} crawlable HTML pages + llms.txt + llms-full.txt + 5 clustered sitemaps into ${DIST_DIR}`,
+    `[SSG] Built ${totalPagesBuilt} crawlable HTML pages + /sitemap/ + sitemap.xsl + ${SITEMAP_CLUSTERS.length} cluster sitemaps into ${DIST_DIR}`,
   );
 }
 

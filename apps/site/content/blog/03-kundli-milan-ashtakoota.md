@@ -55,4 +55,4 @@ A complete marriage analysis checks three pillars beyond Moon matching:
 - **D9 Navamsha & Venus/Jupiter** dignity for long-term resilience.
 - **Dasha Synchronization**—so major relationship phases open smoothly rather than colliding.
 
-Run a full birth-detail check above or inspect individual lunar stars in our [27 Nakshatras Guide](/nakshatras/).
+Run a full birth-detail check above, browse all [378 Canonical Nakshatra Compatibility Pairs](/kundli-matching/), or inspect individual lunar stars in our [27 Nakshatras Guide](/nakshatras/).

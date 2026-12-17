@@ -5,15 +5,26 @@ import { buildAppHref } from '../config.ts';
 
 export interface ToolPageSpec {
   slug: string;
+  category: 'Core Charts' | 'Muhurta & Daily Timings' | 'Doshas & Yogas' | 'Advanced Calculators';
   toolKey:
     | 'free-kundli'
     | 'kundli-milan'
     | 'panchang'
+    | 'rahu-kaal'
+    | 'choghadiya'
     | 'mangal-dosha'
+    | 'kaal-sarp-dosha'
     | 'sade-sati'
     | 'vimshottari-dasha'
     | 'nakshatra-finder'
-    | 'baby-names';
+    | 'baby-names'
+    | 'moon-sign-calculator'
+    | 'navamsha-chart'
+    | 'yoga-calculator'
+    | 'ashtakavarga-calculator'
+    | 'jaimini-karakas'
+    | 'kp-astrology-calculator'
+    | 'numerology-calculator';
   title: string;
   headline: string;
   description: string;
@@ -26,6 +37,7 @@ export interface ToolPageSpec {
 export const TOOL_PAGES: ToolPageSpec[] = [
   {
     slug: 'free-kundli',
+    category: 'Core Charts',
     toolKey: 'free-kundli',
     title: 'Free Janam Kundli Online (Vedic Birth Chart) | Astoraya',
     headline: 'Free Janam Kundli & D9 Navamsha Calculator',
@@ -55,6 +67,7 @@ export const TOOL_PAGES: ToolPageSpec[] = [
   },
   {
     slug: 'kundli-milan',
+    category: 'Core Charts',
     toolKey: 'kundli-milan',
     title: 'Free Kundli Milan & 36-Point Gun Milan Calculator | Astoraya',
     headline: 'Kundli Milan (Ashtakoota Gun Milan) & Mangal Cross-Check',
@@ -80,6 +93,7 @@ export const TOOL_PAGES: ToolPageSpec[] = [
   },
   {
     slug: 'panchang',
+    category: 'Muhurta & Daily Timings',
     toolKey: 'panchang',
     title: 'Today Panchang, Rahu Kaal & Abhijit Muhurta by City | Astoraya',
     headline: 'Daily Panchang, Rahu Kaal & Hora Windows',
@@ -101,6 +115,7 @@ export const TOOL_PAGES: ToolPageSpec[] = [
   },
   {
     slug: 'mangal-dosha',
+    category: 'Doshas & Yogas',
     toolKey: 'mangal-dosha',
     title: 'Mangal Dosha (Kuja Dosha) & Cancellation Calculator | Astoraya',
     headline: 'Mangal Dosha & Classical Bhanga Checker',
@@ -122,6 +137,7 @@ export const TOOL_PAGES: ToolPageSpec[] = [
   },
   {
     slug: 'sade-sati',
+    category: 'Doshas & Yogas',
     toolKey: 'sade-sati',
     title: 'Shani Sade-Sati & Saturn Transit Calculator | Astoraya',
     headline: 'Shani Sade-Sati & Gochar Transit Checker',
@@ -143,6 +159,7 @@ export const TOOL_PAGES: ToolPageSpec[] = [
   },
   {
     slug: 'vimshottari-dasha',
+    category: 'Core Charts',
     toolKey: 'vimshottari-dasha',
     title: 'Free Vimshottari Dasha Calculator (Mahadasha, Antardasha & Pratyantar) | Astoraya',
     headline: 'Vimshottari Dasha Calculator (3-Level Timeline)',
@@ -172,6 +189,7 @@ export const TOOL_PAGES: ToolPageSpec[] = [
   },
   {
     slug: 'nakshatra-finder',
+    category: 'Core Charts',
     toolKey: 'nakshatra-finder',
     title: 'Free Janma Nakshatra, Pada & Moon Rashi Finder | Astoraya',
     headline: 'Janma Nakshatra, Pada & Moon Sign (Rashi) Calculator',
@@ -193,6 +211,7 @@ export const TOOL_PAGES: ToolPageSpec[] = [
   },
   {
     slug: 'baby-names',
+    category: 'Core Charts',
     toolKey: 'baby-names',
     title: 'Baby Name Calculator by Birth Nakshatra & Pada (108 Aksharas) | Astoraya',
     headline: 'Baby Name by Nakshatra & Pada Calculator (108 Syllables)',
@@ -212,16 +231,330 @@ export const TOOL_PAGES: ToolPageSpec[] = [
       },
     ],
   },
+  {
+    slug: 'choghadiya',
+    category: 'Muhurta & Daily Timings',
+    toolKey: 'choghadiya',
+    title: 'Today Choghadiya Muhurat (Day & Night Shubh Timings by City) | Astoraya',
+    headline: 'Today’s Choghadiya Calculator (Day & Night Muhurta)',
+    description: 'Check today’s Amrit, Shubh, Labh, Chal, Udveg, Rog, and Kaal Choghadiya timings computed from your city’s exact local sunrise and sunset.',
+    quickAnswer: 'Choghadiya divides local daylight (Sunrise to Sunset) and nighttime (Sunset to next Sunrise) into eight equal Muhurta segments—marking Amrit, Shubh, and Labh as the premier windows for starting business, travel, or ceremonies.',
+    aiPrompt: 'Check which auspicious Choghadiya or Abhijit Muhurta window today aligns best with my natal Moon Nakshatra Tara Bala.',
+    sections: [
+      {
+        heading: 'How to Choose the Right Choghadiya Window',
+        body: 'In traditional Muhurta practice, Amrit (Moon), Shubh (Jupiter), and Labh (Mercury) support auspicious commencements, commercial agreements, and study; Chal (Venus) works smoothly for routine travel; while Udveg, Rog, and Kaal are reserved for administrative cleanup or postponed.',
+      },
+      {
+        heading: 'Why Sunrise Anchoring Beats Static Clock Charts',
+        body: 'Printed tables assuming 06:00 AM sunrise can drift by 35–55 minutes across Indian and diaspora longitudes. Astoraya anchors every Choghadiya block directly to your chosen city’s astronomical sunrise and sunset.',
+      },
+    ],
+    faqs: [
+      {
+        question: 'Can I start a business or journey during Labh or Amrit Choghadiya?',
+        answer: 'Yes—Amrit, Shubh, and Labh are traditionally preferred for positive launches, provided the chosen block does not overlap Rahu Kaal on that weekday.',
+      },
+      {
+        question: 'Does Choghadiya apply at night too?',
+        answer: 'Yes. Astoraya displays both all 8 Daytime Choghadiyas (Sunrise to Sunset) and all 8 Nighttime Choghadiyas (Sunset to next Sunrise).',
+      },
+    ],
+  },
+  {
+    slug: 'rahu-kaal',
+    category: 'Muhurta & Daily Timings',
+    toolKey: 'rahu-kaal',
+    title: 'Rahu Kaal Today, Yamaganda & Abhijit Muhurta by City | Astoraya',
+    headline: 'Today’s Rahu Kaal & Abhijit Muhurta Calculator',
+    description: 'Check today’s exact local Rahu Kaal, Yamaganda, Gulika Kaal, and auspicious Abhijit Muhurta calculated from your city’s sunrise and sunset.',
+    quickAnswer: 'Rahu Kaal occupies one-eighth of the exact local daylight interval between Sunrise and Sunset (varying by weekday and city longitude), while Abhijit Muhurta highlights the central midday zenith window.',
+    aiPrompt: 'Tell me how today’s local weekday Hora, Rahu Kaal caution window, and my natal Moon Tara Bala interact for important meetings.',
+    sections: [
+      {
+        heading: 'Exact Weekday Rahu Kaal Order (Sunrise to Sunset Divided by 8)',
+        body: 'Standard fixed tables miss seasonal daylight contraction and westward city shifts. Computing one-eighth segments directly from local sunrise and sunset ensures Mumbai, New Delhi, Bengaluru, London, and New York each receive minute-accurate caution windows.',
+      },
+    ],
+    faqs: [
+      {
+        question: 'What activities should wait until Rahu Kaal ends?',
+        answer: 'Muhurta tradition advises postponing brand-new ventures, auspicious ceremonies, and contract signings during Rahu Kaal, while continuing ongoing routine work undisturbed.',
+      },
+      {
+        question: 'Which daily window is most reliable when urgent scheduling is needed?',
+        answer: 'Abhijit Muhurta (the middle ~48-minute midday span, except on Wednesdays when deeper checks apply) alongside Amrit/Shubh Choghadiya is widely honored.',
+      },
+    ],
+  },
+  {
+    slug: 'kaal-sarp-dosha',
+    category: 'Doshas & Yogas',
+    toolKey: 'kaal-sarp-dosha',
+    title: 'Free Kaal Sarp Dosha & Pitra Dosha Calculator (With Bhanga Check) | Astoraya',
+    headline: 'Kaal Sarp Dosha, 12 Types & Mitigation Checker',
+    description: 'Check free whether your Janam Kundli forms full or partial Kaal Sarp / Kaal Amrit Yoga, identify which of the 12 types applies, and audit automatic Bhanga cancellations.',
+    quickAnswer: 'Kaal Sarp (or Kaal Amrit) occurs when all seven classical planets fall within one 180° hemisphere between Rahu and Ketu—yet Jupiter or Venus in a Kendra, Ascendant degree outside the arc, or partial spacing often creates strong mitigation (Bhanga).',
+    aiPrompt: 'Audit my Rahu-Ketu axis, check if partial or full Kaal Sarp / Pitra Dosha forms, verify every classical cancellation, and interpret my Nodal Mahadasha.',
+    sections: [
+      {
+        heading: 'Full vs. Partial (Anshik) & 12 Classical Types',
+        body: 'Astoraya inspects exact arc ordering from Rahu to Ketu (Savya / Kaal Sarp) and Ketu to Rahu (Apasavya / Kaal Amrit), names the exact Rahu house archetype (from Anant in H1 to Sheshnag in H12), and audits Pitra, Guru-Chandal, Angarak, and Kemadruma simultaneously.',
+      },
+      {
+        heading: 'Zero Fearmongering or Paid Ritual Upsells',
+        body: 'Unlike sites that exaggerate nodal charts to sell expensive remedies, BPHS never lists Kaal Sarp Dosha as an incurable curse—Kendra benefics, outside Lagna degrees, and strong Rahu dignity convert intensity into extraordinary focus.',
+      },
+    ],
+    faqs: [
+      {
+        question: 'What is the difference between Kaal Sarp and Kaal Amrit Yoga?',
+        answer: 'When all 7 classical planets sit moving from Rahu toward Ketu, tradition calls it Kaal Sarp (material drive); when they sit moving from Ketu toward Rahu, it is termed Kaal Amrit (inward/philosophical focus).',
+      },
+      {
+        question: 'If one planet sits outside Rahu–Ketu, is it still full Kaal Sarp?',
+        answer: 'No. Even one classical graha (Sun through Saturn) positioned outside the 180° nodal arc breaks strict full Kaal Sarp into partial (Anshik) balance or complete absence.',
+      },
+    ],
+  },
+  {
+    slug: 'moon-sign-calculator',
+    category: 'Core Charts',
+    toolKey: 'moon-sign-calculator',
+    title: 'Free Moon Sign (Rashi) & Lagna Rising Sign Calculator | Astoraya',
+    headline: 'Vedic Moon Sign (Chandra Rashi), Lagna & Ghatak Calculator',
+    description: 'Find your true sidereal Vedic Moon Sign (Rashi), Rising Sign (Lagna), Sun Sign, and classical Favourable / Ghatak Chakra profile under Lahiri Ayanamsha.',
+    quickAnswer: 'Your Vedic Moon Sign (Chandra Rashi) is the sidereal Lahiri constellation housing the Moon at birth—usually one sign earlier than Western tropical calendars—and governs Rashifal transits, Sade-Sati, and emotional temperament.',
+    aiPrompt: 'Compare my Chandra Rashi (Moon Sign) and Lagna (Rising Sign), and explain how current Saturn and Jupiter transits play out across both.',
+    sections: [
+      {
+        heading: 'Why Vedic Moon Rashi Differs From Western Sun Signs',
+        body: 'Western apps use the tropical Zodiac anchored to equinox seasons and spotlight your Sun Sign. Indian Jyotish uses the Chitra Paksha (Lahiri) sidereal star background (~24° offset) and anchors daily psychology and Gochar transits primarily to your fast-moving Moon.',
+      },
+    ],
+    faqs: [
+      {
+        question: 'Which sign should I follow for weekly or yearly Rashifal—Moon Sign or Ascendant?',
+        answer: 'Read Rashifal from your sidereal Moon Rashi for emotional climate and Sade-Sati/Dhaiya transits, and cross-check your Lagna for concrete house-by-house events.',
+      },
+    ],
+  },
+  {
+    slug: 'navamsha-chart',
+    category: 'Core Charts',
+    toolKey: 'navamsha-chart',
+    title: 'Free D9 Navamsha & Divisional Charts Calculator (D1–D60) | Astoraya',
+    headline: 'Navamsha (D9) & Divisional Charts Calculator (D1–D60)',
+    description: 'Compute free D9 Navamsha, D10 Dashamsha, D7 Saptamsha, and D4 Chaturthamsha charts alongside North/South diagrams and automatic Vargottama detection.',
+    quickAnswer: 'The Navamsha (D9) divides each 30° zodiac sign into nine 3°20′ harmonic parts to verify a planet’s true inner vitality, marriage dharma, and second-half life maturation—while Vargottama planets occupying the same sign in D1 and D9 gain standout resilience.',
+    aiPrompt: 'Inspect my D1–D9 planetary crossovers, Vargottama dignity, 7th-lord Navamsha condition, and D10 Dashamsha career alignment.',
+    sections: [
+      {
+        heading: 'Why Every Serious Astrologer Checks D9 & D10',
+        body: 'In Parashari tradition, a planet exalted in the Rashi (D1) chart yet debilitated in D9 often disappoints during its Mahadasha, whereas a humble D1 placement elevated or Vargottama in D9 ripens steadily into enduring achievement.',
+      },
+    ],
+    faqs: [
+      {
+        question: 'What does a Vargottama planet mean in D9 Navamsha?',
+        answer: 'Any graha occupying the exact same zodiac sign in both D1 Rashi and D9 Navamsha gains special dignity—functioning almost as strongly as an own-sign placement during its Dasha.',
+      },
+    ],
+  },
+  {
+    slug: 'yoga-calculator',
+    category: 'Doshas & Yogas',
+    toolKey: 'yoga-calculator',
+    title: 'Free Raj Yoga, Dhana Yoga & Gaja-Kesari Yoga Calculator | Astoraya',
+    headline: 'Raj Yoga, Dhana Yoga & Mahapurusha Yoga Calculator',
+    description: 'Check free if your birth chart holds Raja Yoga, Dhana Yoga, Pancha Mahapurusha (Hamsa, Malavya, Ruchaka, Bhadra, Shasha), Gaja-Kesari, Vipareeta Raja, or Neecha Bhanga Yoga.',
+    quickAnswer: 'Enter your birth details above to audit dozens of classical Parashari Raja, Wealth (Dhana), Mahapurusha, Lunar, Solar, and Neecha Bhanga Yogas with automatic combustion and cancellation checks.',
+    aiPrompt: 'Rank my strongest Raja and Dhana Yogas by Shadbala and D9 dignity, and tell me which Dasha periods activate them.',
+    sections: [
+      {
+        heading: 'Not Every Textbook Yoga Triggers Equally',
+        body: 'Seeing Gaja-Kesari or Budha-Aditya in software is only step one. Real Jyotish measures solar combustion orb, Kendra/Trikona lordship, and running Vimshottari Mahadasha timing to separate gentle background traits from life-defining Raja Yogas.',
+      },
+    ],
+    faqs: [
+      {
+        question: 'When do Raja Yogas actually give results?',
+        answer: 'A natal Raja Yoga remains latent until an adult Mahadasha or Antardasha of one of the Yoga-forming planets arrives and transiting Saturn/Jupiter cross its houses.',
+      },
+    ],
+  },
+  {
+    slug: 'ashtakavarga-calculator',
+    category: 'Advanced Calculators',
+    toolKey: 'ashtakavarga-calculator',
+    title: 'Free Ashtakavarga Calculator (SAV & BAV Bindus) & Shadbala | Astoraya',
+    headline: 'Ashtakavarga (SAV & BAV) & Shadbala Strength Calculator',
+    description: 'Calculate exact 12-house Sarva Ashtakavarga (SAV) points, per-planet Bhinna Ashtakavarga (BAV) bindus, and 6-fold Shadbala Rupas free without sign-up.',
+    quickAnswer: 'Ashtakavarga scores every house numerically out of 337 total SAV points (where 28+ bindus signify resilient houses and supportive transits), paired alongside 6-fold Shadbala Rupas revealing each planet’s quantitative stamina.',
+    aiPrompt: 'Use my Sarva Ashtakavarga bindus and Shadbala ranking to forecast which life houses thrive during upcoming Saturn and Jupiter transits.',
+    sections: [
+      {
+        heading: 'Using SAV & BAV Points for Objective Transit Forecasting',
+        body: 'In BPHS and K.N. Rao practice, checking whether Saturn or Jupiter transits a sign carrying 5+ BAV bindus and 30+ SAV points prevents unnecessary panic during Sade-Sati or difficult Dashas.',
+      },
+    ],
+    faqs: [
+      {
+        question: 'What is a good Sarva Ashtakavarga (SAV) score for a house?',
+        answer: 'Across the 337-point baseline, the average per house is ~28. Houses holding 29 to 38 SAV bindus comfortably support events and buffer transits, whereas <25 requires disciplined pacing.',
+      },
+    ],
+  },
+  {
+    slug: 'jaimini-karakas',
+    category: 'Advanced Calculators',
+    toolKey: 'jaimini-karakas',
+    title: 'Free Atmakaraka, Darakaraka, Arudha Lagna & Chara Dasha Calculator | Astoraya',
+    headline: 'Jaimini Atmakaraka, Darakaraka, Arudha Lagna (AL) & UL Calculator',
+    description: 'Compute all 7 Jaimini Chara Karakas (AK to DK by degree), Arudha Lagna (AL), Upapada Lagna (UL), and Jaimini Chara Dasha sign periods free.',
+    quickAnswer: 'Jaimini Sutras sort the 7 visible planets by sign degree regardless of sign boundary—naming your highest-degree planet Atmakaraka (AK) and lowest-degree planet Darakaraka (DK)—while computing public-image Arudha Lagna (AL) and marriage Upapada (UL).',
+    aiPrompt: 'Analyze my Jaimini Atmakaraka (AK), Amatyakaraka (AmK), Darakaraka (DK), Arudha Lagna (AL), and Upapada Lagna (UL) together with my Parashari chart.',
+    sections: [
+      {
+        heading: 'How Parashari + Jaimini Confirm Each Other',
+        body: 'Cross-verifying Parashari Vimshottari Dashas with Jaimini Chara Dasha, AK–AmK Raja Yogas, and the Upapada Lagna (UL) adds high-confidence confirmation to career, fame, and marriage timing.',
+      },
+    ],
+    faqs: [
+      {
+        question: 'Can Rahu or Ketu be counted in the 7 Chara Karaka calculator?',
+        answer: 'Classical Jaimini practitioners widely apply the 7-Karaka scheme (Sun through Saturn by highest to lowest degree in sign); Astoraya also calculates dual-lordship strengths for Scorpio and Aquarius in Chara Dasha and Arudha Padas.',
+      },
+    ],
+  },
+  {
+    slug: 'kp-astrology-calculator',
+    category: 'Advanced Calculators',
+    toolKey: 'kp-astrology-calculator',
+    title: 'Free KP Astrology Calculator (Placidus Cusps, Star Lord & Sub-Lord) | Astoraya',
+    headline: 'KP System Calculator — Placidus Cusps, Sub-Lords & ABCD Significators',
+    description: 'Generate Krishnamurti Paddhati (KP) Placidus house cusps, Star Lords, Sub-Lords, Sub-Sub Lords, Untenanted planets, and 4-tier ABCD house significators free.',
+    quickAnswer: 'Krishnamurti Paddhati (KP) pairs Placidus house cusps with Vimshottari Star Lord and Sub-Lord subdivisions inside each Nakshatra—revealing whether a cusp’s Sub-Lord affirms, delays, or denies an event across career, wealth, and marriage.',
+    aiPrompt: 'Evaluate my 7th, 10th, and 2nd/11th KP Cuspal Sub-Lords alongside ABCD house significators and running Dashas.',
+    sections: [
+      {
+        heading: 'Planet Gives Results of Its Star Lord; Quality Rests With Sub-Lord',
+        body: 'In KP methodology, a planet’s Nakshatra lord (Star Lord) defines WHICH houses the planet delivers, while its Sub-Lord determines WHETHER outcomes feel harmonious or blocked. Notice also which planets sit untenanted.',
+      },
+    ],
+    faqs: [
+      {
+        question: 'Does Astoraya use KP Ayanamsha automatically?',
+        answer: 'Yes—this KP calculator defaults to KP New ayanamsha and lets you test Lahiri or KP Old transparently anytime inside the chart form.',
+      },
+    ],
+  },
+  {
+    slug: 'numerology-calculator',
+    category: 'Core Charts',
+    toolKey: 'numerology-calculator',
+    title: 'Free Vedic Numerology Calculator (Moolank, Bhagyank & 2027 Personal Year) | Astoraya',
+    headline: 'Vedic Numerology Calculator — Moolank, Bhagyank & Chaldean Name',
+    description: 'Compute your Vedic Moolank (Root Number), Bhagyank (Destiny Number), 2027 Personal Year (Universal Year 11/2), and Chaldean Name Number instantly with zero sign-up.',
+    quickAnswer: 'Enter your birth date (and optional name) above to calculate your Moolank (birth day planet), Bhagyank (full birth date life path), 2027 Personal Year cycle, and Chaldean name compatibility immediately.',
+    aiPrompt: 'Cross-check my Vedic Moolank and Bhagyank planetary rulers against my birth chart’s Ascendant lord, Moon Nakshatra, and running Mahadasha.',
+    sections: [
+      {
+        heading: 'How Moolank, Bhagyank & 2027 Personal Year Work Together',
+        body: 'In Indian Anka Jyotish (Vedic Numerology), your Moolank (1–9) reduces your day of birth and reflects your everyday planetary temperament, whereas your Bhagyank sums your complete date of birth (DD+MM+YYYY) to describe your long-term life trajectory. Pairing both with your 2027 Personal Year (computed against Universal Year 11/2 governed by the Moon) clarifies whether to pioneer solo, build partnerships, or consolidate.',
+      },
+      {
+        heading: 'Vedic Planetary Rulerships Behind Numbers 1–9',
+        body: 'Each root number corresponds directly to a classical Navagraha: 1 (Sun), 2 (Moon), 3 (Jupiter), 4 (Rahu), 5 (Mercury), 6 (Venus), 7 (Ketu), 8 (Saturn), and 9 (Mars). Checking whether your Chaldean name aligns harmoniously with your Moolank avoids subtle friction before changing spelling.',
+      },
+    ],
+    faqs: [
+      {
+        question: 'What is the difference between Moolank and Bhagyank?',
+        answer: 'Moolank (Psychic/Root number) reduces only your calendar day of birth (1–31), shaping daily instincts and habits. Bhagyank (Destiny/Life Path number) sums every digit of your full birth date (day, month, and year), guiding career opportunities and longer-term life chapters.',
+      },
+      {
+        question: 'Why does Astoraya use Chaldean numerology instead of Pythagorean for Indian names?',
+        answer: 'Chaldean numerology maps alphabet vibrations 1 through 8 strictly by sound resonance rather than alphabetical order (omitting 9 from letters because 9 is sacred), making it the gold standard for Vedic name spelling audits alongside your birth chart.',
+      },
+    ],
+  },
 ];
 
+export const ToolsHubPage: React.FC = () => {
+  const categories: Array<ToolPageSpec['category']> = [
+    'Core Charts',
+    'Muhurta & Daily Timings',
+    'Doshas & Yogas',
+    'Advanced Calculators',
+  ];
+
+  return (
+    <SiteLayout activePath="/tools/">
+      <div className="site-container">
+        <nav className="breadcrumbs" aria-label="Breadcrumb">
+          <a href="/">Home</a>
+          <span>/</span>
+          <span>Free Vedic Calculators</span>
+        </nav>
+
+        <header style={{ marginBottom: 28 }}>
+          <div className="eyebrow">Zero Sign-In Required · Server Swiss Ephemeris Precision</div>
+          <h1 className="serif-title" style={{ fontSize: 38, color: 'var(--gold)', marginTop: 6 }}>
+            All {TOOL_PAGES.length} Free Vedic Astrology Calculators
+          </h1>
+          <p style={{ fontSize: 16, color: 'var(--text-secondary)', marginTop: 8, maxWidth: 760 }}>
+            Every calculator below runs on deterministic astronomical geometry (Lahiri Chitra Paksha &amp; KP) with instant tables and charts—free without creating an account.
+          </p>
+        </header>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 28 }}>
+          {categories.map((cat) => {
+            const list = TOOL_PAGES.filter((t) => t.category === cat);
+            return (
+              <section key={cat}>
+                <h2 className="serif-title" style={{ fontSize: 24, color: 'var(--gold)', marginBottom: 14 }}>
+                  {cat}
+                </h2>
+                <div className="grid-3">
+                  {list.map((spec) => (
+                    <a
+                      key={spec.slug}
+                      href={`/tools/${spec.slug}/`}
+                      className="card"
+                      style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
+                    >
+                      <span className="badge badge-teal" style={{ alignSelf: 'flex-start' }}>{spec.category}</span>
+                      <h3 className="serif-title" style={{ fontSize: 20, color: 'var(--text-main)' }}>
+                        {spec.headline}
+                      </h3>
+                      <p style={{ fontSize: 13.5, color: 'var(--text-secondary)', flex: 1, margin: 0 }}>
+                        {spec.description}
+                      </p>
+                      <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--gold)', marginTop: 4 }}>
+                        Launch Calculator →
+                      </span>
+                    </a>
+                  ))}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      </div>
+    </SiteLayout>
+  );
+};
+
 export const ToolPage: React.FC<{ spec: ToolPageSpec }> = ({ spec }) => {
+  const siblingTools = TOOL_PAGES.filter((t) => t.slug !== spec.slug).slice(0, 6);
   return (
     <SiteLayout activePath={`/tools/${spec.slug}/`}>
       <div className="site-container" style={{ maxWidth: 980 }}>
         <nav className="breadcrumbs" aria-label="Breadcrumb">
           <a href="/">Home</a>
           <span>/</span>
-          <span>Tools</span>
+          <a href="/tools/">Tools</a>
           <span>/</span>
           <span>{spec.headline}</span>
         </nav>
@@ -262,6 +595,17 @@ export const ToolPage: React.FC<{ spec: ToolPageSpec }> = ({ spec }) => {
               <p>{s.body}</p>
             </section>
           ))}
+          <section>
+            <h2>Calculation Standards &amp; How to Interpret Your Output</h2>
+            <p>
+              Every calculator on Astoraya runs deterministically on our Swiss Ephemeris server pipeline using standard Chitra Paksha (Lahiri) sidereal longitudes by default (with KP New, KP Old, B.V. Raman, and Yukteshwar options available). Results require zero account registration, execute cleanly on mobile and desktop browsers, and include direct links to classical cancellation (Bhanga) rules so you avoid fearmongering or generic guesswork.
+            </p>
+            <ul>
+              <li><strong>Zero Hallucination:</strong> Planetary longitudes, house cusps, Ashtakavarga points, and Dasha transition dates come straight from astronomical computation.</li>
+              <li><strong>Balanced Multi-Factor Auditing:</strong> Always read any chart signature alongside Lagna functional lordship, Navamsha (D9) confirmation, and your active Vimshottari Mahadasha–Antardasha window.</li>
+              <li><strong>Privacy First:</strong> Instant public calculator lookups remain stateless—login with Google only if you choose to save profiles or consult AI Kundli.</li>
+            </ul>
+          </section>
         </div>
 
         <section className="card" style={{ marginTop: 28 }}>
@@ -274,6 +618,24 @@ export const ToolPage: React.FC<{ spec: ToolPageSpec }> = ({ spec }) => {
               <p style={{ fontSize: 14, color: 'var(--text-secondary)', margin: 0 }}>{faq.answer}</p>
             </div>
           ))}
+        </section>
+
+        <section className="card" style={{ marginTop: 24 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
+            <h2 className="serif-title" style={{ fontSize: 20, color: 'var(--gold)' }}>
+              More Free Vedic Calculators
+            </h2>
+            <a href="/tools/" style={{ fontSize: 13, color: 'var(--teal)', fontWeight: 600 }}>
+              View all {TOOL_PAGES.length} tools →
+            </a>
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            {siblingTools.map((t) => (
+              <a key={t.slug} href={`/tools/${t.slug}/`} className="badge">
+                {t.headline}
+              </a>
+            ))}
+          </div>
         </section>
 
         <section className="card card-gold" style={{ marginTop: 26, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 14 }}>

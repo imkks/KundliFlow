@@ -136,6 +136,8 @@ describe('Public SEO Tools API & AI Auth Gate', () => {
     expect(pRes.json.panchang?.tithi?.name).toBeTruthy();
     expect(pRes.json.inauspicious?.rahuKalam?.startFormatted).toMatch(/^\d{2}:\d{2}$/);
     expect(pRes.json.inauspicious?.abhijitMuhurta?.startFormatted).toMatch(/^\d{2}:\d{2}$/);
+    expect(pRes.json.choghadiya?.day).toHaveLength(8);
+    expect(pRes.json.choghadiya?.night).toHaveLength(8);
     expect(pRes.json.moon?.nakshatra).toBeTruthy();
   });
 
@@ -166,6 +168,8 @@ describe('Public SEO Tools API & AI Auth Gate', () => {
     expect(fullRes.json.mode).toBe('full');
     expect(fullRes.json.level1Static?.natal?.grahas?.moon?.sign).toBeTruthy();
     expect(fullRes.json.level2Static?.standard?.houses).toHaveLength(12);
+    expect(fullRes.json.kp?.cusps).toHaveLength(12);
+    expect(fullRes.json.level1Static?.ghatak?.favourable?.luckyDays).toBeTruthy();
     expect(fullRes.json.todayPayload?.dayView?.hourlyScores).toHaveLength(24);
 
     // Ensure health reports 0 saved profiles in SQLite

@@ -3,8 +3,10 @@ import {
   buildMonth,
   calculateSunTimes,
   computeAshtakoota,
+  computeChoghadiya,
   computeDayHoras,
   computeInauspiciousWindows,
+  computeKpChart,
   computePanchakaRahita,
   computePanchang,
   computePositions,
@@ -192,6 +194,7 @@ export function registerPublicToolRoutes(router: AppRouter, ctx: ServerContext) 
       });
       const panchang = computePanchang(sunriseSnap.grahas.sun.lon, sunriseSnap.grahas.moon.lon, dayOfWeek);
       const horas = computeDayHoras(dayOfWeek, sunTimes.sunriseIso, sunTimes.sunsetIso, nextSunTimes.sunriseIso);
+      const choghadiya = computeChoghadiya(dayOfWeek, sunTimes.sunriseIso, sunTimes.sunsetIso, nextSunTimes.sunriseIso);
       const inauspicious = computeInauspiciousWindows(dayOfWeek, sunTimes.sunriseIso, sunTimes.sunsetIso);
       const vaaraNum = dayOfWeek + 1; // 1 = Sun .. 7 = Sat
       const panchaka = computePanchakaRahita(
@@ -229,6 +232,7 @@ export function registerPublicToolRoutes(router: AppRouter, ctx: ServerContext) 
         panchaka,
         specialMuhurtas,
         horas: horas.slice(0, 12),
+        choghadiya,
       };
 
       setLru(panchangCache, cacheKey, { expiresAt: Date.now() + 15 * 60_000, data }, 200);
@@ -309,6 +313,7 @@ export function registerPublicToolRoutes(router: AppRouter, ctx: ServerContext) 
           profile: ephemeralProfile,
           level1Static: level1,
           level2Static: level2,
+          kp: computeKpChart(level1.natal, eph),
           todayPayload: {
             date: todayDate,
             tzId: todayTzId,

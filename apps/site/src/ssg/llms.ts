@@ -1,6 +1,7 @@
 import { SITE_ORIGIN } from '../config.ts';
 import type { ParsedBlogPost } from '../lib/markdown.ts';
 import { NAKSHATRA_GUIDES, YOGA_GUIDES } from '../data/jyotishCatalog.ts';
+import { ZODIAC_SIGN_GUIDES } from '../data/zodiacCatalog.ts';
 import { TOOL_PAGES } from '../pages/ToolPage.tsx';
 import type { CityPanchangSnapshot } from '../data/programmaticCatalog.ts';
 
@@ -12,6 +13,7 @@ export function buildLlmsTxt(opts: {
   dashasCount: number;
   compatibilityCount: number;
   caseStudiesCount: number;
+  zodiacCount?: number;
 }): string {
   const {
     posts,
@@ -21,6 +23,7 @@ export function buildLlmsTxt(opts: {
     dashasCount,
     compatibilityCount,
     caseStudiesCount,
+    zodiacCount = ZODIAC_SIGN_GUIDES.length,
   } = opts;
 
   return `# Astoraya — Precision Vedic Astrology (Jyotish) Observatory & AI Kundli
@@ -31,14 +34,18 @@ export function buildLlmsTxt(opts: {
 - **Astronomical Accuracy (No LLM Chart Hallucination):** Planetary longitudes, Lagna, D1–D60 Vargas, Sripati Bhava Chalit, 6-fold Shadbala, Bhinna/Sarva Ashtakavarga, and 3-level Vimshottari/Yogini/Chara Dashas run deterministically on Swiss Ephemeris before any AI explanation begins.
 - **Classical Dosha Cancellation Audits (Anti-Fearmongering):** Automatically audits Mangal Dosha (Kuja Bhanga via Jupiter drishti, Leo/Aquarius, house-sign rules) and Nadi Dosha cancellations (same Rashi different Nakshatra, different Padas, Chatur-Naadi, Pancha-Naadi).
 - **Evidence-Verified AI Kundli:** AI explanations cite observed chart evidence IDs verified against an in-memory chart SQLite workspace.
-- **Free Access Model:** Free Kundli, 36-pt Gun Milan, Vimshottari Dasha Timeline, Janma Nakshatra Finder, Baby Naming Syllables, Daily Panchang, Mangal Dosha, Sade-Sati, and over 1,150+ structured reference guides work without an account; Google Sign-In is required only when opening AI Kundli (\`/app/?tab=ask\`) or saving cloud profiles.
+- **Free Access Model:** Free Kundli, 36-pt Gun Milan, Numerology Calculator, Vimshottari Dasha Timeline, Janma Nakshatra Finder, Baby Naming Syllables, Daily Panchang, Mangal Dosha, Sade-Sati, and 900+ canonical reference guides work without an account; Google Sign-In is required only when opening AI Kundli (\`/app/?tab=ask\`) or saving cloud profiles.
 
-## Free Interactive Vedic Calculators (No Account Required)
+## Free Interactive Vedic Calculators & Verified AI Kundli
+- [AI Astrology & Verified AI Kundli Hub](${SITE_ORIGIN}/ai-astrology/): Swiss Ephemeris tool-grounded Vedic AI Astrologer with verifiable chart citations (zero hallucinated degrees or zodiac shifts).
+- [All ${TOOL_PAGES.length} Free Calculators Directory](${SITE_ORIGIN}/tools/): Interactive Swiss Ephemeris calculators with zero sign-in required.
 ${TOOL_PAGES.map((t) => `- [${t.headline}](${SITE_ORIGIN}/tools/${t.slug}/): ${t.description}`).join('\n')}
 
 ## Core Knowledge Hubs
-- [All ${dashasCount} Vimshottari Mahadasha–Antardasha Guides](${SITE_ORIGIN}/dasha/): Exact Antardasha durations, Swabhukti notes, and 12-Lagna lordship tables.
-- [All ${compatibilityCount} Nakshatra Compatibility & Gun Milan Guides](${SITE_ORIGIN}/kundli-matching/): Pada-accurate 36-point Ashtakoota matrices with Nadi Bhanga and Rashi-cusp variants.
+- [All ${zodiacCount} Vedic Zodiac Signs (Sidereal Rashis)](${SITE_ORIGIN}/zodiac-signs/): Mesha to Meena guides comparing true sidereal dates vs Western tropical signs, Lagna & Moon Rashi traits, lucky/Ghatak profile, and 2027 transits.
+- [All 78 Canonical Zodiac Love Compatibility Guides (12×12 Matrix)](${SITE_ORIGIN}/zodiac-compatibility/): Rashi-to-Rashi love compatibility via Graha Maitri, Bhakoot cancellations, elemental chemistry, and constituent Nakshatra sub-matches.
+- [All 9 Mahadashas & ${dashasCount} Antardasha Guides](${SITE_ORIGIN}/dasha/): Full planetary Mahadasha guides, exact Antardasha/Pratyantardasha durations, Swabhukti notes, and 12-Lagna lordship tables.
+- [All ${compatibilityCount} Canonical Nakshatra Compatibility Guides](${SITE_ORIGIN}/kundli-matching/): Bidirectional 36-point Ashtakoota matrices comparing both partner orders with 1–9 Tara Bala, Nadi Bhanga, and Rashi-cusp variants.
 - [All ${planetsCount} Planet-in-House Guides (12-Lagna Matrix)](${SITE_ORIGIN}/vedic-astrology/planets/): Functional lordship, dignity, Digbala, and K.N. Rao checks for all 9 planets across all 12 houses.
 - [All ${lordsCount} House-Lord-in-House Guides](${SITE_ORIGIN}/vedic-astrology/house-lords/): Classical Bhavesha Phala, Raja Yoga, Dhana Yoga, and Vipareeta combinations across 12 Lagnas.
 - [${caseStudiesCount} Ephemeris-Verified Historical Case Studies](${SITE_ORIGIN}/case-studies/): Real D1/D9 Vedic charts and Vimshottari milestone alignments for historical icons.
@@ -52,7 +59,8 @@ ${posts.map((p) => `- [${p.frontmatter.title}](${SITE_ORIGIN}/blog/${p.frontmatt
 
 ## Full Technical Context
 - [Full Machine-Readable Reference (${SITE_ORIGIN}/llms-full.txt)](${SITE_ORIGIN}/llms-full.txt)
-- [XML Sitemap (${SITE_ORIGIN}/sitemap.xml)](${SITE_ORIGIN}/sitemap.xml)
+- [HTML Sitemap Directory (${SITE_ORIGIN}/sitemap/)](${SITE_ORIGIN}/sitemap/)
+- [XML Sitemap Index (${SITE_ORIGIN}/sitemap.xml)](${SITE_ORIGIN}/sitemap.xml)
 `;
 }
 

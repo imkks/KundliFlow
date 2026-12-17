@@ -148,7 +148,7 @@ export const YOGA_GUIDES: YogaGuideEntry[] = [
     cancellation: 'Weakened if Jupiter is severely combust, debilitated in Capricorn without Neecha Bhanga, or hemmed solely by malefics.',
     interpretation: 'Confers respected counsel, resilient optimism, scholarly recognition, and recovery through wisdom during Jupiter or Moon Dashas.',
     howItManifests: 'While nearly one-third of charts carry Moon-Jupiter in Kendra from each other mathematically, elite Gaja-Kesari manifests when Jupiter is unafflicted by Rahu/Saturn, holds good D9 Navamsha dignity, and sits in the 1st, 4th, 9th, or 10th from Lagna. In practice, people notice fair judgement, steady reputation recovery after storms, and calm presence in advisory rooms.',
-    toolHref: '/tools/free-kundli/',
+    toolHref: '/tools/yoga-calculator/',
     aiPrompt: 'Do I have Gaja-Kesari Yoga in my chart, how strong is Jupiter by Shadbala and D9, and when does its Dasha activate?',
     faqs: [
       { question: 'Why does Gaja-Kesari Yoga feel stronger in some charts than others?', answer: 'When Jupiter and Moon occupy Kendras yet sit in adverse house lordships (such as 6th/8th/12th from Lagna) or suffer heavy combustion/malefic aspect, results are milder until Jupiter or Moon Antardasha arrives.' },
@@ -164,7 +164,7 @@ export const YOGA_GUIDES: YogaGuideEntry[] = [
     cancellation: 'Very tight combustion (within ~3° of Sun) can turn sharp intellect inward or make speech overly intense.',
     interpretation: 'Amplifies analytical intelligence, articulation, commercial acumen, and administrative leadership.',
     howItManifests: 'Because Mercury never strays more than 28° from the Sun, Budha-Aditya is common in broad charts—so seasoned astrologers check separation degree, house placement (especially 1st, 2nd, 5th, 10th, 11th), and functional lordship. Clean separation (>10° from Sun) produces unmistakable clarity in writing, financial analysis, and executive communication.',
-    toolHref: '/tools/free-kundli/',
+    toolHref: '/tools/yoga-calculator/',
     aiPrompt: 'Evaluate Sun and Mercury in my chart for Budha-Aditya Yoga, combustion orb, and house lordship effects.',
     faqs: [
       { question: 'Does combustion cancel Budha-Aditya Yoga?', answer: 'Mercury is accustomed to closeness with the Sun. Mild combustion leaves intelligence sharp; only ultra-tight (<2°–3°) conjunctions without benefic support make natives blunt or defensive in argument.' },
@@ -180,7 +180,7 @@ export const YOGA_GUIDES: YogaGuideEntry[] = [
     cancellation: 'Affliction by nodes or weak D9 dignity scales down results from extraordinary prominence to steady capability.',
     interpretation: 'Builds signature life stature: Hamsa (wisdom), Malavya (aesthetics & diplomacy), Ruchaka (courage), Bhadra (intellect), Shasha (enduring authority).',
     howItManifests: 'Pancha Mahapurusha Yogas stamp an unmistakable personality signature across a lifetime. Ruchaka Mars builds fearless builders and commanders; Bhadra Mercury yields fluent strategists; Hamsa Jupiter cultivates ethical teachers; Malavya Venus blesses harmony and refinement; Shasha Saturn creates durable administrators who rise reliably with age.',
-    toolHref: '/tools/free-kundli/',
+    toolHref: '/tools/yoga-calculator/',
     aiPrompt: 'Check if any planet forms Pancha Mahapurusha Yoga in my chart and verify its D9 Navamsha and Shadbala.',
     faqs: [
       { question: 'Do Pancha Mahapurusha Yogas work if measured from the Moon instead of Lagna?', answer: 'Strict BPHS requires the planet to occupy a Kendra from the Lagna. From the Moon it offers notable psychological strength, though classical Mahapurusha stature checks Lagna Kendras first.' },
@@ -196,7 +196,7 @@ export const YOGA_GUIDES: YogaGuideEntry[] = [
     cancellation: 'Best realized when the Lagna lord retains independent strength so challenges turn into breakthroughs rather than exhaustion.',
     interpretation: 'Converts competition, sudden upheaval, or losses into unexpected rise, independence, and resilience.',
     howItManifests: 'Think of Vipareeta Raja Yoga as turning adversity into leverage: winning roles vacated by competitors, pivoting mid-crisis into stronger ventures, or succeeding in complex recovery/audit/foreign domains. When the Lagna lord stands firm in a Kendra or Trikona, the native rarely breaks under the obstacle that precedes the rise.',
-    toolHref: '/tools/free-kundli/',
+    toolHref: '/tools/yoga-calculator/',
     aiPrompt: 'Check my 6th, 8th, and 12th house lords for Vipareeta Raja Yoga and how my Lagna lord supports it.',
     faqs: [
       { question: 'What is the difference between Harsha, Sarala, and Vimala Yoga?', answer: 'Harsha involves the 6th lord in 6/8/12 (resilience over rivals), Sarala involves the 8th lord (thriving through crises/research), and Vimala involves the 12th lord (independence, frugality, and peace through foreign or behind-the-scenes work).' },
@@ -212,7 +212,7 @@ export const YOGA_GUIDES: YogaGuideEntry[] = [
     cancellation: 'Still demands early persistence; full Raja results typically emerge after initial testing or in the second half of its Dasha.',
     interpretation: 'Turns early insecurity or struggle in a life area into seasoned mastery and enduring respect.',
     howItManifests: 'People with genuine Neecha Bhanga rarely skip mistakes early in life—in fact, they often wrestle consciously with that planet’s domain before achieving uncommon mastery later. Because they had to earn what others took for granted, their maturity stays grounded under pressure.',
-    toolHref: '/tools/free-kundli/',
+    toolHref: '/tools/yoga-calculator/',
     aiPrompt: 'Are any debilitated planets in my chart receiving Neecha Bhanga cancellation in D1 or D9?',
     faqs: [
       { question: 'What are the most reliable conditions for Neecha Bhanga?', answer: 'The sign dispositor of the debilitated planet sitting in a Kendra from Lagna or Moon, the planet exalted in that sign sitting in a Kendra, retrograde motion, or rising to exaltation/own sign in D9 Navamsha.' },
@@ -244,7 +244,7 @@ export const YOGA_GUIDES: YogaGuideEntry[] = [
     cancellation: 'Mitigated when Jupiter or Venus holds a Kendra, the Ascendant degree stands outside the nodal arc, or Rahu sits in Taurus/Gemini.',
     interpretation: 'Marks concentrated karmic drive that rewards disciplined routines and avoids all-or-nothing extremes.',
     howItManifests: 'Modern practitioners view a Nodal hemisphere not as a curse—BPHS never even names "Kaal Sarp Dosha"—but as laser focus on the two houses holding Rahu and Ketu. Many celebrated founders, athletes, and pioneers carry full or partial Kaal Amrit alignments because their energy stays singularly concentrated.',
-    toolHref: '/tools/free-kundli/',
+    toolHref: '/tools/kaal-sarp-dosha/',
     aiPrompt: 'Does my chart have full or partial Kaal Sarp / Kaal Amrit alignment, and what classical mitigations apply?',
     faqs: [
       { question: 'Is Kaal Sarp Dosha mentioned in Brihat Parashara Hora Shastra (BPHS)?', answer: 'No, the popular 12-name Kaal Sarp taxonomy is a later medieval/modern grouping; classical Jyotish judges the chart primarily by Kendra/Trikona strength and nodal dispositors.' },
@@ -260,7 +260,7 @@ export const YOGA_GUIDES: YogaGuideEntry[] = [
     cancellation: 'Classically cancelled when planets occupy Kendras from Lagna or Moon, or Jupiter aspects the Moon.',
     interpretation: 'Highlights bouts of emotional self-reliance that mature into independent leadership once grounded.',
     howItManifests: 'Raw Kemadruma describes an unsupported Moon experiencing moments of existential solitude or self-built determination. Yet whenever even one planet sits in a Kendra from the Lagna or Moon—a frequent Bhanga—it flips into Kemadruma Bhanga Yoga, lending tough self-made resilience.',
-    toolHref: '/tools/free-kundli/',
+    toolHref: '/tools/kaal-sarp-dosha/',
     aiPrompt: 'Check whether Kemadruma Yoga forms around my Moon and if Kendra or Jupiter cancellations neutralize it.',
     faqs: [
       { question: 'What is the most common cancellation of Kemadruma Yoga?', answer: 'Planets occupying Kendras (1, 4, 7, 10) counted from either the Lagna or the Moon classically cancel Kemadruma Dosha.' },

@@ -1,9 +1,29 @@
 import React from 'react';
-import { Sparkles, Compass, HeartHandshake, Sun, ShieldCheck, Orbit, BookOpen, ArrowRight, Clock, Star, Baby } from 'lucide-react';
+import { Sparkles, Compass, HeartHandshake, Sun, ShieldCheck, Orbit, BookOpen, ArrowRight, Clock, Star, Baby, Layers, CheckCircle2 } from 'lucide-react';
 import { SiteLayout } from '../components/SiteLayout.tsx';
 import { KundliSvg, buildPlacementsFromNatal } from '../components/KundliSvg.tsx';
 import { buildAppHref } from '../config.ts';
+import { ZODIAC_SIGN_GUIDES } from '../data/zodiacCatalog.ts';
 import type { ParsedBlogPost } from '../lib/markdown.ts';
+
+export const HOME_FAQS: Array<{ question: string; answer: string }> = [
+  {
+    question: 'What is a Janam Kundli in Vedic Astrology?',
+    answer: 'A Janam Kundli (Vedic birth chart) maps the exact sidereal zodiac positions of the Sun, Moon, five visible planets, Rahu, and Ketu across 12 houses for your exact birth date, time, and city using Lahiri Chitra Paksha ayanamsha.',
+  },
+  {
+    question: 'How is Astoraya AI Kundli different from ChatGPT or other astrology apps?',
+    answer: 'Generic chatbots guess zodiac degrees from memory and frequently confuse Western tropical dates with Indian sidereal charts. Astoraya computes Swiss Ephemeris longitudes, Shadbala, 337-point Ashtakavarga, and D1–D60 Vargas on our server first, then verifies AI answers against observed chart data.',
+  },
+  {
+    question: 'Do I have to sign in or pay to use Kundli, Gun Milan, or Zodiac calculators?',
+    answer: 'No. All 18 interactive Vedic astrology calculators (Free Kundli, 36-point Gun Milan, Numerology Calculator, Choghadiya, Rahu Kaal, Kaal Sarp, Mangal Dosha, Sade-Sati, Dasha, Moon Sign, Navamsha, Ashtakavarga, Jaimini, and KP Sub-Lords) plus all 900+ guides are free with zero sign-in required. Google Sign-In is only needed if you click AI Kundli.',
+  },
+  {
+    question: 'Why does Vedic Astrology give a different Zodiac sign than Western Astrology?',
+    answer: 'Western horoscopes align to seasonal equinoxes (tropical zodiac), whereas Vedic Jyotish aligns to fixed star constellations (~24° offset via Lahiri ayanamsha) and prioritizes your birth Ascendant (Lagna), Moon Rashi, and 27 Nakshatras.',
+  },
+];
 
 const DEMO_PLACEMENTS = buildPlacementsFromNatal(3, {
   sun: { signIndex: 4 },
@@ -66,6 +86,24 @@ const FEATURED_TOOLS = [
     desc: 'Track Rising, Peak, or Setting Sade-Sati phases with Ashtakavarga BAV bindus for your Moon sign.',
     Icon: Orbit,
   },
+  {
+    href: '/tools/choghadiya/',
+    title: 'Today Choghadiya & Rahu Kaal',
+    desc: 'Instant Amrit, Shubh, Labh Day & Night Choghadiya plus local sunrise Rahu Kaal windows.',
+    Icon: Layers,
+  },
+];
+
+const MORE_TOOL_LINKS = [
+  { href: '/tools/rahu-kaal/', label: 'Rahu Kaal Today' },
+  { href: '/tools/kaal-sarp-dosha/', label: 'Kaal Sarp Dosha Checker' },
+  { href: '/tools/moon-sign-calculator/', label: 'Moon Sign (Rashi) Finder' },
+  { href: '/tools/navamsha-chart/', label: 'D9 Navamsha & Varga Charts' },
+  { href: '/tools/yoga-calculator/', label: 'Raj Yoga & Dhana Calculator' },
+  { href: '/tools/ashtakavarga-calculator/', label: 'Ashtakavarga & Shadbala' },
+  { href: '/tools/jaimini-karakas/', label: 'Atmakaraka & Jaimini' },
+  { href: '/tools/kp-astrology-calculator/', label: 'KP Sub-Lord Calculator' },
+  { href: '/tools/numerology-calculator/', label: 'Moolank & Bhagyank Numerology' },
 ];
 
 export const HomePage: React.FC<{ posts: ParsedBlogPost[] }> = ({ posts }) => {
@@ -80,21 +118,39 @@ export const HomePage: React.FC<{ posts: ParsedBlogPost[] }> = ({ posts }) => {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <span className="badge badge-teal">Swiss Ephemeris Precision</span>
-              <span className="badge badge-gold">Lahiri Chitra Paksha</span>
+              <span className="badge badge-gold">18 Free Zero-Login Tools</span>
+              <span className="badge">Sidereal Lahiri &amp; KP</span>
             </div>
             <h1 className="serif-title" style={{ fontSize: 40, color: 'var(--text-main)' }}>
-              Classical Vedic Astrology Meets <span style={{ color: 'var(--gold)' }}>Verified AI Kundli</span>
+              Vedic Astrology, Free Janam Kundli &amp; <span style={{ color: 'var(--gold)' }}>Verified AI Astrologer</span>
             </h1>
             <p style={{ fontSize: 16, color: 'var(--text-secondary)', maxWidth: 620 }}>
-              Generate accurate Janam Kundli, 36-point Gun Milan, Daily Panchang, and Nakshatra guides freely without an account. Sign in only when you are ready to ask Astoraya AI about your chart.
+              Generate accurate Janam Kundli, 12 Vedic Zodiac guides, 36-point Kundli Milan, Daily Choghadiya, and Vimshottari Dashas freely with zero signup. Sign in only when you ask AI Kundli about your chart.
             </p>
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 4 }}>
-              <a href={buildAppHref({ tab: 'ask' })} className="btn btn-primary" style={{ padding: '11px 20px' }}>
-                <Sparkles size={16} /> Open AI Kundli (Sign In) <ArrowRight size={15} />
-              </a>
-              <a href="/tools/free-kundli/" className="btn btn-outline" style={{ padding: '11px 20px' }}>
+              <a href="/tools/free-kundli/" className="btn btn-primary" style={{ padding: '11px 20px' }}>
                 <Compass size={16} /> Calculate Free Kundli (No Login)
               </a>
+              <a href={buildAppHref({ tab: 'ask' })} className="btn btn-outline" style={{ padding: '11px 20px' }}>
+                <Sparkles size={16} /> Ask AI Kundli (Sign In) <ArrowRight size={15} />
+              </a>
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 4 }}>
+              <span style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 }}>Quick AI Prompts:</span>
+              {[
+                { label: '2027 Career & Dasha', p: 'Analyze my 10th house, D10 Dashamsha, and 2027 transits for career.' },
+                { label: 'Marriage & D9 Audit', p: 'Evaluate my 7th house, Venus dignity, D9 Navamsha, and Mangal Dosha cancellations.' },
+                { label: 'Sade-Sati Check', p: 'Check my Saturn transit and Ashtakavarga SAV bindus.' },
+              ].map((q) => (
+                <a
+                  key={q.label}
+                  href={buildAppHref({ tab: 'ask', prompt: q.p })}
+                  className="badge"
+                  style={{ fontSize: 11.5 }}
+                >
+                  <Sparkles size={10} style={{ color: 'var(--gold)' }} /> {q.label}
+                </a>
+              ))}
             </div>
           </div>
 
@@ -112,13 +168,13 @@ export const HomePage: React.FC<{ posts: ParsedBlogPost[] }> = ({ posts }) => {
         <section>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 18, flexWrap: 'wrap', gap: 10 }}>
             <div>
-              <div className="eyebrow">No Sign-In Required</div>
+              <div className="eyebrow">18 Zero-Login Calculators</div>
               <h2 className="serif-title" style={{ fontSize: 28, color: 'var(--gold)', marginTop: 4 }}>
                 Instant Vedic Astrology Calculators
               </h2>
             </div>
-            <a href="/methodology/" style={{ fontSize: 13.5, color: 'var(--teal)' }}>
-              How we calculate charts →
+            <a href="/tools/" style={{ fontSize: 13.5, color: 'var(--teal)', fontWeight: 600 }}>
+              View all 18 calculators →
             </a>
           </div>
 
@@ -134,6 +190,89 @@ export const HomePage: React.FC<{ posts: ParsedBlogPost[] }> = ({ posts }) => {
                   Open calculator →
                 </span>
               </a>
+            ))}
+          </div>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 16 }}>
+            {MORE_TOOL_LINKS.map((t) => (
+              <a key={t.href} href={t.href} className="badge badge-gold">
+                {t.label} →
+              </a>
+            ))}
+          </div>
+        </section>
+
+        {/* 12 Vedic Zodiac Signs Showcase */}
+        <section>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 18, flexWrap: 'wrap', gap: 10 }}>
+            <div>
+              <div className="eyebrow">Sidereal Lahiri Zodiac (12 Rashis)</div>
+              <h2 className="serif-title" style={{ fontSize: 28, color: 'var(--gold)', marginTop: 4 }}>
+                Vedic Zodiac Signs: Rising Lagna, Moon Sign &amp; 2027 Transits
+              </h2>
+            </div>
+            <a href="/zodiac-signs/" style={{ fontSize: 13.5, color: 'var(--teal)', fontWeight: 600 }}>
+              Compare Sidereal vs Western Zodiac →
+            </a>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))', gap: 10 }}>
+            {ZODIAC_SIGN_GUIDES.map((z) => (
+              <a
+                key={z.slug}
+                href={`/zodiac-signs/${z.slug}/`}
+                style={{
+                  padding: '12px 14px',
+                  borderRadius: 12,
+                  background: 'var(--surface-panel)',
+                  border: '1px solid var(--border-subtle)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 3,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <strong style={{ fontSize: 15, color: 'var(--text-main)' }}>{z.englishName}</strong>
+                  <span style={{ fontSize: 11, color: 'var(--gold)', fontWeight: 600 }}>{z.sanskritName}</span>
+                </div>
+                <span style={{ fontSize: 11.5, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
+                  {z.siderealSunDates}
+                </span>
+                <span style={{ fontSize: 11.5, color: 'var(--teal)' }}>Lord: {z.ruler}</span>
+              </a>
+            ))}
+          </div>
+        </section>
+
+        {/* AI Astrology Differentiator Strip */}
+        <section className="card card-gold" style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.9fr', gap: 22, alignItems: 'center' }}>
+          <div>
+            <div className="eyebrow">AI Kundli vs. Generic Chatbots</div>
+            <h2 className="serif-title" style={{ fontSize: 27, color: 'var(--text-main)', marginTop: 4 }}>
+              Why Tool-Verified <span style={{ color: 'var(--gold)' }}>AI Astrology</span> Never Guesses Your Chart
+            </h2>
+            <p style={{ fontSize: 14.5, color: 'var(--text-secondary)', marginTop: 8 }}>
+              ChatGPT and generic bots invent planetary degrees from memory. Astoraya computes Swiss Ephemeris positions, 20 Vargas, Shadbala, Ashtakavarga bindus, and 575+ classical rules first—verifying every AI citation against your chart database.
+            </p>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 14 }}>
+              <a href="/ai-astrology/" className="btn btn-primary">
+                Explore AI Astrology Architecture →
+              </a>
+              <a href="/methodology/" className="btn btn-outline">
+                Ephemeris Standards
+              </a>
+            </div>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 13.5 }}>
+            {[
+              'Zero degree hallucination — deterministic Swiss Ephemeris core',
+              'Checks D9 Navamsha, Shadbala & 337-pt Ashtakavarga together',
+              'Audits Mangal Dosha, Chatur-Naadi & Kemadruma cancellations automatically',
+              'Zero login barriers on all 17 calculators & 830+ encyclopedia guides',
+            ].map((pt) => (
+              <div key={pt} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '8px 11px', borderRadius: 9, background: 'var(--bg-well)', border: '1px solid var(--border-subtle)' }}>
+                <CheckCircle2 size={15} style={{ color: 'var(--teal)', marginTop: 2, flexShrink: 0 }} />
+                <span style={{ color: 'var(--text-secondary)' }}>{pt}</span>
+              </div>
             ))}
           </div>
         </section>
@@ -153,9 +292,16 @@ export const HomePage: React.FC<{ posts: ParsedBlogPost[] }> = ({ posts }) => {
           </div>
 
           <div className="grid-2">
-            {[posts.find((p) => p.frontmatter.slug.includes('2027')), posts[0], posts[2], posts[7]]
+            {[
+              posts.find((p) => p.frontmatter.slug.includes('sade-sati-2026-2027')),
+              posts.find((p) => p.frontmatter.slug.includes('moolank-bhagyank-numerology')),
+              posts.find((p) => p.frontmatter.slug.includes('vedic-big-3')),
+              posts.find((p) => p.frontmatter.slug.includes('7th-house-spouse-prediction')),
+              posts.find((p) => p.frontmatter.slug.includes('sidereal-zodiac-guide')),
+              posts.find((p) => p.frontmatter.slug.includes('2027-yearly-rashifal')),
+            ]
               .filter((p): p is ParsedBlogPost => Boolean(p))
-              .slice(0, 4)
+              .slice(0, 6)
               .map((post) => (
               <a key={post.frontmatter.slug} href={`/blog/${post.frontmatter.slug}/`} className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12, color: 'var(--teal)' }}>
@@ -199,17 +345,17 @@ export const HomePage: React.FC<{ posts: ParsedBlogPost[] }> = ({ posts }) => {
               </p>
             </a>
             <a href="/dasha/" className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <div className="eyebrow">9 × 9 Planetary Periods (81 Guides)</div>
-              <h3 className="serif-title" style={{ fontSize: 21, color: 'var(--gold)' }}>Mahadasha–Antardasha Matrix</h3>
+              <div className="eyebrow">9 Mahadashas + 81 Sub-Periods</div>
+              <h3 className="serif-title" style={{ fontSize: 21, color: 'var(--gold)' }}>Vimshottari Mahadasha &amp; Antardasha Matrix</h3>
               <p style={{ fontSize: 13.5, color: 'var(--text-secondary)' }}>
-                Exact Antardasha durations, Swabhukti dynamics, and 12-Lagna functional tables across all 81 Vimshottari pairs.
+                Full 9 Mahadasha pillar guides, exact Pratyantardasha day lengths, and 12-Lagna functional tables across all 81 periods.
               </p>
             </a>
             <a href="/kundli-matching/" className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <div className="eyebrow">27 × 27 Ashtakoota (729 Pairs)</div>
+              <div className="eyebrow">378 Canonical Pairs (Bidirectional)</div>
               <h3 className="serif-title" style={{ fontSize: 21, color: 'var(--gold)' }}>Nakshatra Compatibility Index</h3>
               <p style={{ fontSize: 13.5, color: 'var(--text-secondary)' }}>
-                Pada-accurate 36-point Gun Milan breakdowns with Nadi Bhanga &amp; cusp-Rashi variations for every couple match.
+                36-point Gun Milan breakdowns comparing both partner orders side-by-side with Tara Bala, Nadi Bhanga &amp; cusp-Rashi variations.
               </p>
             </a>
             <a href="/nakshatras/" className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -228,10 +374,24 @@ export const HomePage: React.FC<{ posts: ParsedBlogPost[] }> = ({ posts }) => {
             </a>
           </div>
           <div style={{ marginTop: 14, display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-            <a href="/case-studies/" className="btn btn-outline">Inspect Verified Historical Chart Case Studies →</a>
-            <a href="/yogas/" className="btn btn-outline">Browse Classical Yogas &amp; Dosha Bhanga Rules →</a>
-            <a href="/methodology/" className="btn btn-outline">Why Tool-Grounded AI Kundli Beats Generic Chatbots →</a>
+            <a href="/zodiac-signs/" className="btn btn-outline">Explore 12 Vedic Zodiac Signs →</a>
+            <a href="/zodiac-compatibility/" className="btn btn-outline">78 Zodiac Love Compatibility Matrix →</a>
+            <a href="/case-studies/" className="btn btn-outline">Inspect Historical Chart Case Studies →</a>
+            <a href="/yogas/" className="btn btn-outline">Browse Classical Yogas &amp; Dosha Rules →</a>
           </div>
+        </section>
+
+        {/* Home FAQ Section matching FAQPage Schema */}
+        <section className="card">
+          <h2 className="serif-title" style={{ fontSize: 24, color: 'var(--gold)', marginBottom: 10 }}>
+            Vedic Astrology, Janam Kundli &amp; AI Kundli FAQs
+          </h2>
+          {HOME_FAQS.map((faq) => (
+            <div key={faq.question} className="faq-item">
+              <h3 style={{ fontSize: 16, fontWeight: 600, color: 'var(--text-main)', marginBottom: 4 }}>{faq.question}</h3>
+              <p style={{ fontSize: 14, color: 'var(--text-secondary)', margin: 0 }}>{faq.answer}</p>
+            </div>
+          ))}
         </section>
       </div>
     </SiteLayout>
