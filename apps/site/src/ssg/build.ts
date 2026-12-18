@@ -308,7 +308,13 @@ function buildBlogJsonLd(post: ParsedBlogPost): Record<string, any>[] {
 
 async function main() {
   const assets = readViteManifest();
-  const posts = loadBlogPosts(BLOG_DIR);
+  const todayIst = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+  const posts = loadBlogPosts(BLOG_DIR, { asOfDate: todayIst });
   const planetGuides = loadPlanetInHouseGuides(REPO_ROOT);
   const lordGuides = loadLordInHouseGuides(REPO_ROOT);
   const cityPanchangs = await buildFeaturedCityPanchangs();
