@@ -39,11 +39,11 @@ export const TOOL_PAGES: ToolPageSpec[] = [
     slug: 'free-kundli',
     category: 'Core Charts',
     toolKey: 'free-kundli',
-    title: 'Free Janam Kundli Online (Vedic Birth Chart) | Astoraya',
-    headline: 'Free Janam Kundli & D9 Navamsha Calculator',
-    description: 'Generate your exact Vedic Janam Kundli online using Swiss Ephemeris and Lahiri Ayanamsha. Includes D1 Rashi, D9 Navamsha, Nakshatra Pada, Vimshottari Dasha, and Yoga checks.',
-    quickAnswer: 'Enter your birth date, time, and birth city below to compute your Lagna (Ascendant), Moon Rashi, Janma Nakshatra Pada, D1/D9 Vedic charts, and running Vimshottari Mahadasha immediately—no sign-up required.',
-    aiPrompt: 'Interpret my Lagna, Moon Nakshatra, active Vimshottari Mahadasha/Antardasha, and strongest Raja or Dhana Yogas.',
+    title: 'Free Kundli Online – Generate Your Janam Kundli | Astoraya',
+    headline: 'Free Kundli Online — Janam Kundli & D9 Navamsha Calculator',
+    description: 'Generate your Free Kundli Online (Janam Kundli / जन्म कुंडली) by date of birth, time & city using Swiss Ephemeris Lahiri math. Get Lagna, Rashi, Nakshatra, Dasha & Manglik report free.',
+    quickAnswer: 'Enter your birth date, time, and birth city below to compute your Free Janam Kundli Online—Lagna (Ascendant), Moon Rashi, Janma Nakshatra Pada, D1/D9 Vedic charts, and Vimshottari Mahadasha immediately with zero sign-up.',
+    aiPrompt: 'Read my Janam Kundli (Lagna, Moon Rashi, Nakshatra, active Vimshottari Mahadasha/Antardasha) and highlight my strongest career, marriage, and wealth yogas.',
     sections: [
       {
         heading: 'What Makes Astoraya’s Kundli Calculation Accurate',
@@ -63,16 +63,20 @@ export const TOOL_PAGES: ToolPageSpec[] = [
         question: 'What if I do not know my exact birth time?',
         answer: 'Select "Unknown (Moon Chart)" in Time Certainty. Astoraya switches cleanly to Moon-anchored Chandra Kundli, Nakshatra, and Vimshottari Dasha analysis.',
       },
+      {
+        question: 'Can I read my Janam Kundli terms in Hinglish & English without creating an account?',
+        answer: 'Yes. Every Free Kundli Online chart displays classic Jyotish labels (Lagna, Rashi, Nakshatra, Mahadasha, Kuja/Manglik check, Shadbala) instantly with zero signup—sign in only when asking AI Astrologer Online.',
+      },
     ],
   },
   {
     slug: 'kundli-milan',
     category: 'Core Charts',
     toolKey: 'kundli-milan',
-    title: 'Free Kundli Milan & 36-Point Gun Milan Calculator | Astoraya',
-    headline: 'Kundli Milan (Ashtakoota Gun Milan) & Mangal Cross-Check',
-    description: 'Match horoscopes for marriage using exact 36-point Ashtakoota rules, 14x14 Yoni matrix, Chatur-Naadi and Pancha-Naadi cancellations, and Kuja Dosha comparison.',
-    quickAnswer: 'Ashtakoota Gun Milan evaluates marital harmony across 8 factors totaling 36 points, where 18+ is traditionally acceptable and classical Nadi Bhanga rules (such as Chatur-Naadi, Pancha-Naadi, or same-Rashi exemptions) often cancel apparent Nadi Dosha.',
+    title: 'Free Kundli Matching Online – Marriage Compatibility',
+    headline: 'Free Kundli Matching Online (36-Point Gun Milan & Vivah Match)',
+    description: 'Free Kundli Matching Online (कुंडली मिलान / Gun Milan) by Date of Birth & Name. Check 36-point Ashtakoota score, Nadi Dosha Bhanga cancellations & Manglik compatibility free.',
+    quickAnswer: 'Kundli Matching (Ashtakoota Gun Milan / कुंडली मिलान) evaluates marriage compatibility across 8 factors totaling 36 points, automatically testing classical Nadi Dosha Bhanga, Bhakoot cancellations, and Manglik parity.',
     aiPrompt: 'Compare D9 Navamsha, 7th house strength, Venus/Jupiter dignity, and Dashas for marriage timing alongside Gun Milan.',
     sections: [
       {

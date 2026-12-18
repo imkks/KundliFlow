@@ -33,7 +33,7 @@ export const SITEMAP_CLUSTERS: readonly ClusterMeta[] = [
   { key: 'tools', filename: 'sitemap-tools.xml', label: 'Core, AI Astrology & 18 Free Calculators' },
   { key: 'editorial', filename: 'sitemap-editorial.xml', label: 'Blog & Historical Case Studies' },
   { key: 'panchang', filename: 'sitemap-panchang.xml', label: '30 City Daily Panchang & Muhurta' },
-  { key: 'jyotish', filename: 'sitemap-jyotish.xml', label: '12 Vedic Zodiac Signs, 27 Nakshatras & Yogas' },
+  { key: 'jyotish', filename: 'sitemap-jyotish.xml', label: 'Daily Horoscope, 12 Signs, 27 Nakshatras & Yogas' },
   { key: 'planets', filename: 'sitemap-planets.xml', label: '108 Planet-in-House Guides' },
   { key: 'lords', filename: 'sitemap-lords.xml', label: '144 House-Lord Guides' },
   { key: 'dasha', filename: 'sitemap-dasha.xml', label: '9 Mahadashas & 81 Antardasha Guides' },

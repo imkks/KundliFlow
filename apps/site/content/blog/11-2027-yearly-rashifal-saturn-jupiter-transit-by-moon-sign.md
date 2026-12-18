@@ -7,7 +7,7 @@ updatedAt: "2026-12-15"
 category: "Transits & Rashifal"
 readingMinutes: 10
 tags: ["2027 rashifal", "saturn transit 2027", "jupiter transit 2027", "rahu in capricorn", "sade sati 2027", "double transit"]
-quickAnswer: "Under Lahiri Chitra Paksha sidereal coordinates, 2027 features three headline macro shifts: Jupiter retrogrades back into exalted Cancer (Jan 25 – Jun 26) before sweeping Leo and entering Virgo (Nov 27); Saturn enters Aries briefly (Jun 3 – Oct 20) before returning retrograde to Pisces; and Rahu transits Capricorn with Ketu in Cancer all year. Read these from your Moon Rashi and Lagna alongside your running Mahadasha."
+quickAnswer: "Under Lahiri Chitra Paksha sidereal coordinates (IST), 2027 features three headline macro shifts: Jupiter retrogrades back into exalted Cancer (Jan 25 – Jun 26) before sweeping Leo and entering Virgo (Nov 26); Saturn enters Aries briefly (Jun 3 – Oct 20) before returning retrograde to Pisces; and Rahu transits Capricorn with Ketu in Cancer all year. Read these from your Moon Rashi and Lagna alongside your running Mahadasha."
 ctaToolHref: "/tools/sade-sati/"
 ctaToolLabel: "Check Your 2027 Sade-Sati & Transits"
 ctaAiPrompt: "Analyze my 2027 transits—Jupiter in Cancer/Leo/Virgo, Saturn on the Pisces-Aries cusp, and Rahu in Capricorn—against my birth Moon, Lagna, Ashtakavarga SAV, and running Vimshottari Dasha."
@@ -15,7 +15,7 @@ faqs:
   - question: "When does Saturn enter Aries in 2027 under Lahiri Ayanamsha?"
     answer: "Saturn enters Aries on June 3, 2027, turns retrograde back into Pisces on October 20, 2027, giving Aries Moon natives a first preview of Rising Sade-Sati and Aquarius Moon natives temporary relief before Saturn finishes its final Pisces stretch."
   - question: "When is Jupiter exalted in Cancer during 2027?"
-    answer: "Retrograde Jupiter re-enters Cancer (its sign of exaltation) on January 25, 2027 and stays in Cancer through June 26, 2027 before resuming direct progress through Leo and entering Virgo on November 27, 2027."
+    answer: "Retrograde Jupiter re-enters Cancer (its sign of exaltation) on January 25, 2027 and stays in Cancer through June 26, 2027 before resuming direct progress through Leo and entering Virgo on November 26, 2027 (IST)."
   - question: "Should I read 2027 Rashifal from my Sun Sign, Moon Sign, or Lagna?"
     answer: "Always prioritize both your sidereal Moon Sign (Chandra Rashi, reflecting emotional climate, public receptivity, and Sade-Sati) and your Rising Sign (Lagna, mapping house-by-house career, relationship, and financial events)."
 ---
@@ -28,9 +28,9 @@ Below is the ephemeris-verified 2027 cosmic calendar and what it practically shi
 
 | Graha | Key Ingress Dates (2027 Calendar) | Core Astrological Dynamic |
 | :--- | :--- | :--- |
-| **Jupiter (Guru)** | Retrogrades to **Cancer** `Jan 25` → **Leo** `Jun 26` → **Virgo** `Nov 27` | Five months of **exalted Cancer Jupiter** nurturing home, diplomacy, and healing before Leo leadership & Virgo analysis |
+| **Jupiter (Guru)** | Retrogrades to **Cancer** `Jan 25` → **Leo** `Jun 26` → **Virgo** `Nov 26` | Five months of **exalted Cancer Jupiter** nurturing home, diplomacy, and healing before Leo leadership & Virgo analysis |
 | **Saturn (Shani)** | Starts in **Pisces** → enters **Aries** `Jun 3` → back to **Pisces** `Oct 20` | First taste of **Aries Rising Sade-Sati** mid-year; **Aquarius** feels breathing room; **Pisces** enters final Peak wrap-up |
-| **Rahu / Ketu** | Entered **Rahu in Capricorn / Ketu in Cancer** on `Dec 6, 2026` (all 2027) | Institutional ambition & structured ambition (**Rahu–Saturn earthy tone**) balanced with deep emotional detox (**Ketu in Cancer**) |
+| **Rahu / Ketu** | Entered **Rahu in Capricorn / Ketu in Cancer** on `Dec 5, 2026` (all 2027) | Institutional ambition & structured ambition (**Rahu–Saturn earthy tone**) balanced with deep emotional detox (**Ketu in Cancer**) |
 
 Notice one standout signature right away: from **January 25 to June 26, 2027**, **exalted Jupiter shares Cancer with Ketu**, creating a rare *Guru–Ketu* alignment focused on principled compassion, domestic rebuilding, and quietly letting go of emotional baggage.
 
@@ -55,11 +55,11 @@ Notice one standout signature right away: from **January 25 to June 26, 2027**, 
 - **Practical Move:** Jan–Jun fosters deep personal renewal and wise boundaries; mid-to-late 2027 brings high career stature (`Saturn H10` Jun–Oct) and rewarding negotiation in partnerships.
 
 ### 5. Leo (Simha)
-- **Key Houses Activated:** Saturn finishes **Ashtama Shani (8th house)** mastery and previews **9th house dharma** Jun–Oct; **Jupiter shines directly in your 1st house (`Jun 26 – Nov 27`)** after spending Jan–Jun in **12th**; Rahu tackles **6th house competition**.
+- **Key Houses Activated:** Saturn finishes **Ashtama Shani (8th house)** mastery and previews **9th house dharma** Jun–Oct; **Jupiter shines directly in your 1st house (`Jun 26 – Nov 26`)** after spending Jan–Jun in **12th**; Rahu tackles **6th house competition**.
 - **Practical Move:** Relief builds markedly once **June 2027** brings Jupiter into Leo and lifts heavy 8th-house pressure—ideal for visible leadership launches in the second half of the year.
 
 ### 6. Virgo (Kanya)
-- **Key Houses Activated:** Rahu electrifies your **5th house** creative breakthroughs & calculated risk; Jupiter supercharges **11th gains** (`Jan–Jun`), rests in **12th** (`Jun–Nov`), and enters your **1st house (`Nov 27`)**; Saturn spans **7th/8th**.
+- **Key Houses Activated:** Rahu electrifies your **5th house** creative breakthroughs & calculated risk; Jupiter supercharges **11th gains** (`Jan–Jun`), rests in **12th** (`Jun–Nov`), and enters your **1st house (`Nov 26`)**; Saturn spans **7th/8th**.
 - **Practical Move:** Harvest collaborative income in H1 2027, protect rest and relationship patience mid-year (`Saturn H8` Jun–Oct), and prepare for a crisp personal restart in late November.
 
 ### 7. Libra (Tula)

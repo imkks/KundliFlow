@@ -180,7 +180,7 @@ const RAW_ZODIAC_SPECS: RawZodiacSpec[] = [
     moonSignProfile: 'Chandra in Simha expresses big-hearted generosity, creative drama, natural pride, and fierce protectiveness toward loved ones—at its best when confidence leaves ego defensiveness behind.',
     careerAndWealth: 'Executive administration, creative direction, politics, medicine, education, entrepreneurship, entertainment, and heritage institutions.',
     loveAndMarriage: 'Saturn rules Aquarius in your 7th house, seeking equality, honest loyalty, and intellectual respect in partnerships rather than worship. Strong natural affinity spans Aries, Sagittarius, Libra, and Gemini.',
-    transit2027Outlook: 'Relief lifts Ashtama Shani (8th-house Saturn) pressure mid-year while **Jupiter enters Simha directly (Jun 26 – Nov 27)**—lighting up confidence, leadership launches, and recognition.',
+    transit2027Outlook: 'Relief lifts Ashtama Shani (8th-house Saturn) pressure mid-year while **Jupiter enters Simha directly (Jun 26 – Nov 26)**—lighting up confidence, leadership launches, and recognition.',
   },
   {
     slug: 'virgo',
@@ -204,7 +204,7 @@ const RAW_ZODIAC_SPECS: RawZodiacSpec[] = [
     moonSignProfile: 'Chandra in Virgo analyzes emotional data continuously, notices unspoken details everyone misses, and shows deep affection through practical helpfulness—remembering not to self-criticize excessively.',
     careerAndWealth: 'Data engineering, surgery, auditing, taxation, writing, clinical analytics, design systems, diplomacy, and precision trades.',
     loveAndMarriage: 'Jupiter governs Pisces in your 7th house, seeking warm-hearted, compassionate, broad-minded partners who counterbalance Virgo’s inner perfectionist. Harmonious ties grow with Taurus, Capricorn, Cancer, and Scorpio.',
-    transit2027Outlook: 'Exalted 11th-house Jupiter (Jan–Jun) boosts gains and alliances before Jupiter enters **Virgo directly on Nov 27, 2027** for a strong new multi-year personal expansion cycle.',
+    transit2027Outlook: 'Exalted 11th-house Jupiter (Jan–Jun) boosts gains and alliances before Jupiter enters **Virgo directly on Nov 26, 2027** for a strong new multi-year personal expansion cycle.',
   },
   {
     slug: 'libra',
@@ -228,7 +228,7 @@ const RAW_ZODIAC_SPECS: RawZodiacSpec[] = [
     moonSignProfile: 'Chandra in Libra feels unsettled amid unresolved hostility and flourishes in gracious spaces, thoughtful conversation, music, and mutual fairness.',
     careerAndWealth: 'Law, diplomacy, architecture, UX design, wealth advisory, international trade, mediation, luxury brands, and strategic partnerships.',
     loveAndMarriage: 'Mars governs Aries in your 7th house, magnetizing candid, energetic partners who spark decisive action when Libra weighs options endlessly. Best resonance pairs with Gemini, Aquarius, Leo, and Sagittarius.',
-    transit2027Outlook: 'A standout year professionally: exalted 10th-house Jupiter (Jan 25 – Jun 26) followed by 11th-house Leo Jupiter (Jun 26 – Nov 27) lifts career visibility and income.',
+    transit2027Outlook: 'A standout year professionally: exalted 10th-house Jupiter (Jan 25 – Jun 26) followed by 11th-house Leo Jupiter (Jun 26 – Nov 26) lifts career visibility and income.',
   },
   {
     slug: 'scorpio',

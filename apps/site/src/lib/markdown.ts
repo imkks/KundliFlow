@@ -31,6 +31,7 @@ export type BlogFrontmatter = z.infer<typeof BlogFrontmatterSchema>;
 export interface ParsedBlogPost {
   frontmatter: BlogFrontmatter;
   bodyHtml: string;
+  rawMarkdown: string;
 }
 
 function escapeHtml(str: string): string {
@@ -181,6 +182,7 @@ export function loadBlogPosts(blogDir: string): ParsedBlogPost[] {
     posts.push({
       frontmatter: fm,
       bodyHtml: markdownToHtml(match[2]!),
+      rawMarkdown: match[2]!.trim(),
     });
   }
 

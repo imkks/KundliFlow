@@ -4,6 +4,7 @@ import { SiteLayout } from '../components/SiteLayout.tsx';
 import { KundliSvg, buildPlacementsFromNatal } from '../components/KundliSvg.tsx';
 import { buildAppHref } from '../config.ts';
 import { ZODIAC_SIGN_GUIDES } from '../data/zodiacCatalog.ts';
+import type { DailyHoroscopeReport } from '../data/horoscopeCatalog.ts';
 import type { ParsedBlogPost } from '../lib/markdown.ts';
 
 export const HOME_FAQS: Array<{ question: string; answer: string }> = [
@@ -17,7 +18,7 @@ export const HOME_FAQS: Array<{ question: string; answer: string }> = [
   },
   {
     question: 'Do I have to sign in or pay to use Kundli, Gun Milan, or Zodiac calculators?',
-    answer: 'No. All 18 interactive Vedic astrology calculators (Free Kundli, 36-point Gun Milan, Numerology Calculator, Choghadiya, Rahu Kaal, Kaal Sarp, Mangal Dosha, Sade-Sati, Dasha, Moon Sign, Navamsha, Ashtakavarga, Jaimini, and KP Sub-Lords) plus all 900+ guides are free with zero sign-in required. Google Sign-In is only needed if you click AI Kundli.',
+    answer: 'No. All 18 interactive Vedic astrology calculators (Free Kundli, 36-point Gun Milan, Numerology Calculator, Choghadiya, Rahu Kaal, Kaal Sarp, Mangal Dosha, Sade-Sati, Dasha, Moon Sign, Navamsha, Ashtakavarga, Jaimini, and KP Sub-Lords) plus all 945+ canonical guides are free with zero sign-in required. Google Sign-In is only needed if you click AI Kundli.',
   },
   {
     question: 'Why does Vedic Astrology give a different Zodiac sign than Western Astrology?',
@@ -106,7 +107,10 @@ const MORE_TOOL_LINKS = [
   { href: '/tools/numerology-calculator/', label: 'Moolank & Bhagyank Numerology' },
 ];
 
-export const HomePage: React.FC<{ posts: ParsedBlogPost[] }> = ({ posts }) => {
+export const HomePage: React.FC<{ posts: ParsedBlogPost[]; horoscopeReport?: DailyHoroscopeReport }> = ({
+  posts,
+  horoscopeReport,
+}) => {
   return (
     <SiteLayout activePath="/">
       <div className="site-container" style={{ display: 'flex', flexDirection: 'column', gap: 52 }}>
@@ -122,10 +126,10 @@ export const HomePage: React.FC<{ posts: ParsedBlogPost[] }> = ({ posts }) => {
               <span className="badge">Sidereal Lahiri &amp; KP</span>
             </div>
             <h1 className="serif-title" style={{ fontSize: 40, color: 'var(--text-main)' }}>
-              Vedic Astrology, Free Janam Kundli &amp; <span style={{ color: 'var(--gold)' }}>Verified AI Astrologer</span>
+              Free Janam Kundli, <span style={{ color: 'var(--gold)' }}>AI Astrologer</span> &amp; Daily Horoscope 2026
             </h1>
-            <p style={{ fontSize: 16, color: 'var(--text-secondary)', maxWidth: 620 }}>
-              Generate accurate Janam Kundli, 12 Vedic Zodiac guides, 36-point Kundli Milan, Daily Choghadiya, and Vimshottari Dashas freely with zero signup. Sign in only when you ask AI Kundli about your chart.
+            <p style={{ fontSize: 16, color: 'var(--text-secondary)', maxWidth: 640 }}>
+              Generate your Free Kundli Online (<strong>जन्म कुंडली</strong>), check 36-point Kundli Matching (<strong>कुंडली मिलान</strong>), read today’s Aaj Ka Rashifal, and calculate Sade Sati or Moolank Numerology with zero signup—or sign in only when asking our AI Astrologer Online.
             </p>
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 4 }}>
               <a href="/tools/free-kundli/" className="btn btn-primary" style={{ padding: '11px 20px' }}>
@@ -202,24 +206,30 @@ export const HomePage: React.FC<{ posts: ParsedBlogPost[] }> = ({ posts }) => {
           </div>
         </section>
 
-        {/* 12 Vedic Zodiac Signs Showcase */}
+        {/* Daily Horoscope 2026 / Aaj Ka Rashifal & 12 Vedic Zodiac Signs */}
         <section>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 18, flexWrap: 'wrap', gap: 10 }}>
             <div>
-              <div className="eyebrow">Sidereal Lahiri Zodiac (12 Rashis)</div>
+              <div className="eyebrow">
+                Daily Horoscope 2026 (Aaj Ka Rashifal){horoscopeReport ? ` · Moon in ${horoscopeReport.moonSignToday}` : ''}
+              </div>
               <h2 className="serif-title" style={{ fontSize: 28, color: 'var(--gold)', marginTop: 4 }}>
-                Vedic Zodiac Signs: Rising Lagna, Moon Sign &amp; 2027 Transits
+                Today’s Vedic Rashifal &amp; 12 Sidereal Zodiac Signs
               </h2>
             </div>
-            <a href="/zodiac-signs/" style={{ fontSize: 13.5, color: 'var(--teal)', fontWeight: 600 }}>
-              Compare Sidereal vs Western Zodiac →
-            </a>
+            <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 13.5, fontWeight: 600 }}>
+              <a href="/horoscope/" style={{ color: 'var(--gold)' }}>
+                Read All 12 Daily Horoscopes →
+              </a>
+              <a href="/zodiac-signs/" style={{ color: 'var(--teal)' }}>
+                Compare Sidereal vs Western Zodiac →
+              </a>
+            </div>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))', gap: 10 }}>
             {ZODIAC_SIGN_GUIDES.map((z) => (
-              <a
+              <div
                 key={z.slug}
-                href={`/zodiac-signs/${z.slug}/`}
                 style={{
                   padding: '12px 14px',
                   borderRadius: 12,
@@ -227,18 +237,23 @@ export const HomePage: React.FC<{ posts: ParsedBlogPost[] }> = ({ posts }) => {
                   border: '1px solid var(--border-subtle)',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: 3,
+                  gap: 5,
                 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <strong style={{ fontSize: 15, color: 'var(--text-main)' }}>{z.englishName}</strong>
+                  <a href={`/horoscope/${z.slug}/`} style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-main)' }}>
+                    {z.englishName}
+                  </a>
                   <span style={{ fontSize: 11, color: 'var(--gold)', fontWeight: 600 }}>{z.sanskritName}</span>
                 </div>
                 <span style={{ fontSize: 11.5, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
                   {z.siderealSunDates}
                 </span>
-                <span style={{ fontSize: 11.5, color: 'var(--teal)' }}>Lord: {z.ruler}</span>
-              </a>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, marginTop: 2 }}>
+                  <a href={`/horoscope/${z.slug}/`} style={{ color: 'var(--teal)', fontWeight: 600 }}>Today →</a>
+                  <a href={`/zodiac-signs/${z.slug}/`} style={{ color: 'var(--text-secondary)' }}>Sign Guide</a>
+                </div>
+              </div>
             ))}
           </div>
         </section>
@@ -267,7 +282,7 @@ export const HomePage: React.FC<{ posts: ParsedBlogPost[] }> = ({ posts }) => {
               'Zero degree hallucination — deterministic Swiss Ephemeris core',
               'Checks D9 Navamsha, Shadbala & 337-pt Ashtakavarga together',
               'Audits Mangal Dosha, Chatur-Naadi & Kemadruma cancellations automatically',
-              'Zero login barriers on all 17 calculators & 830+ encyclopedia guides',
+              'Zero login barriers on all 18 calculators & 945+ canonical guides',
             ].map((pt) => (
               <div key={pt} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '8px 11px', borderRadius: 9, background: 'var(--bg-well)', border: '1px solid var(--border-subtle)' }}>
                 <CheckCircle2 size={15} style={{ color: 'var(--teal)', marginTop: 2, flexShrink: 0 }} />
@@ -324,7 +339,7 @@ export const HomePage: React.FC<{ posts: ParsedBlogPost[] }> = ({ posts }) => {
         {/* Reference Hubs */}
         <section>
           <div style={{ marginBottom: 18 }}>
-            <div className="eyebrow">1,150+ Deterministic Jyotish Guides &amp; Charts</div>
+            <div className="eyebrow">945+ Canonical Jyotish Guides &amp; Calculators</div>
             <h2 className="serif-title" style={{ fontSize: 28, color: 'var(--gold)', marginTop: 4 }}>
               Encyclopedia by Planet, Dasha, Compatibility &amp; City
             </h2>

@@ -159,10 +159,11 @@ jobs:
         run: |
           rm -rf dist-pages
           mkdir -p dist-pages/app
-          cp -R apps/site/dist/* dist-pages/
+          cp -R apps/site/dist/. dist-pages/
+          rm -rf dist-pages/.vite
           cp -R apps/web/dist/* dist-pages/app/
           rm -f dist-pages/app/CNAME
-          ls -la dist-pages dist-pages/app
+          ls -la dist-pages dist-pages/.well-known dist-pages/app
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

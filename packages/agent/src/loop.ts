@@ -1295,8 +1295,8 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
     const answer = isThanks
       ? "You're very welcome! Whenever you'd like to explore another part of your chart, timing, or daily energy, just ask."
       : isHelp
-      ? "I'm your KundliFlow Jyotish guide. I can explain your birth chart in plain English — including career, relationships, strengths & Yogas, Dosha checks, current Dashas (life chapters), daily transits, and upcoming favorable windows."
-      : "Namaste! I'm your KundliFlow Jyotish guide, ready to explore your active chart in simple, everyday language. What would you like to look into today?";
+      ? "I'm your Astoraya Jyotish guide. I can explain your birth chart in plain English — including career, relationships, strengths & Yogas, Dosha checks, current Dashas (life chapters), daily transits, and upcoming favorable windows."
+      : "Namaste! I'm your Astoraya Jyotish guide, ready to explore your active chart in simple, everyday language. What would you like to look into today?";
 
     emitTrace('answer', 'Fast-path conversational greeting (0 tool calls)');
     return {

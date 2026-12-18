@@ -43,13 +43,13 @@ Traditional **Namakaran (Vedic naming)** anchors a child's call-name syllable (*
 | 17 | [Anuradha](/nakshatras/anuradha/) | Saturn | Na | Ni | Nu | Ne |
 | 18 | [Jyeshtha](/nakshatras/jyeshtha/) | Mercury | No | Ya | Yi | Yu |
 | 19 | [Mula](/nakshatras/mula/) | Ketu | Ye | Yo | Bha | Bhi |
-| 20 | [Purva Ashadha](/nakshatras/purva-ashadha/) | Venus | Bhu | Dha | Pha | Dha |
+| 20 | [Purva Ashadha](/nakshatras/purva-ashadha/) | Venus | Bhu | Dhaa | Pha | Dha |
 | 21 | [Uttara Ashadha](/nakshatras/uttara-ashadha/) | Sun | Bhe | Bho | Ja | Ji |
 | 22 | [Shravana](/nakshatras/shravana/) | Moon | Ju | Je | Jo | Gha |
 | 23 | [Dhanishta](/nakshatras/dhanishta/) | Mars | Ga | Gi | Gu | Ge |
 | 24 | [Shatabhisha](/nakshatras/shatabhisha/) | Rahu | Go | Sa | Si | Su |
 | 25 | [Purva Bhadrapada](/nakshatras/purva-bhadrapada/) | Jupiter | Se | So | Da | Di |
-| 26 | [Uttara Bhadrapada](/nakshatras/uttara-bhadrapada/) | Saturn | Du | Tha | Jha | Da |
+| 26 | [Uttara Bhadrapada](/nakshatras/uttara-bhadrapada/) | Saturn | Du | Tha | Jha | Na |
 | 27 | [Revati](/nakshatras/revati/) | Mercury | De | Do | Cha | Chi |
 
 Click any Nakshatra above to view its presiding deity, Navamsha sign per Pada, Avakahada attributes, and temperament—or verify your newborn's exact Moon Pada in seconds using our [Free Janam Kundli Tool](/tools/free-kundli/).

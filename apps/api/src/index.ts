@@ -22,5 +22,5 @@ const PORT = Number(process.env.PORT ?? 8787);
 const server = createApiServer();
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`KundliFlow API listening on http://0.0.0.0:${PORT}`);
+  console.log(`Astoraya API listening on http://0.0.0.0:${PORT}`);
 });

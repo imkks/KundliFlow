@@ -3,7 +3,7 @@ title: "Kundli Milan Beyond 36 Points: Ashtakoota Rules, Bhakoot & Chatur/Pancha
 description: "Understand how 36-point Gun Milan calculates Varna, Vashya, Tara, Yoni, Graha Maitri, Gana, Bhakoot, and Nadi—plus when Nadi Dosha is classically cancelled."
 slug: "kundli-milan-36-guna-ashtakoota-and-nadi-exceptions"
 publishedAt: "2026-12-12"
-updatedAt: "2026-12-15"
+updatedAt: "2026-12-18"
 category: "Marriage & Matching"
 readingMinutes: 7
 tags: ["kundli milan", "gun milan", "ashtakoota", "nadi dosha", "chatur naadi"]
@@ -20,39 +20,46 @@ faqs:
     answer: "A 6–8 (Shadashtaka) or 2–12 (Dwirdwadasha) Moon distance indicates differing emotional rhythms—yet it is cancelled if both Moon sign lords are natural friends (Graha Maitri) or share the same planet."
 ---
 
-Every week, couples reject great matches over a misleading **0/8 Nadi** or **0/7 Bhakoot** alert from an oversimplified table. In authentic Jyotish (such as Dr. K.S. Charak's *Elements of Vedic Astrology*, Ch. XXVII), Ashtakoota matching explicitly carries **built-in exception rules** that rescue many high-compatibility pairs.
+There is an old pattern familiar to almost anyone who has watched an Indian wedding come together: two people click effortlessly, their families get along wonderfully, and then someone runs a quick **36-point Gun Milan** lookup on a phone app and announces, *“Score is only 15.5—and there is Nadi Dosha.”*
+
+Here is the irony: many of those “low scores” turn instantly into `23.5/36` or even `30.5/36` the moment you apply the actual textbook rules (*Elements of Vedic Astrology*, Dr. K.S. Charak, Ch. XXVII) instead of a stripped-down lookup script.
+
+Test a real pairing below—Astoraya evaluates every classical Nadi and Bhakoot exception automatically:
 
 <div data-widget="kundli-milan"></div>
 
-## The 8 Kootas & Maximum Points
+## How the 36 Points Actually Add Up
 
-Ashtakoota evaluates lunar mental resonance across eight progressive dimensions totaling **36 Gunas**:
+**Ashtakoota** simply checks how two natal **Moons** talk to each other in daily life—your sleep cadence, conflict style, finances, and emotional instincts:
 
-| Koota | Max Points | Astronomical Basis | Core Meaning |
+| Koota | Weight | What It Compares | Why It Shows Up at Home |
 | :--- | :---: | :--- | :--- |
-| **Varna** | 1 | Moon Rashi element | Ego alignment & shared effort |
-| **Vashya** | 2 | Moon Rashi class | Mutual ease & magnetic pull |
-| **Tara** | 3 | Nakshatra distance mod 9 | Luck & timing rhythm together |
-| **Yoni** | 4 | 14x14 Nakshatra animal table | Physical & temperamental rapport |
-| **Graha Maitri** | 5 | Moon sign lords | Mental friendship & communication |
-| **Gana** | 6 | Deva / Manushya / Rakshasa | Everyday lifestyle & conflict temperament |
-| **Bhakoot** | 7 | Relative Rashi count (1..12) | Family prosperity & emotional flow |
-| **Nadi** | 8 | Adi / Madhya / Antya | Constitutional vitality & progeny balance |
+| **Varna** | 1 | Moon sign elemental drive | How effortlessly goals and work ethic align |
+| **Vashya** | 2 | Natural sign attraction class | Day-to-day affection and mutual influence |
+| **Tara** | 3 | Star distance modulo 9 | Whether timing phases rise together smoothly |
+| **Yoni** | 4 | 14×14 Nakshatra animal archetype | Physical chemistry and instinctive comfort |
+| **Graha Maitri** | 5 | Friendship between Moon sign lords | Mental wavelength when arguing or deciding |
+| **Gana** | 6 | *Deva / Manushya / Rakshasa* nature | Social tempo, boundaries, and bluntness |
+| **Bhakoot** | 7 | Distance between Moon Rashis (`1..12`) | Household stability and shared financial flow |
+| **Nadi** | 8 | *Adi / Madhya / Antya* constitution | Complementary physiological balance & family vitality |
 
-## Nadi Dosha Exceptions (Chatur-Naadi & Pancha-Naadi)
+Notice how heavily two items swing the needle: **Bhakoot (7) + Nadi (8) = 15 points**. If software misses an exemption on just those two, a genuinely compatible couple looks like a failure on paper.
 
-Because Nadi accounts for **8 of 36 points**, false Nadi alarms distort the entire score. Astoraya's matching engine audits five classical **Nadi Bhanga** rules automatically:
-1. **Same Nakshatra, Different Rashis** (e.g., Krittika Pada 1 in Aries vs. Pada 2–4 in Taurus).
-2. **Same Rashi, Different Nakshatras** (e.g., Rohini & Mrigashira inside Taurus).
-3. **Same Nakshatra, Different Padas** (Charana exemption when exact degrees are computed).
-4. **Chatur-Naadi Exemption:** Applies to Sun and Jupiter Nakshatras (*Krittika, Punarvasu, Uttara Phalguni, Vishakha, Uttara Ashadha, Purva Bhadrapada*) when partners fall in distinct 4-fold Nadi groups.
-5. **Pancha-Naadi Exemption:** Applies to Mars Nakshatras (*Mrigashira, Chitra, Dhanishta*) across distinct 5-fold groups.
+## When Nadi Dosha Cancels Automatically (*Nadi Bhanga*)
 
-## Beyond Gun Milan: Inspect Both Lagna Charts
+Real matching never hands out `0/8` automatically just because two Nakshatras carry the same *Adi*, *Madhya*, or *Antya* tag. Five classical exemptions neutralize Nadi Dosha cleanly:
+1. **Same Nakshatra, Different Signs:** *Krittika* Pada 1 (Aries) paired with *Krittika* Pada 2–4 (Taurus).
+2. **Same Rashi, Different Nakshatras:** *Rohini* and *Mrigashira* inside Taurus, for instance.
+3. **Same Nakshatra, Different Padas:** When birth time pinpoints distinct quarters (`Charana`).
+4. **Chatur-Naadi Exemption:** Classical Sun and Jupiter Nakshatras (*Krittika, Punarvasu, Uttara Phalguni, Vishakha, Uttara Ashadha, Purva Bhadrapada*) falling across distinct four-fold groups.
+5. **Pancha-Naadi Exemption:** Mars-ruled Nakshatras (*Mrigashira, Chitra, Dhanishta*) across distinct five-fold groups.
 
-A complete marriage analysis checks three pillars beyond Moon matching:
-- **7th House & 7th Lord** strength in both partners' `D1` charts.
-- **D9 Navamsha & Venus/Jupiter** dignity for long-term resilience.
-- **Dasha Synchronization**—so major relationship phases open smoothly rather than colliding.
+Likewise, frightening-sounding **6/8 (`Shadashtak`)** or **2/12** Bhakoot distances restore to **7/7** whenever the two Moon sign rulers are natural friends—or share the exact same planet, such as Aries + Scorpio (both ruled by Mars) or Capricorn + Aquarius (both ruled by Saturn).
 
-Run a full birth-detail check above, browse all [378 Canonical Nakshatra Compatibility Pairs](/kundli-matching/), or inspect individual lunar stars in our [27 Nakshatras Guide](/nakshatras/).
+## Why Score Alone Never Decides a Marriage
+
+Even an eye-popping `32/36` score only compares the **two Moons**. Every seasoned Jyotishi looks at both full birth charts next:
+- Do both **7th houses and 7th lords** hold up cleanly in `D1` and `D9 Navamsha`?
+- Do running **Vimshottari Dashas** support partnership stability rather than colliding during stressful transitional sub-periods?
+
+Compare your Moon star pair transparently inside our [378 Canonical Nakshatra Compatibility Guides](/kundli-matching/), or check the psychological temperament of your own birth star in the [27 Nakshatras Reference](/nakshatras/).

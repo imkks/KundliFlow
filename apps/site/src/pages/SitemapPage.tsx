@@ -48,7 +48,8 @@ export const SitemapPage: React.FC<SitemapPageProps> = ({
               1. Free Calculators ({TOOL_PAGES.length}) &amp; AI Astrology
             </h2>
             <ul style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 6, fontSize: 14 }}>
-              <li><a href="/ai-astrology/"><strong>AI Astrology &amp; Verified AI Kundli Hub</strong></a></li>
+              <li><a href="/ai-astrology/"><strong>AI Astrologer Online (Ask Questions)</strong></a></li>
+              <li><a href="/horoscope/"><strong>Daily Horoscope 2026 (All 12 Zodiac Signs)</strong></a></li>
               <li><a href="/tools/"><strong>All {TOOL_PAGES.length} Calculators Hub</strong></a></li>
               {TOOL_PAGES.map((t) => (
                 <li key={t.slug}>
@@ -106,6 +107,9 @@ export const SitemapPage: React.FC<SitemapPageProps> = ({
                   <a href={`/yogas/${y.slug}/`}>{y.name}</a>
                 </li>
               ))}
+              <li><a href="/about/"><strong>About Astoraya &amp; Editorial Ethics</strong></a></li>
+              <li><a href="/compare/"><strong>Astoraya vs Chatbots &amp; Portals Comparison</strong></a></li>
+              <li><a href="/embed/"><strong>Free Astrology Widgets &amp; Embeds</strong></a></li>
               <li><a href="/methodology/"><strong>Calculation Methodology &amp; Ephemeris Standards</strong></a></li>
             </ul>
           </section>

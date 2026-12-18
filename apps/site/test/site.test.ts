@@ -37,6 +37,11 @@ import {
   ZODIAC_COMPATIBILITY_LOOKUP,
 } from '../src/data/zodiacCompatibilityCatalog.js';
 import { calculateVedicNumerology } from '../src/lib/numerology.js';
+import { buildDailyHoroscopeReport } from '../src/data/horoscopeCatalog.js';
+import { HOROSCOPE_HUB_FAQS } from '../src/pages/HoroscopePages.tsx';
+import { ABOUT_FAQS } from '../src/pages/AuthorityPages.tsx';
+import { COMPARE_FAQS } from '../src/pages/ComparePage.tsx';
+import { buildAiFactsJson, buildMarkdownMirrors } from '../src/ssg/aiFacts.js';
 import { buildAppHref } from '../src/config.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -45,9 +50,9 @@ const REPO_ROOT = path.resolve(SITE_ROOT, '../..');
 const BLOG_DIR = path.resolve(SITE_ROOT, 'content/blog');
 
 describe('Astoraya Top-1% SEO, Programmatic Matrices & AI Citation Artifacts', () => {
-  it('loads and validates all 17 pillar blog posts (including viral Sade Sati, Numerology, Big 3 & 7th House)', () => {
+  it('loads and validates all 19 pillar blog posts (including Daily Rashifal, Comparison Audit, Sade Sati, Numerology, Big 3 & 7th House)', () => {
     const posts = loadBlogPosts(BLOG_DIR);
-    expect(posts.length).toBeGreaterThanOrEqual(17);
+    expect(posts.length).toBeGreaterThanOrEqual(19);
     const slugs = new Set<string>();
     for (const p of posts) {
       expect(p.frontmatter.title.length).toBeGreaterThan(15);
@@ -64,6 +69,8 @@ describe('Astoraya Top-1% SEO, Programmatic Matrices & AI Citation Artifacts', (
     expect(slugs.has('vedic-big-3-vs-western-sun-moon-rising-signs')).toBe(true);
     expect(slugs.has('7th-house-spouse-prediction-harsh-truths-vs-navamsha-d9')).toBe(true);
     expect(slugs.has('hanuman-chalisa-saturn-rahu-remedies-40-day-discipline')).toBe(true);
+    expect(slugs.has('aaj-ka-rashifal-daily-horoscope-2026-moon-transit-guide')).toBe(true);
+    expect(slugs.has('best-free-kundli-and-ai-astrology-app-comparison-2026')).toBe(true);
   });
 
   it('renders Markdown tables, blockquotes, and embedded widgets cleanly', () => {
@@ -136,6 +143,9 @@ describe('Astoraya Top-1% SEO, Programmatic Matrices & AI Citation Artifacts', (
       caseStudiesCount: 5,
       zodiacCount: ZODIAC_SIGN_GUIDES.length,
     });
+    expect(llmsTxt).toContain('https://astoraya.com/horoscope/');
+    expect(llmsTxt).toContain('https://astoraya.com/about/');
+    expect(llmsTxt).toContain('https://astoraya.com/zodiac-compatibility/');
     expect(llmsTxt).toContain('https://astoraya.com/ai-astrology/');
     expect(llmsTxt).toContain('https://astoraya.com/zodiac-signs/');
     expect(llmsTxt).toContain('https://astoraya.com/tools/free-kundli/');
@@ -290,5 +300,58 @@ describe('Astoraya Top-1% SEO, Programmatic Matrices & AI Citation Artifacts', (
     expect(ariesLeo?.canonicalSlug).toBe('aries-and-leo');
     expect(ariesLeo?.guide.subNakshatraSamples).toHaveLength(9);
     expect(ariesLeo?.guide.faqs).toHaveLength(3);
+  });
+
+  it('builds astronomical Daily Horoscope 2026 for all 12 Rashis plus exact core SEO titles', async () => {
+    const freeKundliTool = TOOL_PAGES.find((t) => t.slug === 'free-kundli');
+    const matchingTool = TOOL_PAGES.find((t) => t.slug === 'kundli-milan');
+    expect(freeKundliTool?.title).toBe('Free Kundli Online – Generate Your Janam Kundli | Astoraya');
+    expect(matchingTool?.title).toBe('Free Kundli Matching Online – Marriage Compatibility');
+
+    const report = await buildDailyHoroscopeReport('2026-12-18');
+    expect(report.dateStr).toBe('2026-12-18');
+    expect(report.signs).toHaveLength(12);
+    for (const s of report.signs) {
+      expect(s.moonTransitHouse).toBeGreaterThanOrEqual(1);
+      expect(s.moonTransitHouse).toBeLessThanOrEqual(12);
+      expect(s.hinglishName).toContain('Rashi');
+      expect(s.faqs).toHaveLength(3);
+    }
+    expect(HOROSCOPE_HUB_FAQS).toHaveLength(3);
+    expect(ABOUT_FAQS).toHaveLength(3);
+    expect(COMPARE_FAQS).toHaveLength(3);
+  });
+
+  it('builds machine-readable AEO discovery artifacts (ai-facts.json, .md mirrors, expanded llms-full.txt)', async () => {
+    const posts = loadBlogPosts(BLOG_DIR);
+    const cityPanchangs = await buildFeaturedCityPanchangs();
+    const horoscopeReport = await buildDailyHoroscopeReport('2026-12-18');
+
+    const rawJson = buildAiFactsJson({
+      posts,
+      cityPanchangs,
+      horoscopeReport,
+      totalCanonicalPages: 949,
+    });
+    const parsed = JSON.parse(rawJson);
+    expect(parsed.entity.name).toBe('Astoraya');
+    expect(parsed.entity.privacyModel.freeToolsLoginRequired).toBe(false);
+    expect(parsed.entity.privacyModel.thirdPartyAdTrackers).toBe(0);
+    expect(parsed.entity.privacyModel.clientWasmBytes).toBe(0);
+    expect(parsed.calculators).toHaveLength(18);
+    expect(parsed.zodiacSignsSidereal).toHaveLength(12);
+    expect(parsed.majorTransits2026to2028).toHaveLength(3);
+
+    const mirrors = buildMarkdownMirrors({ posts, horoscopeReport });
+    const paths = new Set(mirrors.map((m) => m.relPath));
+    expect(paths.has('/index.md')).toBe(true);
+    expect(paths.has('/ai-astrology/index.md')).toBe(true);
+    expect(paths.has('/horoscope/index.md')).toBe(true);
+    expect(paths.has('/blog/best-free-kundli-and-ai-astrology-app-comparison-2026/index.md')).toBe(true);
+
+    const llmsFull = buildLlmsFullTxt({ posts, cityPanchangs, horoscopeReport });
+    expect(llmsFull).toContain('Ad-Heavy Legacy Portals');
+    expect(llmsFull).toContain('Universal Year 11/2');
+    expect(llmsFull).toContain('Live Astronomical Reference (2026-12-18)');
   });
 });
