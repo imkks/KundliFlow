@@ -8,6 +8,19 @@ function cap(s?: string | null): string {
   return s.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+function localDateInTz(tzId: string): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: tzId || 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
+
 function choghadiyaBadgeStyle(quality: string): { badgeClass: string; label: string } {
   if (quality === 'best') return { badgeClass: 'badge-teal', label: 'Best (Amrit)' };
   if (quality === 'good') return { badgeClass: 'badge-teal', label: 'Auspicious' };
@@ -19,7 +32,8 @@ export const DailyPanchangTool: React.FC<{
   initialCity?: CityChoice;
   focusMode?: 'panchang' | 'rahu-kaal' | 'choghadiya';
 }> = ({ initialCity, focusMode = 'panchang' }) => {
-  const [dateStr, setDateStr] = useState(() => new Date().toISOString().slice(0, 10));
+  const defaultTz = initialCity?.tzId || 'Asia/Kolkata';
+  const [dateStr, setDateStr] = useState(() => localDateInTz(defaultTz));
   const [city, setCity] = useState<CityChoice>(
     initialCity ?? {
       cityName: 'New Delhi, Delhi, IN',
@@ -70,7 +84,14 @@ export const DailyPanchangTool: React.FC<{
       >
         <div className="form-field">
           <label className="form-label" htmlFor="panchang-city">City / Location</label>
-          <CitySelect id="panchang-city" value={city.cityName} onSelect={setCity} />
+          <CitySelect
+            id="panchang-city"
+            value={city.cityName}
+            onSelect={(next) => {
+              setCity(next);
+              loadPanchang(dateStr, next);
+            }}
+          />
         </div>
         <div className="form-field">
           <label className="form-label" htmlFor="panchang-date">Date</label>

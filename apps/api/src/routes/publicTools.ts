@@ -4,6 +4,7 @@ import {
   calculateSunTimes,
   computeAshtakoota,
   computeChoghadiya,
+  computeDailyHoroscopeReport,
   computeDayHoras,
   computeInauspiciousWindows,
   computeKpChart,
@@ -20,7 +21,7 @@ import {
   SIGNS,
   type AyanamsaId,
 } from '@astro/engine';
-import { CITIES } from '@astro/content';
+import { CITIES, searchCities } from '@astro/content';
 import type { AppRouter } from '../router/router.js';
 import type { ServerContext } from '../types.js';
 import { getClientIp, SlidingWindowLimiter } from '../utils/clientIp.js';
@@ -83,6 +84,16 @@ function parseBirthInput(raw: any, fallbackName = 'Visitor'): ParsedBirthInput {
   };
 }
 
+function normalizeTzId(raw: unknown): string {
+  const candidate = String(raw || 'Asia/Kolkata').trim() || 'Asia/Kolkata';
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: candidate }).format(new Date());
+    return candidate;
+  } catch {
+    return 'Asia/Kolkata';
+  }
+}
+
 function currentDateInTz(tzId: string): string {
   try {
     return new Intl.DateTimeFormat('en-CA', {
@@ -125,6 +136,7 @@ export function registerPublicToolRoutes(router: AppRouter, ctx: ServerContext) 
   const publicLimiter = new SlidingWindowLimiter(60_000, 45);
   const kundliCache = new Map<string, any>();
   const panchangCache = new Map<string, { expiresAt: number; data: any }>();
+  const horoscopeCache = new Map<string, { expiresAt: number; data: ReturnType<typeof computeDailyHoroscopeReport> }>();
 
   const guardRateLimit = (c: any): boolean => {
     const ip = getClientIp(c.req);
@@ -137,32 +149,71 @@ export function registerPublicToolRoutes(router: AppRouter, ctx: ServerContext) 
 
   // --- Offline Place Search (zero Google Maps quota for anonymous SEO traffic) ---
   router.get('/api/public/cities', (c) => {
-    const q = String(c.query.q || '').trim().toLowerCase();
+    if (!guardRateLimit(c)) return;
+    c.res.setHeader('Cache-Control', 'public, max-age=300');
+    const q = String(c.query.q || '').trim();
     const limit = Math.min(25, Math.max(1, Number(c.query.limit) || 12));
-    if (!q) {
-      c.json({ cities: CITIES.slice(0, limit) });
-      return;
+    c.json({ cities: searchCities(CITIES, q, limit) });
+  });
+
+  // --- Stateless Daily Horoscope / Aaj Ka Rashifal (All 12 Signs or ?sign=aries) ---
+  router.get('/api/public/horoscope', async (c) => {
+    if (!guardRateLimit(c)) return;
+    try {
+      const tzId = normalizeTzId(c.query.tzId);
+      const fallbackDate = currentDateInTz(tzId);
+      const dateStr = /^\d{4}-\d{2}-\d{2}$/.test(String(c.query.date || ''))
+        ? String(c.query.date)
+        : fallbackDate;
+      const signQuery = String(c.query.sign || '').trim().toLowerCase();
+      if (signQuery && !SIGNS.includes(signQuery as any)) {
+        c.error('Unknown zodiac sign. Expected one of aries..pisces.', 400);
+        return;
+      }
+
+      const cacheKey = dateStr;
+      let report: ReturnType<typeof computeDailyHoroscopeReport> | undefined;
+      const hit = horoscopeCache.get(cacheKey);
+      if (hit && hit.expiresAt > Date.now()) {
+        report = hit.data;
+      } else {
+        const eph = await getServerEphemeris();
+        report = computeDailyHoroscopeReport(eph, { dateStr, tzId: 'Asia/Kolkata' });
+        setLru(horoscopeCache, cacheKey, { expiresAt: Date.now() + 15 * 60_000, data: report }, 60);
+      }
+
+      c.res.setHeader('Cache-Control', 'public, max-age=300');
+      if (signQuery) {
+        const entry = report.signs.find((s) => s.slug === signQuery);
+        if (!entry) {
+          c.error('Sign entry not found.', 404);
+          return;
+        }
+        c.json({
+          dateStr: report.dateStr,
+          displayDate: report.displayDate,
+          vara: report.vara,
+          tithi: report.tithi,
+          moonSignToday: report.moonSignToday,
+          nakshatraToday: report.nakshatraToday,
+          sunSignToday: report.sunSignToday,
+          jupiterSignToday: report.jupiterSignToday,
+          saturnSignToday: report.saturnSignToday,
+          entry,
+        });
+        return;
+      }
+      c.json(report);
+    } catch (err: any) {
+      c.error(err?.message ?? 'Failed to calculate daily horoscope', 400);
     }
-    const matches = CITIES.filter(
-      (city) =>
-        city.name.toLowerCase().includes(q) ||
-        (city.admin && city.admin.toLowerCase().includes(q)) ||
-        city.country.toLowerCase().includes(q),
-    )
-      .sort((a, b) => {
-        const aStarts = a.name.toLowerCase().startsWith(q) ? 0 : 1;
-        const bStarts = b.name.toLowerCase().startsWith(q) ? 0 : 1;
-        return aStarts - bStarts || a.name.localeCompare(b.name);
-      })
-      .slice(0, limit);
-    c.json({ cities: matches });
   });
 
   // --- Stateless Daily Panchang & Muhurta ---
   router.get('/api/public/panchang', async (c) => {
     if (!guardRateLimit(c)) return;
     try {
-      const tzId = String(c.query.tzId || 'Asia/Kolkata').trim() || 'Asia/Kolkata';
+      const tzId = normalizeTzId(c.query.tzId);
       const fallbackDate = currentDateInTz(tzId);
       const dateStr = /^\d{4}-\d{2}-\d{2}$/.test(String(c.query.date || '')) ? String(c.query.date) : fallbackDate;
       const lat = c.query.lat !== undefined ? Number(c.query.lat) : 28.6139;
@@ -177,6 +228,7 @@ export function registerPublicToolRoutes(router: AppRouter, ctx: ServerContext) 
       const cacheKey = `${dateStr}|${lat.toFixed(2)}|${lon.toFixed(2)}|${tzId}`;
       const hit = panchangCache.get(cacheKey);
       if (hit && hit.expiresAt > Date.now()) {
+        c.res.setHeader('Cache-Control', 'public, max-age=300');
         c.json({ ...hit.data, cityName });
         return;
       }
@@ -236,6 +288,7 @@ export function registerPublicToolRoutes(router: AppRouter, ctx: ServerContext) 
       };
 
       setLru(panchangCache, cacheKey, { expiresAt: Date.now() + 15 * 60_000, data }, 200);
+      c.res.setHeader('Cache-Control', 'public, max-age=300');
       c.json({ ...data, cityName });
     } catch (err: any) {
       c.error(err?.message ?? 'Failed to calculate daily panchang', 400);

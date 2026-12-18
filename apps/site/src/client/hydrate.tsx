@@ -15,6 +15,7 @@ import { StrengthAndJaiminiTool } from '../components/tools/StrengthAndJaiminiTo
 import { KpCalculatorTool } from '../components/tools/KpCalculatorTool.tsx';
 import { NumerologyTool } from '../components/tools/NumerologyTool.tsx';
 import { AiPromptLauncher } from '../components/tools/AiPromptLauncher.tsx';
+import { HoroscopeHubLive, HoroscopeSignLive } from '../components/tools/HoroscopeLiveView.tsx';
 
 const BabyNamesTool: React.FC = () => React.createElement(NakshatraFinderTool, { focusMode: 'baby-names' });
 const RahuKaalTool: React.FC<any> = (p) => React.createElement(DailyPanchangTool, { ...p, focusMode: 'rahu-kaal' });
@@ -44,6 +45,8 @@ const TOOL_MAP: Record<string, React.FC<any>> = {
   'kp-astrology-calculator': KpCalculatorTool,
   'numerology-calculator': NumerologyTool,
   'ai-launcher': AiPromptLauncher,
+  'horoscope-hub': HoroscopeHubLive,
+  'horoscope-sign': HoroscopeSignLive,
 };
 
 function mountIslands() {
@@ -52,7 +55,7 @@ function mountIslands() {
     const key = el.dataset.tool || el.dataset.widget || '';
     const Component = TOOL_MAP[key];
     if (!Component) return;
-    const props: Record<string, any> = {};
+    let props: Record<string, any> = {};
     if (key === 'panchang' && el.dataset.cityName && el.dataset.lat && el.dataset.lon && el.dataset.tz) {
       props.initialCity = {
         cityName: el.dataset.cityName,
@@ -60,6 +63,15 @@ function mountIslands() {
         lon: Number(el.dataset.lon),
         tzId: el.dataset.tz,
       };
+    }
+    if (key === 'horoscope-hub' || key === 'horoscope-sign') {
+      const seedEl = document.querySelector<HTMLScriptElement>(`script[data-horoscope-seed="${key}"]`);
+      if (!seedEl?.textContent) return;
+      try {
+        props = JSON.parse(seedEl.textContent);
+      } catch {
+        return;
+      }
     }
     el.innerHTML = '';
     createRoot(el).render(React.createElement(Component, props));

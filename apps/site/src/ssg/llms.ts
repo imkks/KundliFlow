@@ -105,7 +105,7 @@ ${TOOL_PAGES.map(
   (t) => `| ${t.headline} | ${t.category} | ${SITE_ORIGIN}/tools/${t.slug}/ | ${t.quickAnswer} |`,
 ).join('\n')}
 
-- **Stateless JSON Endpoints:** \`/api/public/panchang\`, \`/api/public/kundli\`, \`/api/public/kundli-milan\`, \`/api/public/cities\`
+- **Stateless JSON Endpoints:** \`/api/public/horoscope\`, \`/api/public/panchang\`, \`/api/public/kundli\`, \`/api/public/kundli-milan\`, \`/api/public/cities\`
 - **Machine Factsheet:** ${SITE_ORIGIN}/.well-known/ai-facts.json
 
 ## 4. Major Planetary Transits (2026–2028 Lahiri Sidereal) & Live Sky Snapshot

@@ -46,4 +46,6 @@ export * from './muhurta/index.js';
 export * from './longevity/ayurdaya.js';
 export * from './natal/navatara.js';
 export * from './natal/sahams.js';
+export * from './horoscope/daily.js';
+
 
