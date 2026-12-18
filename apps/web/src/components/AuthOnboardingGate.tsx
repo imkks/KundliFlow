@@ -118,7 +118,7 @@ export const AuthOnboardingGate: React.FC<AuthOnboardingGateProps> = ({
           display: 'flex',
           flexDirection: 'column',
           gap: 18,
-          boxShadow: '0 20px 55px rgba(0, 0, 0, 0.55)',
+          boxShadow: 'var(--shadow-modal)',
         }}
       >
         {/* Brand Header */}

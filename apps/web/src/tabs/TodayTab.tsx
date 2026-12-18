@@ -451,7 +451,7 @@ export const TodayTab: React.FC<TodayTabProps> = ({
             {/* Left: Circular Quality Index Ring */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 14, paddingRight: 10, borderRight: '1px solid var(--border-subtle)' }}>
               <svg width="82" height="82" viewBox="0 0 82 82" style={{ flexShrink: 0 }}>
-                <circle cx="41" cy="41" r="34" fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="4.5" />
+                <circle cx="41" cy="41" r="34" fill="none" stroke="var(--ring-track)" strokeWidth="4.5" />
                 <circle
                   cx="41"
                   cy="41"
@@ -464,10 +464,10 @@ export const TodayTab: React.FC<TodayTabProps> = ({
                   strokeDashoffset={ringDashOffset}
                   transform="rotate(-90 41 41)"
                 />
-                <text x="41" y="42" textAnchor="middle" fill="#F3EFE6" fontFamily="Newsreader, serif" fontSize="22" fontWeight="500">
+                <text x="41" y="42" textAnchor="middle" fill="var(--text-main)" fontFamily="Newsreader, serif" fontSize="22" fontWeight="500">
                   {qualityIndex}
                 </text>
-                <text x="41" y="55" textAnchor="middle" fill="#7A7E93" fontFamily="JetBrains Mono, monospace" fontSize="9">
+                <text x="41" y="55" textAnchor="middle" fill="var(--text-muted)" fontFamily="JetBrains Mono, monospace" fontSize="9">
                   /100
                 </text>
               </svg>
@@ -498,13 +498,13 @@ export const TodayTab: React.FC<TodayTabProps> = ({
                 <svg viewBox={`0 0 ${svgW} ${svgH}`} style={{ width: '100%', height: 86, overflow: 'visible' }}>
                   <defs>
                     <linearGradient id="rhythmLine" x1="0" y1="0" x2="1" y2="0">
-                      <stop offset="0%" stopColor="#4FBF9F" />
-                      <stop offset="65%" stopColor="#DAAF62" />
-                      <stop offset="100%" stopColor="#E08A4F" />
+                      <stop offset="0%" stopColor="var(--teal)" />
+                      <stop offset="65%" stopColor="var(--gold)" />
+                      <stop offset="100%" stopColor="var(--amber)" />
                     </linearGradient>
                     <linearGradient id="rhythmFill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="rgba(79, 191, 159, 0.22)" />
-                      <stop offset="100%" stopColor="rgba(79, 191, 159, 0)" />
+                      <stop offset="0%" stopColor="var(--teal)" stopOpacity="0.22" />
+                      <stop offset="100%" stopColor="var(--teal)" stopOpacity="0" />
                     </linearGradient>
                   </defs>
 
@@ -518,11 +518,11 @@ export const TodayTab: React.FC<TodayTabProps> = ({
                         y1={activePoint.y}
                         x2={activePoint.x}
                         y2={svgH - 12}
-                        stroke="rgba(218, 175, 98, 0.55)"
+                        stroke="var(--gold-border)"
                         strokeWidth="1.2"
                         strokeDasharray="3 3"
                       />
-                      <circle cx={activePoint.x} cy={activePoint.y} r="5.5" fill="#09090D" stroke="#DAAF62" strokeWidth="2" />
+                      <circle cx={activePoint.x} cy={activePoint.y} r="5.5" fill="var(--surface-panel)" stroke="var(--gold)" strokeWidth="2" />
                     </>
                   )}
 
@@ -551,7 +551,7 @@ export const TodayTab: React.FC<TodayTabProps> = ({
                         x={pt.x}
                         y={svgH}
                         textAnchor="middle"
-                        fill={pt.hour === activePoint?.hour ? '#DAAF62' : '#6B6F82'}
+                        fill={pt.hour === activePoint?.hour ? 'var(--gold)' : 'var(--text-muted)'}
                         fontFamily="JetBrains Mono, monospace"
                         fontSize="9.5"
                       >

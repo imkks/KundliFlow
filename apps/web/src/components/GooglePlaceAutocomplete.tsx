@@ -364,10 +364,10 @@ export const GooglePlaceAutocomplete: React.FC<Props> = ({
             top: 'calc(100% + 4px)',
             left: 0,
             right: showCurrentLocationBtn ? 116 : 0,
-            background: '#201d40',
-            border: '1px solid rgba(227, 173, 70, 0.35)',
+            background: 'var(--surface-panel)',
+            border: '1px solid var(--gold-border)',
             borderRadius: 10,
-            boxShadow: '0 16px 40px rgba(0, 0, 0, 0.75)',
+            boxShadow: 'var(--shadow-popover)',
             zIndex: 10000,
             overflow: 'hidden',
           }}
@@ -378,7 +378,7 @@ export const GooglePlaceAutocomplete: React.FC<Props> = ({
               onClick={() => handleSelectSuggestion(item)}
               style={{
                 padding: '9px 12px',
-                borderBottom: '1px solid rgba(243, 238, 226, 0.08)',
+                borderBottom: '1px solid var(--border-subtle)',
                 cursor: 'pointer',
                 display: 'flex',
                 alignItems: 'center',
@@ -392,7 +392,7 @@ export const GooglePlaceAutocomplete: React.FC<Props> = ({
             >
               <MapPin size={13} style={{ color: 'var(--gold)', flexShrink: 0 }} />
               <div style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-                <span style={{ fontSize: 13, fontWeight: 600, color: '#f3eee2' }}>{item.title}</span>
+                <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-main)' }}>{item.title}</span>
                 {item.subtitle && (
                   <span
                     style={{

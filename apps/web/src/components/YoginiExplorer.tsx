@@ -43,7 +43,7 @@ export const YoginiExplorer: React.FC<YoginiExplorerProps> = ({ yogini }) => {
                 border: isCurrent ? '1px solid rgba(95, 194, 179, 0.5)' : '1px solid var(--border-subtle)',
                 borderRadius: 8,
                 overflow: 'hidden',
-                background: isMahaOpen ? 'rgba(255, 255, 255, 0.02)' : 'transparent',
+                background: isMahaOpen ? 'var(--hover-tint)' : 'transparent',
               }}
             >
               <button
@@ -80,7 +80,7 @@ export const YoginiExplorer: React.FC<YoginiExplorerProps> = ({ yogini }) => {
               </button>
 
               {isMahaOpen && (
-                <div style={{ padding: '8px 12px 12px 24px', display: 'flex', flexDirection: 'column', gap: 6, background: 'rgba(0,0,0,0.15)' }}>
+                <div style={{ padding: '8px 12px 12px 24px', display: 'flex', flexDirection: 'column', gap: 6, background: 'var(--bg-well)' }}>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 6 }}>
                     {maha.subPeriods.map((antar) => {
                       const isCurAntar = todayIso >= antar.startDateIso && todayIso < antar.endDateIso;

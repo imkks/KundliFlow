@@ -78,23 +78,23 @@ export const SouthIndianChart: React.FC<SouthIndianChartProps> = ({
         role="img"
         aria-label={title || 'South Indian Kundli Chart'}
       >
-        <rect width="360" height="360" rx="3" fill="#090a0f" stroke="rgba(255,255,255,0.16)" strokeWidth="1.2" />
-        <rect x="90" y="90" width="180" height="180" fill="#060609" stroke="rgba(255,255,255,0.14)" strokeWidth="1" />
+        <rect width="360" height="360" rx="3" fill="var(--chart-bg)" stroke="var(--chart-outer)" strokeWidth="1.2" />
+        <rect x="90" y="90" width="180" height="180" fill="var(--chart-well)" stroke="var(--chart-grid)" strokeWidth="1" />
 
-        <line x1="90" y1="0" x2="90" y2="360" stroke="rgba(255,255,255,0.12)" strokeWidth="1" />
-        <line x1="180" y1="0" x2="180" y2="90" stroke="rgba(255,255,255,0.12)" strokeWidth="1" />
-        <line x1="180" y1="270" x2="180" y2="360" stroke="rgba(255,255,255,0.12)" strokeWidth="1" />
-        <line x1="270" y1="0" x2="270" y2="360" stroke="rgba(255,255,255,0.12)" strokeWidth="1" />
+        <line x1="90" y1="0" x2="90" y2="360" stroke="var(--chart-grid)" strokeWidth="1" />
+        <line x1="180" y1="0" x2="180" y2="90" stroke="var(--chart-grid)" strokeWidth="1" />
+        <line x1="180" y1="270" x2="180" y2="360" stroke="var(--chart-grid)" strokeWidth="1" />
+        <line x1="270" y1="0" x2="270" y2="360" stroke="var(--chart-grid)" strokeWidth="1" />
 
-        <line x1="0" y1="90" x2="360" y2="90" stroke="rgba(255,255,255,0.12)" strokeWidth="1" />
-        <line x1="0" y1="180" x2="90" y2="180" stroke="rgba(255,255,255,0.12)" strokeWidth="1" />
-        <line x1="270" y1="180" x2="360" y2="180" stroke="rgba(255,255,255,0.12)" strokeWidth="1" />
-        <line x1="0" y1="270" x2="360" y2="270" stroke="rgba(255,255,255,0.12)" strokeWidth="1" />
+        <line x1="0" y1="90" x2="360" y2="90" stroke="var(--chart-grid)" strokeWidth="1" />
+        <line x1="0" y1="180" x2="90" y2="180" stroke="var(--chart-grid)" strokeWidth="1" />
+        <line x1="270" y1="180" x2="360" y2="180" stroke="var(--chart-grid)" strokeWidth="1" />
+        <line x1="0" y1="270" x2="360" y2="270" stroke="var(--chart-grid)" strokeWidth="1" />
 
-        <text x="180" y="174" fill="#DAAF62" fontSize="14" fontWeight="500" textAnchor="middle" fontFamily="Newsreader, serif">
+        <text x="180" y="174" fill="var(--gold)" fontSize="14" fontWeight="500" textAnchor="middle" fontFamily="Newsreader, serif">
           {title ? title.split(' ')[0] : 'Rashi Chakra'}
         </text>
-        <text x="180" y="194" fill="#6B6F82" fontSize="9.5" textAnchor="middle" fontFamily="JetBrains Mono, monospace">
+        <text x="180" y="194" fill="var(--text-muted)" fontSize="9.5" textAnchor="middle" fontFamily="JetBrains Mono, monospace">
           SOUTH · FIXED SIGNS
         </text>
 
@@ -120,12 +120,12 @@ export const SouthIndianChart: React.FC<SouthIndianChartProps> = ({
                 aria-label={`House ${houseNum}, Sign ${c.signIdx + 1}`}
                 fill={
                   isSelected
-                    ? 'rgba(218, 175, 98, 0.14)'
+                    ? 'var(--gold-soft)'
                     : isLinked
-                    ? 'rgba(79, 191, 159, 0.1)'
+                    ? 'var(--teal-soft)'
                     : 'transparent'
                 }
-                stroke={isSelected ? '#DAAF62' : 'none'}
+                stroke={isSelected ? 'var(--gold)' : 'none'}
                 strokeWidth={isSelected ? '1.6' : '0'}
                 style={{ cursor: onSelectHouse ? 'pointer' : 'default' }}
                 onClick={() => onSelectHouse?.(houseNum)}
@@ -138,13 +138,13 @@ export const SouthIndianChart: React.FC<SouthIndianChartProps> = ({
               />
 
               {isLagna && (
-                <line x1={x} y1={y} x2={x + 22} y2={y + 22} stroke="#DAAF62" strokeWidth="1.5" opacity="0.85" pointerEvents="none" />
+                <line x1={x} y1={y} x2={x + 22} y2={y + 22} stroke="var(--gold)" strokeWidth="1.5" opacity="0.85" pointerEvents="none" />
               )}
 
               <text
                 x={x + 7}
                 y={y + 15}
-                fill={isSelected ? '#DAAF62' : '#6B6F82'}
+                fill={isSelected ? 'var(--gold)' : 'var(--text-muted)'}
                 fontFamily="JetBrains Mono, monospace"
                 fontSize="9"
                 fontWeight="600"
@@ -154,13 +154,13 @@ export const SouthIndianChart: React.FC<SouthIndianChartProps> = ({
               </text>
 
               {isLagna && (
-                <text x={x + cellSize - 6} y={y + 15} fill="#DAAF62" fontFamily="JetBrains Mono, monospace" fontSize="8.5" fontWeight="600" textAnchor="end" pointerEvents="none">
+                <text x={x + cellSize - 6} y={y + 15} fill="var(--gold)" fontFamily="JetBrains Mono, monospace" fontSize="8.5" fontWeight="600" textAnchor="end" pointerEvents="none">
                   ASC
                 </text>
               )}
 
               {items.length > 0 && (
-                <text x={x + cellSize / 2} y={y + 46} fill="#F3EFE6" fontFamily="JetBrains Mono, monospace" fontSize="10.5" textAnchor="middle">
+                <text x={x + cellSize / 2} y={y + 46} fill="var(--text-main)" fontFamily="JetBrains Mono, monospace" fontSize="10.5" textAnchor="middle">
                   {items.map((item, idx) => {
                     const planetId = LABEL_TO_PLANET[item.label];
                     const isSelectedPlanet = Boolean(planetId && selectedPlanet === planetId);
@@ -169,12 +169,12 @@ export const SouthIndianChart: React.FC<SouthIndianChartProps> = ({
                         key={idx}
                         fill={
                           item.isLagna
-                            ? '#DAAF62'
+                            ? 'var(--gold)'
                             : isSelectedPlanet
-                            ? '#4FBF9F'
+                            ? 'var(--teal)'
                             : item.isRetrograde
-                            ? '#E08A4F'
-                            : '#F3EFE6'
+                            ? 'var(--amber)'
+                            : 'var(--text-main)'
                         }
                         fontWeight={item.isLagna || isSelectedPlanet ? '600' : '500'}
                         style={{

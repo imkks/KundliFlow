@@ -57,7 +57,7 @@ export const AshtakvargaTable: React.FC<AshtakvargaTableProps> = ({ ashtakvarga,
               fontSize: 11,
               borderRadius: 4,
               background: viewMode === 'bav_sav' ? 'var(--gold)' : 'transparent',
-              color: viewMode === 'bav_sav' ? '#15132b' : 'var(--text-muted)',
+              color: viewMode === 'bav_sav' ? 'var(--on-accent)' : 'var(--text-muted)',
               fontWeight: viewMode === 'bav_sav' ? 600 : 400,
             }}
           >
@@ -70,7 +70,7 @@ export const AshtakvargaTable: React.FC<AshtakvargaTableProps> = ({ ashtakvarga,
               fontSize: 11,
               borderRadius: 4,
               background: viewMode === 'sav_chart' ? 'var(--gold)' : 'transparent',
-              color: viewMode === 'sav_chart' ? '#15132b' : 'var(--text-muted)',
+              color: viewMode === 'sav_chart' ? 'var(--on-accent)' : 'var(--text-muted)',
               fontWeight: viewMode === 'sav_chart' ? 600 : 400,
             }}
           >
@@ -83,7 +83,7 @@ export const AshtakvargaTable: React.FC<AshtakvargaTableProps> = ({ ashtakvarga,
               fontSize: 11,
               borderRadius: 4,
               background: viewMode === 'prastara' ? 'var(--gold)' : 'transparent',
-              color: viewMode === 'prastara' ? '#15132b' : 'var(--text-muted)',
+              color: viewMode === 'prastara' ? 'var(--on-accent)' : 'var(--text-muted)',
               fontWeight: viewMode === 'prastara' ? 600 : 400,
             }}
           >
@@ -106,7 +106,7 @@ export const AshtakvargaTable: React.FC<AshtakvargaTableProps> = ({ ashtakvarga,
                   borderRadius: 4,
                   textTransform: 'capitalize',
                   background: selectedPlanet === p ? 'var(--teal)' : 'var(--surface-alt)',
-                  color: selectedPlanet === p ? '#15132b' : 'var(--text-main)',
+                  color: selectedPlanet === p ? 'var(--on-accent)' : 'var(--text-main)',
                   fontWeight: selectedPlanet === p ? 700 : 400,
                 }}
               >

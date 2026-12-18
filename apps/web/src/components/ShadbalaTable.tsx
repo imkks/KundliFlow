@@ -26,7 +26,7 @@ export const ShadbalaTable: React.FC<ShadbalaTableProps> = ({ shadbala }) => {
               fontSize: 11,
               borderRadius: 4,
               background: activeSubTab === 'planets' ? 'var(--gold)' : 'transparent',
-              color: activeSubTab === 'planets' ? '#15132b' : 'var(--text-muted)',
+              color: activeSubTab === 'planets' ? 'var(--on-accent)' : 'var(--text-muted)',
               fontWeight: activeSubTab === 'planets' ? 600 : 400,
             }}
           >
@@ -39,7 +39,7 @@ export const ShadbalaTable: React.FC<ShadbalaTableProps> = ({ shadbala }) => {
               fontSize: 11,
               borderRadius: 4,
               background: activeSubTab === 'houses' ? 'var(--gold)' : 'transparent',
-              color: activeSubTab === 'houses' ? '#15132b' : 'var(--text-muted)',
+              color: activeSubTab === 'houses' ? 'var(--on-accent)' : 'var(--text-muted)',
               fontWeight: activeSubTab === 'houses' ? 600 : 400,
             }}
           >

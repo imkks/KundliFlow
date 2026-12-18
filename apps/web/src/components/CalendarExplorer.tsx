@@ -190,7 +190,7 @@ export const CalendarExplorer: React.FC<CalendarExplorerProps> = ({
                 borderRadius: 6,
                 border: 'none',
                 background: viewMode === 'month' ? 'var(--gold)' : 'transparent',
-                color: viewMode === 'month' ? '#15132b' : 'var(--text-muted)',
+                color: viewMode === 'month' ? 'var(--on-accent)' : 'var(--text-muted)',
                 cursor: 'pointer',
               }}
             >
@@ -205,7 +205,7 @@ export const CalendarExplorer: React.FC<CalendarExplorerProps> = ({
                 borderRadius: 6,
                 border: 'none',
                 background: viewMode === 'year' ? 'var(--gold)' : 'transparent',
-                color: viewMode === 'year' ? '#15132b' : 'var(--text-muted)',
+                color: viewMode === 'year' ? 'var(--on-accent)' : 'var(--text-muted)',
                 cursor: 'pointer',
               }}
             >
@@ -294,7 +294,7 @@ export const CalendarExplorer: React.FC<CalendarExplorerProps> = ({
                     fontWeight: 600,
                     cursor: 'pointer',
                     background: muhurtaFilter === f.id ? 'var(--teal)' : 'var(--surface-alt)',
-                    color: muhurtaFilter === f.id ? '#15132b' : 'var(--text-main)',
+                    color: muhurtaFilter === f.id ? 'var(--on-accent)' : 'var(--text-main)',
                     border: '1px solid var(--border-subtle)',
                   }}
                 >

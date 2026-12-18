@@ -270,7 +270,7 @@ export const SpecialLagnasAndVarshaphal: React.FC<SpecialLagnasAndVarshaphalProp
                           fontSize: 11,
                           fontWeight: sahamCategoryFilter === cat.id ? 700 : 500,
                           background: sahamCategoryFilter === cat.id ? 'var(--gold)' : 'var(--surface-alt)',
-                          color: sahamCategoryFilter === cat.id ? '#120f24' : 'var(--text-muted)',
+                          color: sahamCategoryFilter === cat.id ? 'var(--on-accent)' : 'var(--text-muted)',
                           border: '1px solid var(--border-subtle)',
                           cursor: 'pointer',
                         }}
@@ -306,8 +306,8 @@ export const SpecialLagnasAndVarshaphal: React.FC<SpecialLagnasAndVarshaphalProp
                     const isKendra = [1, 4, 7, 10].includes(s.houseFromLagna);
                     const isTrikona = [5, 9].includes(s.houseFromLagna);
                     const isUpachaya = [3, 6, 11].includes(s.houseFromLagna);
-                    const houseColor = isKendra ? 'var(--teal)' : isTrikona ? 'var(--gold)' : isUpachaya ? '#82a0ff' : '#ff8282';
-                    const houseBg = isKendra ? 'rgba(95, 194, 179, 0.14)' : isTrikona ? 'rgba(227, 173, 70, 0.16)' : isUpachaya ? 'rgba(130, 160, 255, 0.14)' : 'rgba(255, 100, 100, 0.14)';
+                    const houseColor = isKendra ? 'var(--teal)' : isTrikona ? 'var(--gold)' : isUpachaya ? 'var(--periwinkle)' : 'var(--rose)';
+                    const houseBg = isKendra ? 'var(--teal-soft)' : isTrikona ? 'var(--gold-soft)' : isUpachaya ? 'var(--periwinkle-soft)' : 'var(--amber-soft)';
                     const houseLabel = isKendra ? 'Kendra' : isTrikona ? 'Trikona' : isUpachaya ? 'Upachaya' : 'Dusthana';
 
                     return (
@@ -371,7 +371,7 @@ export const SpecialLagnasAndVarshaphal: React.FC<SpecialLagnasAndVarshaphalProp
                           {s.meaning}
                         </div>
 
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 10.5, color: 'var(--text-muted)', borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: 5 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 10.5, color: 'var(--text-muted)', borderTop: '1px solid var(--border-subtle)', paddingTop: 5 }}>
                           <span>
                             Lord: <strong style={{ color: 'var(--text-main)', textTransform: 'capitalize' }}>{s.lord}</strong>
                             {s.lordHarshaBala !== undefined ? ` (HB ${s.lordHarshaBala}/20)` : ''}

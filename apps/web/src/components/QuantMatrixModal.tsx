@@ -169,7 +169,7 @@ export const QuantMatrixModal: React.FC<QuantMatrixModalProps> = ({
                   fontSize: 12,
                   fontWeight: active ? 700 : 500,
                   background: active ? 'var(--gold)' : 'var(--surface)',
-                  color: active ? '#15132b' : 'var(--text-main)',
+                  color: active ? 'var(--on-accent)' : 'var(--text-main)',
                   border: active ? '1px solid var(--gold)' : '1px solid var(--border-subtle)',
                 }}
               >
@@ -352,7 +352,7 @@ export const QuantMatrixModal: React.FC<QuantMatrixModalProps> = ({
                             Kakshya {ev.kakshyaIndex}/8 ({ev.arcStartDeg}°–{ev.arcEndDeg}°) • Ruler: <strong style={{ color: 'var(--gold)', textTransform: 'capitalize' }}>{ev.kakshyaLord}</strong>
                           </div>
                           {v && (
-                            <div style={{ color: v.isFavourableHouse ? (v.isObstructed ? '#f87171' : 'var(--teal)') : 'var(--text-muted)' }}>
+                            <div style={{ color: v.isFavourableHouse ? (v.isObstructed ? 'var(--rose)' : 'var(--teal)') : 'var(--text-muted)' }}>
                               {v.isFavourableHouse
                                 ? v.isObstructed
                                   ? `⚠ Vedha by ${v.obstructingPlanets.join(', ').toUpperCase()} in H${v.obstructingHouse}`
@@ -378,7 +378,7 @@ export const QuantMatrixModal: React.FC<QuantMatrixModalProps> = ({
                 </div>
 
                 {navataraData.transitEval.lattaAfflictions.length > 0 && (
-                  <div style={{ padding: '8px 12px', borderRadius: 8, background: 'rgba(239, 68, 68, 0.08)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#f87171', fontSize: 12, display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <div style={{ padding: '8px 12px', borderRadius: 8, background: 'var(--amber-soft)', border: '1px solid var(--rose)', color: 'var(--rose)', fontSize: 12, display: 'flex', alignItems: 'center', gap: 8 }}>
                     <ShieldAlert size={15} />
                     <span>
                       <strong>Active Latta:</strong>{' '}

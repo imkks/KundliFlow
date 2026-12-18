@@ -83,7 +83,7 @@ export const CitySelect: React.FC<{
             background: 'var(--surface-elevated)',
             border: '1px solid var(--gold-border)',
             borderRadius: 10,
-            boxShadow: '0 14px 36px rgba(0,0,0,0.55)',
+            boxShadow: 'var(--shadow-popover)',
           }}
         >
           {suggestions.map((c) => (

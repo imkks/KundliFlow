@@ -49,7 +49,7 @@ export const FriendshipMatrix: React.FC<FriendshipMatrixProps> = ({ planetSigns 
               fontSize: 11,
               borderRadius: 4,
               background: mode === 'fivefold' ? 'var(--gold)' : 'transparent',
-              color: mode === 'fivefold' ? '#15132b' : 'var(--text-muted)',
+              color: mode === 'fivefold' ? 'var(--on-accent)' : 'var(--text-muted)',
               fontWeight: mode === 'fivefold' ? 600 : 400,
             }}
           >
@@ -62,7 +62,7 @@ export const FriendshipMatrix: React.FC<FriendshipMatrixProps> = ({ planetSigns 
               fontSize: 11,
               borderRadius: 4,
               background: mode === 'permanent' ? 'var(--gold)' : 'transparent',
-              color: mode === 'permanent' ? '#15132b' : 'var(--text-muted)',
+              color: mode === 'permanent' ? 'var(--on-accent)' : 'var(--text-muted)',
               fontWeight: mode === 'permanent' ? 600 : 400,
             }}
           >
@@ -75,7 +75,7 @@ export const FriendshipMatrix: React.FC<FriendshipMatrixProps> = ({ planetSigns 
               fontSize: 11,
               borderRadius: 4,
               background: mode === 'temporal' ? 'var(--gold)' : 'transparent',
-              color: mode === 'temporal' ? '#15132b' : 'var(--text-muted)',
+              color: mode === 'temporal' ? 'var(--on-accent)' : 'var(--text-muted)',
               fontWeight: mode === 'temporal' ? 600 : 400,
             }}
           >
@@ -139,11 +139,11 @@ export const FriendshipMatrix: React.FC<FriendshipMatrixProps> = ({ planetSigns 
                       rel === 'great_friend'
                         ? 'var(--teal)'
                         : rel === 'friend'
-                        ? '#8ee4af'
+                        ? 'var(--teal)'
                         : rel === 'neutral'
                         ? 'inherit'
                         : rel === 'enemy'
-                        ? '#f38181'
+                        ? 'var(--rose)'
                         : 'var(--amber)';
 
                     return (

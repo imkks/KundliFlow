@@ -18,9 +18,101 @@
   --rose: #e06c75;
   --border: rgba(218, 175, 98, 0.24);
   --border-subtle: rgba(255, 255, 255, 0.08);
+  --topbar-bg: rgba(9, 9, 13, 0.88);
+  --btn-primary-bg: linear-gradient(135deg, #e5be73 0%, #c69745 100%);
+  --btn-primary-ink: #09090d;
+  --btn-primary-border: rgba(255, 255, 255, 0.14);
+  --btn-outline-bg: rgba(255, 255, 255, 0.03);
+  --card-gold-bg: linear-gradient(180deg, rgba(218, 175, 98, 0.06) 0%, var(--surface-panel) 100%);
+  --quick-answer-bg: linear-gradient(135deg, rgba(79, 191, 159, 0.09) 0%, rgba(218, 175, 98, 0.07) 100%);
+  --shadow-card: none;
+  --shadow-popover: 0 14px 36px rgba(0, 0, 0, 0.55);
+  --hover-tint: rgba(255, 255, 255, 0.04);
+  --chart-bg: #0c0d14;
+  --chart-well: #09090d;
+  --chart-grid: rgba(218, 175, 98, 0.34);
   --font-serif: 'Newsreader', Georgia, 'Times New Roman', serif;
-  --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg-canvas: #fbf9f5;
+    --bg-well: #f4f0e8;
+    --surface-panel: #ffffff;
+    --surface-elevated: #f4f0e8;
+    --surface-hover: #ece6da;
+    --text-main: #181715;
+    --text-secondary: #524f49;
+    --text-muted: #746f66;
+    --gold: #9a6820;
+    --gold-soft: rgba(166, 114, 40, 0.11);
+    --gold-border: rgba(166, 114, 40, 0.34);
+    --teal: #1e7a65;
+    --teal-soft: rgba(30, 122, 101, 0.11);
+    --teal-border: rgba(30, 122, 101, 0.32);
+    --amber: #c2592b;
+    --amber-soft: rgba(194, 89, 43, 0.11);
+    --rose: #b83b48;
+    --border: rgba(166, 114, 40, 0.34);
+    --border-subtle: #e6e0d4;
+    --topbar-bg: rgba(251, 249, 245, 0.90);
+    --btn-primary-bg: #1b2438;
+    --btn-primary-ink: #fbf9f5;
+    --btn-primary-border: transparent;
+    --btn-outline-bg: #ffffff;
+    --card-gold-bg: linear-gradient(180deg, rgba(166, 114, 40, 0.05) 0%, #ffffff 100%);
+    --quick-answer-bg: linear-gradient(135deg, rgba(30, 122, 101, 0.08) 0%, rgba(166, 114, 40, 0.06) 100%);
+    --shadow-card: 0 1px 2px rgba(24, 23, 21, 0.04);
+    --shadow-popover: 0 14px 36px rgba(24, 23, 21, 0.12);
+    --hover-tint: rgba(24, 23, 21, 0.04);
+    --chart-bg: #ffffff;
+    --chart-well: #f4f0e8;
+    --chart-grid: #c8bea9;
+    color-scheme: light;
+  }
+}
+
+:root[data-theme="light"] {
+  --bg-canvas: #fbf9f5;
+  --bg-well: #f4f0e8;
+  --surface-panel: #ffffff;
+  --surface-elevated: #f4f0e8;
+  --surface-hover: #ece6da;
+  --text-main: #181715;
+  --text-secondary: #524f49;
+  --text-muted: #746f66;
+  --gold: #9a6820;
+  --gold-soft: rgba(166, 114, 40, 0.11);
+  --gold-border: rgba(166, 114, 40, 0.34);
+  --teal: #1e7a65;
+  --teal-soft: rgba(30, 122, 101, 0.11);
+  --teal-border: rgba(30, 122, 101, 0.32);
+  --amber: #c2592b;
+  --amber-soft: rgba(194, 89, 43, 0.11);
+  --rose: #b83b48;
+  --border: rgba(166, 114, 40, 0.34);
+  --border-subtle: #e6e0d4;
+  --topbar-bg: rgba(251, 249, 245, 0.90);
+  --btn-primary-bg: #1b2438;
+  --btn-primary-ink: #fbf9f5;
+  --btn-primary-border: transparent;
+  --btn-outline-bg: #ffffff;
+  --card-gold-bg: linear-gradient(180deg, rgba(166, 114, 40, 0.05) 0%, #ffffff 100%);
+  --quick-answer-bg: linear-gradient(135deg, rgba(30, 122, 101, 0.08) 0%, rgba(166, 114, 40, 0.06) 100%);
+  --shadow-card: 0 1px 2px rgba(24, 23, 21, 0.04);
+  --shadow-popover: 0 14px 36px rgba(24, 23, 21, 0.12);
+  --hover-tint: rgba(24, 23, 21, 0.04);
+  --chart-bg: #ffffff;
+  --chart-well: #f4f0e8;
+  --chart-grid: #c8bea9;
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 * {
@@ -36,7 +128,7 @@ html, body {
   line-height: 1.65;
   min-height: 100vh;
   -webkit-font-smoothing: antialiased;
-  color-scheme: dark;
+  transition: background-color 0.18s ease, color 0.18s ease;
 }
 
 a {
@@ -55,7 +147,7 @@ a {
   position: sticky;
   top: 0;
   z-index: 60;
-  background: rgba(9, 9, 13, 0.88);
+  background: var(--topbar-bg);
   backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--border-subtle);
 }
@@ -114,9 +206,9 @@ a {
 }
 
 .btn-primary {
-  background: linear-gradient(135deg, #e5be73 0%, #c69745 100%);
-  color: #09090d;
-  border-color: rgba(255, 255, 255, 0.14);
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-ink);
+  border-color: var(--btn-primary-border);
 }
 
 .btn-primary:hover {
@@ -124,7 +216,7 @@ a {
 }
 
 .btn-outline {
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--btn-outline-bg);
   color: var(--text-main);
   border-color: var(--border);
 }
@@ -141,7 +233,59 @@ a {
 }
 
 .btn-teal:hover {
-  background: rgba(79, 191, 159, 0.22);
+  background: var(--teal-soft);
+  border-color: var(--teal);
+}
+
+/* 3-State Theme Toggle (Light · System · Dark) */
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  background: var(--bg-well);
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.theme-toggle-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.theme-toggle-btn:hover {
+  color: var(--text-main);
+  background: var(--hover-tint);
+}
+
+.theme-toggle-btn.is-active {
+  background: var(--surface-panel);
+  color: var(--gold);
+  border-color: var(--gold-border);
+  box-shadow: var(--shadow-card);
+}
+
+:root[data-theme="light"] .theme-toggle-btn.is-active {
+  background: #1b2438;
+  color: #fbf9f5;
+  border-color: transparent;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .theme-toggle-btn.is-active {
+    background: #1b2438;
+    color: #fbf9f5;
+    border-color: transparent;
+  }
 }
 
 .serif-title {
@@ -164,11 +308,12 @@ a {
   border: 1px solid var(--border-subtle);
   border-radius: 16px;
   padding: 22px;
+  box-shadow: var(--shadow-card);
 }
 
 .card-gold {
   border-color: var(--gold-border);
-  background: linear-gradient(180deg, rgba(218, 175, 98, 0.06) 0%, var(--surface-panel) 100%);
+  background: var(--card-gold-bg);
 }
 
 .badge {
@@ -242,7 +387,7 @@ a {
 }
 
 .quick-answer-box {
-  background: linear-gradient(135deg, rgba(79, 191, 159, 0.09) 0%, rgba(218, 175, 98, 0.07) 100%);
+  background: var(--quick-answer-bg);
   border: 1px solid var(--teal-border);
   border-radius: 14px;
   padding: 18px 20px;

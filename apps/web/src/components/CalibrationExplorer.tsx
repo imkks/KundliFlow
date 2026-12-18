@@ -235,7 +235,7 @@ export const CalibrationExplorer: React.FC<CalibrationExplorerProps> = ({
               cursor: 'pointer',
               border: 'none',
               background: selectedCategory === c.id ? 'var(--teal)' : 'var(--surface-alt)',
-              color: selectedCategory === c.id ? '#15132b' : 'var(--text-muted)',
+              color: selectedCategory === c.id ? 'var(--on-accent)' : 'var(--text-muted)',
               transition: 'all 0.2s ease',
             }}
           >
@@ -310,7 +310,7 @@ export const CalibrationExplorer: React.FC<CalibrationExplorerProps> = ({
               {/* Statistical Shift if enough data */}
               {res.hasEnoughData && (
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10, marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--border-subtle)' }}>
-                  <div style={{ background: 'var(--card-bg, #1a1738)', padding: 10, borderRadius: 8 }}>
+                  <div style={{ background: 'var(--card-bg)', padding: 10, borderRadius: 8 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
                       <span style={{ color: 'var(--text-muted)' }}>Mood Effect (Δμ)</span>
                       <span
@@ -328,7 +328,7 @@ export const CalibrationExplorer: React.FC<CalibrationExplorerProps> = ({
                     </div>
                   </div>
 
-                  <div style={{ background: 'var(--card-bg, #1a1738)', padding: 10, borderRadius: 8 }}>
+                  <div style={{ background: 'var(--card-bg)', padding: 10, borderRadius: 8 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
                       <span style={{ color: 'var(--text-muted)' }}>Energy Effect (Δμ)</span>
                       <span

@@ -86,7 +86,7 @@ export const LlmDossierModal: React.FC<LlmDossierModalProps> = ({ input, onClose
           width: '100%',
           maxWidth: '920px',
           borderRadius: '16px',
-          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.7)',
+          boxShadow: 'var(--shadow-modal)',
           display: 'flex',
           flexDirection: 'column',
           maxHeight: '90vh',

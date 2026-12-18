@@ -582,7 +582,7 @@ export const PlainEnglishExplainerModal: React.FC<PlainEnglishExplainerModalProp
           width: '100%',
           maxWidth: '920px',
           borderRadius: '16px',
-          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.7)',
+          boxShadow: 'var(--shadow-modal)',
           display: 'flex',
           flexDirection: 'column',
           maxHeight: '90vh',
@@ -599,7 +599,7 @@ export const PlainEnglishExplainerModal: React.FC<PlainEnglishExplainerModalProp
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: '16px',
-            backgroundColor: 'rgba(32, 29, 64, 0.95)',
+            backgroundColor: 'var(--surface-overlay)',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -686,8 +686,8 @@ export const PlainEnglishExplainerModal: React.FC<PlainEnglishExplainerModalProp
                     whiteSpace: 'nowrap',
                     cursor: 'pointer',
                     transition: 'all 0.2s ease',
-                    backgroundColor: isSelected ? 'var(--gold)' : 'rgba(21, 19, 43, 0.6)',
-                    color: isSelected ? '#15132b' : 'var(--text-muted)',
+                    backgroundColor: isSelected ? 'var(--gold)' : 'var(--surface-panel)',
+                    color: isSelected ? 'var(--on-accent)' : 'var(--text-muted)',
                     border: isSelected ? '1px solid var(--gold)' : '1px solid var(--border-subtle)',
                   }}
                 >
@@ -752,7 +752,7 @@ export const PlainEnglishExplainerModal: React.FC<PlainEnglishExplainerModalProp
                   padding: '16px',
                   borderRadius: '12px',
                   border: '1px solid var(--border)',
-                  backgroundColor: 'rgba(42, 38, 82, 0.4)',
+                  backgroundColor: 'var(--surface-alt)',
                   display: 'flex',
                   flexDirection: 'column',
                   gap: '12px',
