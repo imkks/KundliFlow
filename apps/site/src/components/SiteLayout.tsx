@@ -10,10 +10,10 @@ interface SiteLayoutProps {
 export const SiteLayout: React.FC<SiteLayoutProps> = ({ activePath = '/', children }) => {
   const navItems = [
     { href: '/tools/', label: 'Free Tools' },
+    { href: '/horoscope/', label: 'Horoscope' },
     { href: '/zodiac-signs/', label: 'Zodiac' },
     { href: '/tools/kundli-milan/', label: 'Kundli Milan' },
     { href: '/ai-astrology/', label: 'AI Astro' },
-    { href: '/dasha/', label: 'Dashas' },
     { href: '/blog/', label: 'Blog' },
   ];
 
@@ -99,20 +99,23 @@ export const SiteLayout: React.FC<SiteLayoutProps> = ({ activePath = '/', childr
             </div>
 
             <div>
-              <div className="eyebrow" style={{ marginBottom: 10 }}>Knowledge &amp; Trust</div>
+              <div className="eyebrow" style={{ marginBottom: 10 }}>Knowledge, Horoscope &amp; Trust</div>
               <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 7 }}>
-                <li><a href="/ai-astrology/"><strong>AI Astrology &amp; Verified AI Kundli</strong></a></li>
+                <li><a href="/ai-astrology/"><strong>AI Astrologer Online (AI Kundli)</strong></a></li>
+                <li><a href="/horoscope/"><strong>Daily Horoscope 2026 (Aaj Ka Rashifal)</strong></a></li>
                 <li><a href="/zodiac-signs/"><strong>12 Vedic Zodiac Signs (Mesha–Meena)</strong></a></li>
+                <li><a href="/zodiac-compatibility/"><strong>78 Zodiac Love Compatibility Pairs</strong></a></li>
                 <li><a href="/blog/">Vedic Astrology Blog &amp; 2027 Rashifal</a></li>
                 <li><a href="/dasha/">9 Mahadasha &amp; 81 Antardasha Guides</a></li>
-                <li><a href="/kundli-matching/">378 Canonical Compatibility Pairs</a></li>
+                <li><a href="/kundli-matching/">378 Canonical Nakshatra Matching Pairs</a></li>
                 <li><a href="/vedic-astrology/planets/">108 Planet-in-House Guides</a></li>
                 <li><a href="/vedic-astrology/house-lords/">144 House-Lord Guides</a></li>
                 <li><a href="/nakshatras/">27 Nakshatras &amp; Pada Guide</a></li>
                 <li><a href="/case-studies/">Historical Kundli Case Studies</a></li>
                 <li><a href="/yogas/">Classical Yogas &amp; Doshas</a></li>
                 <li><a href="/panchang/">Daily Panchang by City</a></li>
-                <li><a href="/methodology/">Calculation Methodology &amp; Ephemeris</a></li>
+                <li><a href="/about/"><strong>About Astoraya</strong></a> · <a href="/compare/">Compare</a> · <a href="/embed/">Widgets</a></li>
+                <li><a href="/methodology/">Methodology &amp; Ephemeris</a> · <a href="/.well-known/ai-facts.json">AI Facts</a></li>
                 <li><a href="/sitemap/">HTML Sitemap</a> · <a href="/sitemap.xml">XML Sitemap</a> · <a href="/llms.txt">llms.txt</a></li>
                 <li><a href="/privacy.html">Privacy Policy</a> · <a href="/terms.html">Terms</a></li>
               </ul>

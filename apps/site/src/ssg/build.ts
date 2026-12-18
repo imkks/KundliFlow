@@ -46,7 +46,12 @@ import {
 } from '../pages/ZodiacCompatibilityPages.tsx';
 import { buildCaseStudies } from '../data/caseStudies.ts';
 import { CaseStudiesHubPage, CaseStudyDetailPage } from '../pages/CaseStudyPages.tsx';
+import { buildDailyHoroscopeReport } from '../data/horoscopeCatalog.ts';
+import { HoroscopeHubPage, HoroscopeSignDetailPage, HOROSCOPE_HUB_FAQS } from '../pages/HoroscopePages.tsx';
+import { AboutPage, EmbedPage, ABOUT_FAQS } from '../pages/AuthorityPages.tsx';
+import { ComparePage, COMPARE_FAQS } from '../pages/ComparePage.tsx';
 import { SitemapPage } from '../pages/SitemapPage.tsx';
+import { buildAiFactsJson, buildMarkdownMirrors } from './aiFacts.ts';
 import {
   buildSitemapIndexXml,
   buildSitemapXsl,
@@ -140,6 +145,8 @@ function writeHtmlPage(
     <meta name="description" content="${escapeAttr(meta.description)}" />
     <link rel="canonical" href="${escapeAttr(canonicalUrl)}" />
     <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large" />
+    <meta property="og:locale" content="en_IN" />
+    <meta property="og:locale:alternate" content="en_US" />
     <meta property="og:site_name" content="Astoraya" />
     <meta property="og:type" content="${meta.ogType ?? 'website'}" />
     <meta property="og:title" content="${escapeAttr(meta.title)}" />
@@ -151,7 +158,15 @@ function writeHtmlPage(
     <meta property="og:image:alt" content="Astoraya — Swiss Ephemeris Vedic Astrology, Free Janam Kundli & AI Kundli" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content="${SITE_ORIGIN}/og-cover.png" />
+    <meta name="author" content="Astoraya Jyotish Research Desk" />
     <link rel="alternate" type="text/plain" title="LLM Context" href="/llms.txt" />
+    <link rel="alternate" type="text/markdown" title="Full AI Reference" href="/llms-full.txt" />
+    <link rel="alternate" type="application/json" title="AI Knowledge Factsheet" href="/.well-known/ai-facts.json" />
+    ${
+      meta.relPath === '/' || meta.relPath === '/ai-astrology/' || meta.relPath === '/horoscope/' || meta.relPath.startsWith('/blog/')
+        ? `<link rel="alternate" type="text/markdown" title="Clean Markdown" href="${escapeAttr(`${meta.relPath}index.md`)}" />`
+        : ''
+    }
     <link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap.xml" />
     <link rel="icon" type="image/svg+xml" href="/astoraya-icon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -210,6 +225,10 @@ function buildBlogJsonLd(post: ParsedBlogPost): Record<string, any>[] {
       publisher: { '@type': 'Organization', name: 'Astoraya', url: SITE_ORIGIN },
       mainEntityOfPage: url,
       about: fm.tags,
+      speakable: {
+        '@type': 'SpeakableSpecification',
+        cssSelector: ['h1', '.quick-answer-box'],
+      },
     },
     buildBreadcrumbs([
       { name: 'Home', relPath: '/' },
@@ -230,6 +249,7 @@ async function main() {
   const lordGuides = loadLordInHouseGuides(REPO_ROOT);
   const cityPanchangs = await buildFeaturedCityPanchangs();
   const caseStudies = await buildCaseStudies();
+  const horoscopeReport = await buildDailyHoroscopeReport();
 
   const sitemapBuckets: Record<SitemapCluster, SitemapEntry[]> = {
     tools: [],
@@ -260,8 +280,8 @@ async function main() {
   emit(
     {
       relPath: '/',
-      title: 'Astoraya: Free Vedic Astrology, Janam Kundli & AI Astrologer',
-      description: 'Generate your free Janam Kundli, 36-point Kundli Milan, Vedic Zodiac Sign (Rashi) report, Choghadiya, Rahu Kaal & Vimshottari Dasha without signing in—plus Swiss Ephemeris AI Kundli.',
+      title: 'Astoraya – Free Kundli, AI Astrology & Horoscope',
+      description: 'Discover your future with Astoraya. Generate your free Janam Kundli, explore Vedic astrology, check Kundli matching and get personalized answers from our AI astrologer.',
       priority: '1.0',
       sitemapCluster: 'tools',
       lastmod: today,
@@ -273,19 +293,28 @@ async function main() {
             {
               '@type': 'Organization',
               name: 'Astoraya',
+              alternateName: ['Astoraya Jyotish', 'Astoraya AI Astrologer'],
               url: `${SITE_ORIGIN}/`,
               logo: `${SITE_ORIGIN}/og-cover.png`,
-              description: 'Deterministic Swiss Ephemeris Vedic Astrology (Jyotish) observatory and evidence-verified AI Kundli platform.',
-              knowsAbout: ['Vedic Astrology', 'Jyotish', 'Swiss Ephemeris', 'Janam Kundli', 'Vedic Zodiac', 'AI Astrology', 'Ashtakoota Gun Milan', 'Vimshottari Dasha', 'Ashtakavarga', 'Panchang'],
+              email: 'evertraillabs@gmail.com',
+              sameAs: ['https://github.com/imkks/KundliFlow'],
+              publishingPrinciples: `${SITE_ORIGIN}/about/`,
+              actionableFeedbackPolicy: `${SITE_ORIGIN}/about/`,
+              description: 'Deterministic Swiss Ephemeris Vedic Astrology (Jyotish) observatory and evidence-verified AI Astrologer platform.',
+              knowsAbout: ['Vedic Astrology', 'Janam Kundli', 'Kundli Matching', 'Gun Milan', 'Daily Horoscope', 'Aaj Ka Rashifal', 'AI Astrologer', 'Swiss Ephemeris', 'Vimshottari Dasha', 'Sade Sati'],
             },
             {
               '@type': 'WebSite',
               name: 'Astoraya',
               url: `${SITE_ORIGIN}/`,
+              speakable: {
+                '@type': 'SpeakableSpecification',
+                cssSelector: ['h1', '.quick-answer-box'],
+              },
             },
             {
               '@type': 'SoftwareApplication',
-              name: 'Astoraya Vedic Astrology & AI Kundli',
+              name: 'Astoraya — Free Kundli, AI Astrology & Horoscope',
               operatingSystem: 'Web',
               applicationCategory: 'LifestyleApplication',
               url: `${SITE_ORIGIN}/`,
@@ -294,7 +323,7 @@ async function main() {
                 price: '0',
                 priceCurrency: 'USD',
               },
-              featureList: 'Free Janam Kundli, D1-D60 Divisional Charts, 36-Point Ashtakoota Gun Milan, Daily Panchang & Choghadiya, Vimshottari Dasha Timeline, Evidence-Verified AI Kundli',
+              featureList: 'Free Janam Kundli Online, Kundli Matching (Gun Milan), Daily Horoscope 2026 (Aaj Ka Rashifal), Panchang & Choghadiya, Vimshottari Dasha, Vedic Numerology, AI Astrologer Online',
             },
             {
               '@type': 'ItemList',
@@ -311,15 +340,15 @@ async function main() {
         buildFaqSchema(HOME_FAQS),
       ],
     },
-    React.createElement(HomePage, { posts }),
+    React.createElement(HomePage, { posts, horoscopeReport }),
   );
 
   // 1b. AI Astrology Showcase Landing Page
   emit(
     {
       relPath: '/ai-astrology/',
-      title: 'AI Astrology & Verified AI Kundli — Ask Vedic Questions | Astoraya',
-      description: 'Ask personal career, marriage, and Dasha timing questions to an AI Astrologer powered by Swiss Ephemeris geometry and Parashari/Jaimini/KP chart citations—never hallucinated signs.',
+      title: 'AI Astrologer Online – Ask Your Astrology Questions',
+      description: 'Ask your astrology questions to Astoraya’s verified AI Astrologer Online. Get Swiss Ephemeris Janam Kundli insights for career, marriage matching, Shani Sade Sati, and Dashas.',
       priority: '0.96',
       sitemapCluster: 'tools',
       lastmod: today,
@@ -329,7 +358,7 @@ async function main() {
         {
           '@context': 'https://schema.org',
           '@type': 'SoftwareApplication',
-          name: 'Astoraya AI Kundli',
+          name: 'Astoraya AI Astrologer Online',
           operatingSystem: 'Web',
           applicationCategory: 'LifestyleApplication',
           url: `${SITE_ORIGIN}/ai-astrology/`,
@@ -338,17 +367,82 @@ async function main() {
             price: '0',
             priceCurrency: 'USD',
           },
-          description: 'Evidence-verified Vedic AI Astrologer grounded in deterministic Swiss Ephemeris D1-D60 charts, Shadbala, Ashtakavarga, and Vimshottari/Chara Dashas.',
+          description: 'Evidence-verified AI Astrologer Online grounded in deterministic Swiss Ephemeris D1-D60 charts, Shadbala, Ashtakavarga, and Vimshottari/Chara Dashas.',
         },
         buildBreadcrumbs([
           { name: 'Home', relPath: '/' },
-          { name: 'AI Astrology & Verified AI Kundli', relPath: '/ai-astrology/' },
+          { name: 'AI Astrologer Online', relPath: '/ai-astrology/' },
         ]),
         buildFaqSchema(AI_ASTROLOGY_FAQS),
       ],
     },
     React.createElement(AiAstrologyPage),
   );
+
+  // 1c. Daily Horoscope 2026 (Hub + 12 Live Sidereal Rashi Horoscopes)
+  emit(
+    {
+      relPath: '/horoscope/',
+      title: 'Daily Horoscope 2026 – All 12 Zodiac Signs',
+      description: `Read today’s Daily Horoscope 2026 & Aaj Ka Rashifal (आज का राशिफल) for all 12 Vedic Zodiac Signs—computed daily from live Swiss Ephemeris Moon (${horoscopeReport.moonSignToday}) & planet transits.`,
+      priority: '0.95',
+      sitemapCluster: 'jyotish',
+      lastmod: horoscopeReport.dateStr,
+      changefreq: 'daily',
+      jsonLd: [
+        {
+          '@context': 'https://schema.org',
+          '@type': 'ItemList',
+          name: 'Daily Horoscope 2026 — All 12 Zodiac Signs',
+          itemListElement: horoscopeReport.signs.map((s, idx) => ({
+            '@type': 'ListItem',
+            position: idx + 1,
+            name: `${s.sign.englishName} (${s.hinglishName}) Daily Horoscope`,
+            url: `${SITE_ORIGIN}/horoscope/${s.sign.slug}/`,
+          })),
+        },
+        buildBreadcrumbs([
+          { name: 'Home', relPath: '/' },
+          { name: 'Daily Horoscope 2026', relPath: '/horoscope/' },
+        ]),
+        buildFaqSchema(HOROSCOPE_HUB_FAQS),
+      ],
+    },
+    React.createElement(HoroscopeHubPage, { report: horoscopeReport }),
+  );
+
+  for (const entry of horoscopeReport.signs) {
+    emit(
+      {
+        relPath: `/horoscope/${entry.sign.slug}/`,
+        title: `${entry.sign.englishName} Daily Horoscope Today (${entry.hinglishName} Rashifal) | Astoraya`,
+        description: `Read today’s ${entry.sign.englishName} (${entry.hindiDevanagari} / ${entry.hinglishName}) Daily Horoscope 2026: ${entry.scores.overall}% energy, Career, Love, Lucky ${entry.luckyColor} & live Gochar transits.`,
+        ogType: 'article',
+        priority: '0.88',
+        sitemapCluster: 'jyotish',
+        lastmod: entry.dateStr,
+        changefreq: 'daily',
+        jsonLd: [
+          {
+            '@context': 'https://schema.org',
+            '@type': 'Article',
+            headline: `${entry.sign.englishName} Daily Horoscope Today (${entry.displayDate})`,
+            description: entry.headline,
+            author: { '@type': 'Organization', name: 'Astoraya Jyotish Research Desk' },
+            datePublished: entry.dateStr,
+            dateModified: entry.dateStr,
+          },
+          buildBreadcrumbs([
+            { name: 'Home', relPath: '/' },
+            { name: 'Daily Horoscope 2026', relPath: '/horoscope/' },
+            { name: entry.sign.englishName, relPath: `/horoscope/${entry.sign.slug}/` },
+          ]),
+          buildFaqSchema(entry.faqs),
+        ],
+      },
+      React.createElement(HoroscopeSignDetailPage, { report: horoscopeReport, entry }),
+    );
+  }
 
   // 2. Blog index & pillar articles
   const latestPostDate = posts.reduce((max, p) => {
@@ -393,7 +487,7 @@ async function main() {
     );
   }
 
-  // 3. Tools Directory Hub + 17 Interactive Tools with WebApplication + HowTo + FAQPage + BreadcrumbList
+  // 3. Tools Directory Hub + 18 Interactive Tools with WebApplication + HowTo + FAQPage + BreadcrumbList
   emit(
     {
       relPath: '/tools/',
@@ -1010,7 +1104,88 @@ async function main() {
     );
   }
 
-  // 12. Methodology & Curated HTML Sitemap Page
+  // 12. Brand Authority, Backlink Embeds, Methodology & Curated HTML Sitemap
+  emit(
+    {
+      relPath: '/about/',
+      title: 'About Astoraya — Editorial Standards, Ephemeris & Jyotish Ethics',
+      description: 'How Astoraya delivers accurate Free Kundli, Kundli Matching, Daily Horoscopes, and verified AI Astrologer guidance with zero superstition or ad tracking.',
+      priority: '0.78',
+      sitemapCluster: 'tools',
+      lastmod: today,
+      changefreq: 'monthly',
+      jsonLd: [
+        {
+          '@context': 'https://schema.org',
+          '@type': 'AboutPage',
+          name: 'About Astoraya',
+          url: `${SITE_ORIGIN}/about/`,
+        },
+        buildBreadcrumbs([{ name: 'Home', relPath: '/' }, { name: 'About Astoraya', relPath: '/about/' }]),
+        buildFaqSchema(ABOUT_FAQS),
+      ],
+    },
+    React.createElement(AboutPage),
+  );
+
+  emit(
+    {
+      relPath: '/embed/',
+      title: 'Free Vedic Astrology Widgets & Embeddable Badges | Astoraya',
+      description: 'Add free Swiss Ephemeris Janam Kundli, 36-pt Kundli Matching, and Daily Horoscope badges to your blog or wedding portal without API keys.',
+      priority: '0.72',
+      sitemapCluster: 'tools',
+      lastmod: STATIC_CATALOG_LASTMOD,
+      changefreq: 'monthly',
+      jsonLd: [buildBreadcrumbs([{ name: 'Home', relPath: '/' }, { name: 'Embed Widgets', relPath: '/embed/' }])],
+    },
+    React.createElement(EmbedPage),
+  );
+
+  emit(
+    {
+      relPath: '/compare/',
+      title: 'Astoraya vs Generic Chatbots & Legacy Kundli Sites (2026 Accuracy Audit)',
+      description: 'Side-by-side comparison of Vedic astrology accuracy, Swiss Ephemeris precision, Dosha Bhanga cancellations, privacy, and zero-login calculators.',
+      priority: '0.9',
+      sitemapCluster: 'tools',
+      lastmod: today,
+      changefreq: 'weekly',
+      jsonLd: [
+        {
+          '@context': 'https://schema.org',
+          '@type': 'Article',
+          headline: 'Astoraya vs Generic AI Chatbots & Legacy Astrology Portals',
+          description: 'Technical accuracy, Swiss Ephemeris math, cancellation audit, and ad privacy benchmark.',
+          author: { '@type': 'Organization', name: 'Astoraya Jyotish Research Desk' },
+          datePublished: today,
+          dateModified: today,
+          speakable: {
+            '@type': 'SpeakableSpecification',
+            cssSelector: ['h1', '.quick-answer-box'],
+          },
+        },
+        buildBreadcrumbs([{ name: 'Home', relPath: '/' }, { name: 'Compare Platforms', relPath: '/compare/' }]),
+        buildFaqSchema(COMPARE_FAQS),
+      ],
+    },
+    React.createElement(ComparePage),
+  );
+
+  for (const [shortPath, destRel, label] of [
+    ['kundli', '/tools/free-kundli/', 'Free Kundli Online – Generate Your Janam Kundli | Astoraya'],
+    ['matching', '/tools/kundli-milan/', 'Free Kundli Matching Online – Marriage Compatibility'],
+  ] as const) {
+    const aliasDir = path.join(DIST_DIR, shortPath);
+    fs.mkdirSync(aliasDir, { recursive: true });
+    const targetUrl = `${SITE_ORIGIN}${destRel}`;
+    fs.writeFileSync(
+      path.join(aliasDir, 'index.html'),
+      `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8" /><meta name="robots" content="noindex, follow" /><link rel="canonical" href="${escapeAttr(targetUrl)}" /><meta http-equiv="refresh" content="0; url=${escapeAttr(targetUrl)}" /><title>${escapeAttr(label)}</title></head><body style="font-family:sans-serif;background:#0c0d14;color:#f3efe6;padding:32px"><p>Redirecting to <a style="color:#daaf62" href="${escapeAttr(targetUrl)}">${escapeAttr(label)}</a>…</p></body></html>`,
+      'utf8',
+    );
+  }
+
   emit(
     {
       relPath: '/methodology/',
@@ -1052,7 +1227,7 @@ async function main() {
     }
   }
 
-  // Emit AI Agent Discovery Files (llms.txt + llms-full.txt)
+  // Emit AI Agent Discovery Files (llms.txt + llms-full.txt + .well-known/ai-facts.json + .md mirrors)
   fs.writeFileSync(
     path.join(DIST_DIR, 'llms.txt'),
     buildLlmsTxt({
@@ -1069,9 +1244,29 @@ async function main() {
   );
   fs.writeFileSync(
     path.join(DIST_DIR, 'llms-full.txt'),
-    buildLlmsFullTxt({ posts, cityPanchangs }),
+    buildLlmsFullTxt({ posts, cityPanchangs, horoscopeReport }),
     'utf8',
   );
+
+  const wellKnownDir = path.join(DIST_DIR, '.well-known');
+  fs.mkdirSync(wellKnownDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(wellKnownDir, 'ai-facts.json'),
+    buildAiFactsJson({
+      posts,
+      cityPanchangs,
+      horoscopeReport,
+      totalCanonicalPages: totalPagesBuilt,
+    }),
+    'utf8',
+  );
+
+  const markdownMirrors = buildMarkdownMirrors({ posts, horoscopeReport });
+  for (const mf of markdownMirrors) {
+    const outPath = path.join(DIST_DIR, mf.relPath.replace(/^\//, ''));
+    fs.mkdirSync(path.dirname(outPath), { recursive: true });
+    fs.writeFileSync(outPath, mf.content, 'utf8');
+  }
 
   // Emit human-readable XSLT stylesheet + 8 modular cluster XML sitemaps + root sitemapindex
   fs.writeFileSync(path.join(DIST_DIR, 'sitemap.xsl'), buildSitemapXsl(SITE_ORIGIN), 'utf8');
@@ -1084,11 +1279,12 @@ async function main() {
   const sitemapIndexXml = buildSitemapIndexXml(SITE_ORIGIN, sitemapBuckets, STATIC_CATALOG_LASTMOD);
   fs.writeFileSync(path.join(DIST_DIR, 'sitemap.xml'), sitemapIndexXml, 'utf8');
 
-  // Emit robots.txt welcoming Google, Bing & AI Search/Retrieval Bots
+  // Emit robots.txt welcoming Google, Bing & ALL AI Search/Answer/Retrieval Bots
   const robotsTxt = `# Astoraya Robots & AI Crawler Policy
 # Sitemap index: ${SITE_ORIGIN}/sitemap.xml
 # HTML directory: ${SITE_ORIGIN}/sitemap/
 # LLM context index: ${SITE_ORIGIN}/llms.txt
+# Structured AI factsheet: ${SITE_ORIGIN}/.well-known/ai-facts.json
 
 User-agent: *
 Allow: /
@@ -1106,10 +1302,43 @@ Allow: /
 User-agent: PerplexityBot
 Allow: /
 
+User-agent: Perplexity-User
+Allow: /
+
 User-agent: ClaudeBot
 Allow: /
 
+User-agent: Claude-Web
+Allow: /
+
+User-agent: Claude-SearchBot
+Allow: /
+
 User-agent: Google-Extended
+Allow: /
+
+User-agent: GoogleOther
+Allow: /
+
+User-agent: Applebot
+Allow: /
+
+User-agent: Applebot-Extended
+Allow: /
+
+User-agent: Bingbot
+Allow: /
+
+User-agent: Amazonbot
+Allow: /
+
+User-agent: DuckAssistBot
+Allow: /
+
+User-agent: Meta-ExternalAgent
+Allow: /
+
+User-agent: cohere-ai
 Allow: /
 
 Sitemap: ${SITE_ORIGIN}/sitemap.xml

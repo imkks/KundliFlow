@@ -10,7 +10,7 @@ export const AI_ASTROLOGY_FAQS: Array<{ question: string; answer: string }> = [
   },
   {
     question: 'Can I generate my Janam Kundli, Gun Milan, and Dashas without signing in?',
-    answer: 'Yes. All 18 interactive calculators (Free Kundli, 36-point Kundli Milan, Moolank & Bhagyank Numerology, Choghadiya, Rahu Kaal, Kaal Sarp, Mangal Dosha, Sade-Sati, Navamsha, Ashtakavarga, Jaimini, and KP Sub-Lords) plus all 900+ encyclopedia guides work freely without creating an account. Sign-in is requested only when launching AI Kundli.',
+    answer: 'Yes. All 18 interactive calculators (Free Kundli, 36-point Kundli Milan, Moolank & Bhagyank Numerology, Choghadiya, Rahu Kaal, Kaal Sarp, Mangal Dosha, Sade-Sati, Navamsha, Ashtakavarga, Jaimini, and KP Sub-Lords) plus all 945+ canonical guides work freely without creating an account. Sign-in is requested only when launching AI Kundli.',
   },
   {
     question: 'What classical Jyotish traditions does AI Kundli synthesize?',
@@ -29,19 +29,19 @@ export const AiAstrologyPage: React.FC = () => {
         <nav className="breadcrumbs" aria-label="Breadcrumb">
           <a href="/">Home</a>
           <span>/</span>
-          <span>AI Astrology &amp; Verified AI Kundli</span>
+          <span>AI Astrologer Online</span>
         </nav>
 
         <header style={{ marginBottom: 24 }}>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
             <span className="badge badge-teal">Swiss Ephemeris + Tool-Grounded LLM</span>
-            <span className="badge badge-gold">Parashari · Jaimini · KP · Ashtakavarga</span>
+            <span className="badge badge-gold">English &amp; Hinglish Friendly · Parashari · KP</span>
           </div>
           <h1 className="serif-title" style={{ fontSize: 40, color: 'var(--text-main)' }}>
-            AI Astrology &amp; Verified <span style={{ color: 'var(--gold)' }}>AI Kundli</span> Built on Real Ephemeris Math
+            <span style={{ color: 'var(--gold)' }}>AI Astrologer Online</span> — Ask Your Astrology Questions
           </h1>
           <p style={{ fontSize: 16.5, color: 'var(--text-secondary)', marginTop: 10, maxWidth: 780 }}>
-            Stop trusting chatbots that invent wrong rising signs and hallucinate Mahadasha dates. Astoraya pairs deterministic Swiss Ephemeris computation with classical Jyotish rules and citation verification before answering your personal questions.
+            Ask career, shaadi/marriage timing, Shani Sade Sati, or Dasha questions to an AI Astrologer built on deterministic Swiss Ephemeris math and verified chart citations—never hallucinated signs.
           </p>
         </header>
 
@@ -152,7 +152,7 @@ export const AiAstrologyPage: React.FC = () => {
           <div style={{ padding: 14, borderRadius: 10, background: 'var(--bg-well)', border: '1px solid var(--border-subtle)', marginBottom: 12 }}>
             <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--gold)' }}>USER QUESTION</div>
             <p style={{ margin: '4px 0 0', color: 'var(--text-main)' }}>
-              &ldquo;Why did my career accelerate right after shifting into Mercury Antardasha inside Saturn Mahadasha?&rdquo;
+              &ldquo;Why did my career accelerate right after shifting into Mercury Antardasha inside Saturn Mahadasha (Shani MD / Budha AD)?&rdquo;
             </p>
           </div>
           <div style={{ padding: 14, borderRadius: 10, background: 'rgba(79,191,159,0.06)', border: '1px solid var(--teal-border)', fontSize: 14, color: 'var(--text-secondary)' }}>
@@ -195,7 +195,8 @@ export const AiAstrologyPage: React.FC = () => {
             </div>
           </div>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <a href="/tools/" className="btn btn-outline">Browse All 17 Free Tools</a>
+            <a href="/tools/" className="btn btn-outline">Browse All 18 Free Tools</a>
+            <a href="/compare/" className="btn btn-outline">Compare AI Accuracy</a>
             <a href={buildAppHref({ tab: 'ask' })} className="btn btn-primary">
               <Sparkles size={14} /> Open AI Kundli (Sign In) <ArrowRight size={14} />
             </a>
