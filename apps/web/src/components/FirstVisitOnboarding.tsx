@@ -259,7 +259,7 @@ export const FirstVisitOnboarding: React.FC<FirstVisitOnboardingProps> = ({
                     fontSize: 11.5,
                     fontWeight: 600,
                     background: timeCertainty === c.id ? 'var(--teal)' : 'var(--surface-alt)',
-                    color: timeCertainty === c.id ? '#15132b' : 'var(--text-muted)',
+                    color: timeCertainty === c.id ? 'var(--on-accent)' : 'var(--text-muted)',
                     border: '1px solid var(--border-subtle)',
                   }}
                 >

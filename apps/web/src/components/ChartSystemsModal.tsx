@@ -111,7 +111,7 @@ export const ChartSystemsModal: React.FC<ChartSystemsModalProps> = ({
                     fontSize: 12,
                     fontWeight: active ? 700 : 500,
                     background: active ? 'var(--gold)' : 'var(--surface)',
-                    color: active ? '#15132b' : 'var(--text-main)',
+                    color: active ? 'var(--on-accent)' : 'var(--text-main)',
                     border: active ? '1px solid var(--gold)' : '1px solid var(--border-subtle)',
                   }}
                 >

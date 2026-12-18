@@ -264,7 +264,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
             </div>
 
             {/* Progressive Disclosure for Expert Coordinates & Ayanamsa */}
-            <div style={{ border: '1px solid var(--border-subtle)', borderRadius: 10, padding: '8px 12px', background: 'rgba(42, 38, 82, 0.45)' }}>
+            <div style={{ border: '1px solid var(--border-subtle)', borderRadius: 10, padding: '8px 12px', background: 'var(--surface-alt)' }}>
               <button
                 type="button"
                 onClick={() => setShowAdvanced((v) => !v)}
@@ -311,7 +311,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                       >
                         {!COMMON_TIMEZONES.includes(tzId) && <option value="CUSTOM">{tzId}</option>}
                         {COMMON_TIMEZONES.map((tz) => (
-                          <option key={tz} value={tz} style={{ background: '#201d40', color: '#f3eee2' }}>
+                          <option key={tz} value={tz} style={{ background: 'var(--surface-panel)', color: 'var(--text-main)' }}>
                             {tz}
                           </option>
                         ))}

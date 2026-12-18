@@ -170,9 +170,73 @@ function writeHtmlPage(
     <link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap.xml" />
     <link rel="icon" type="image/svg+xml" href="/astoraya-icon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="theme-color" content="#09090d" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <script>
+      (function () {
+        var KEY = 'astro_theme_mode_v1';
+        function getMode() {
+          try {
+            var v = localStorage.getItem(KEY);
+            return v === 'light' || v === 'dark' || v === 'system' ? v : 'system';
+          } catch (e) {
+            return 'system';
+          }
+        }
+        function resolve(mode) {
+          if (mode === 'light' || mode === 'dark') return mode;
+          return window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+        }
+        function syncButtons(mode, resolved) {
+          var btns = document.querySelectorAll('[data-theme-choice]');
+          for (var i = 0; i < btns.length; i++) {
+            var btn = btns[i];
+            var choice = btn.getAttribute('data-theme-choice');
+            var active = choice === mode;
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-checked', active ? 'true' : 'false');
+            if (choice === 'system') {
+              btn.setAttribute('title', 'System theme (currently ' + (resolved === 'light' ? 'Light' : 'Dark') + ')');
+            }
+          }
+        }
+        function apply(mode) {
+          var resolved = resolve(mode);
+          var root = document.documentElement;
+          root.dataset.theme = resolved;
+          root.dataset.themeMode = mode;
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', resolved === 'light' ? '#fbf9f5' : '#09090d');
+          syncButtons(mode, resolved);
+        }
+        apply(getMode());
+        document.addEventListener('DOMContentLoaded', function () {
+          apply(getMode());
+        });
+        document.addEventListener('click', function (e) {
+          var target = e.target && e.target.closest ? e.target.closest('[data-theme-choice]') : null;
+          if (!target) return;
+          var choice = target.getAttribute('data-theme-choice');
+          if (choice !== 'light' && choice !== 'dark' && choice !== 'system') return;
+          try {
+            localStorage.setItem(KEY, choice);
+          } catch (err) {}
+          apply(choice);
+        });
+        if (window.matchMedia) {
+          var mql = window.matchMedia('(prefers-color-scheme: light)');
+          var onChange = function () {
+            if (getMode() === 'system') apply('system');
+          };
+          if (mql.addEventListener) mql.addEventListener('change', onChange);
+        }
+        window.addEventListener('storage', function (e) {
+          if (e.key === KEY) apply(getMode());
+        });
+      })();
+    </script>
     ${cssLinks}
     ${meta.jsonLd ? buildJsonLd(meta.jsonLd) : ''}
   </head>
@@ -244,7 +308,13 @@ function buildBlogJsonLd(post: ParsedBlogPost): Record<string, any>[] {
 
 async function main() {
   const assets = readViteManifest();
-  const posts = loadBlogPosts(BLOG_DIR);
+  const todayIst = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+  const posts = loadBlogPosts(BLOG_DIR, { asOfDate: todayIst });
   const planetGuides = loadPlanetInHouseGuides(REPO_ROOT);
   const lordGuides = loadLordInHouseGuides(REPO_ROOT);
   const cityPanchangs = await buildFeaturedCityPanchangs();

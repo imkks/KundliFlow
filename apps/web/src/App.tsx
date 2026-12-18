@@ -39,6 +39,8 @@ import { type ChartPlacement } from './components/NorthIndianChart.tsx';
 import { OnboardingModal, type UserProfileInput } from './components/OnboardingModal.tsx';
 import { FirstVisitOnboarding } from './components/FirstVisitOnboarding.tsx';
 import { AuthOnboardingGate } from './components/AuthOnboardingGate.tsx';
+import { ThemeToggle } from './components/ThemeToggle.tsx';
+import { useTheme } from './hooks/useTheme.ts';
 import {
   BrandDiamondEmblem,
   TodayHorizonIcon,
@@ -654,6 +656,8 @@ const AppShell: React.FC<AppShellProps> = (props) => {
               })}
             </div>
 
+            <ThemeToggle />
+
             {isQuant && (
               <button
                 type="button"
@@ -889,6 +893,7 @@ const AppShell: React.FC<AppShellProps> = (props) => {
 };
 
 export default function App() {
+  useTheme();
   const [onboardingMode, setOnboardingMode] = useState<'add' | 'edit'>('edit');
   const [guestAllowedWithoutAi, setGuestAllowedWithoutAi] = useState(false);
   const forceRecomputeRef = React.useRef(false);
@@ -1516,13 +1521,18 @@ export default function App() {
   // Step 1 (Only required upfront if visitor clicked "AI Kundli" directly without a saved/guest chart)
   if (!authUser && !savedProfile && entryIntent.wantsAi && !guestAllowedWithoutAi) {
     return (
-      <AuthOnboardingGate
-        headline="Sign in to Open AI Kundli"
-        subtitle="Sign in with Google to ask Astoraya AI across your D1, D9, Shadbala, and active Dashas, or explore deterministic charts first without an account."
-        onSuccess={handleAuthSuccess}
-        secondaryLabel="Explore Free Charts Without Signing In →"
-        onSecondaryAction={() => setGuestAllowedWithoutAi(true)}
-      />
+      <>
+        <div style={{ position: 'fixed', top: 14, right: 16, zIndex: 120 }}>
+          <ThemeToggle />
+        </div>
+        <AuthOnboardingGate
+          headline="Sign in to Open AI Kundli"
+          subtitle="Sign in with Google to ask Astoraya AI across your D1, D9, Shadbala, and active Dashas, or explore deterministic charts first without an account."
+          onSuccess={handleAuthSuccess}
+          secondaryLabel="Explore Free Charts Without Signing In →"
+          onSecondaryAction={() => setGuestAllowedWithoutAi(true)}
+        />
+      </>
     );
   }
 
@@ -1541,8 +1551,9 @@ export default function App() {
           }}
           onRequestSignIn={!authUser ? () => setShowAuthModal(true) : undefined}
         />
-        {authUser && (
-          <div style={{ position: 'fixed', top: 16, right: 16, zIndex: 50, display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div style={{ position: 'fixed', top: 14, right: 16, zIndex: 120, display: 'flex', alignItems: 'center', gap: 8 }}>
+          <ThemeToggle />
+          {authUser && (
             <div
               style={{
                 display: 'flex',
@@ -1550,11 +1561,12 @@ export default function App() {
                 gap: 8,
                 padding: '5px 12px 5px 6px',
                 borderRadius: 20,
-                background: 'rgba(20, 17, 41, 0.92)',
-                border: '1px solid rgba(95, 194, 179, 0.45)',
+                background: 'var(--surface-overlay)',
+                border: '1px solid var(--teal-border)',
                 fontSize: 12,
                 color: 'var(--teal)',
                 fontWeight: 600,
+                boxShadow: 'var(--shadow-card)',
               }}
             >
               {authUser.picture && (
@@ -1573,8 +1585,8 @@ export default function App() {
                 Sign out
               </button>
             </div>
-          </div>
-        )}
+          )}
+        </div>
         {showAuthModal && (
           <React.Suspense fallback={null}>
             <GoogleAuthModal

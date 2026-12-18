@@ -354,4 +354,14 @@ describe('Astoraya Top-1% SEO, Programmatic Matrices & AI Citation Artifacts', (
     expect(llmsFull).toContain('Universal Year 11/2');
     expect(llmsFull).toContain('Live Astronomical Reference (2026-12-18)');
   });
+
+  it('filters draft and future-scheduled blog posts cleanly when asOfDate is provided', () => {
+    const publishedToday = loadBlogPosts(BLOG_DIR, { asOfDate: '2026-12-18' });
+    expect(publishedToday.length).toBeGreaterThanOrEqual(19);
+    const earlierSlice = loadBlogPosts(BLOG_DIR, { asOfDate: '2026-12-14' });
+    expect(earlierSlice.length).toBeGreaterThan(0);
+    expect(earlierSlice.length).toBeLessThan(publishedToday.length);
+    const allIncludingDrafts = loadBlogPosts(BLOG_DIR, { includeDrafts: true, asOfDate: '2026-12-14' });
+    expect(allIncludingDrafts.length).toBeGreaterThanOrEqual(19);
+  });
 });

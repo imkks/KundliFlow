@@ -76,10 +76,10 @@ export const ShareBlueprintModal: React.FC<ShareBlueprintModalProps> = ({
         style={{
           width: 'min(500px, 100%)',
           borderRadius: 18,
-          background: 'linear-gradient(145deg, #241f49 0%, #15132b 100%)',
+          background: 'linear-gradient(145deg, var(--surface-elevated) 0%, var(--surface-panel) 100%)',
           border: '1px solid var(--gold)',
           padding: 24,
-          boxShadow: '0 24px 60px rgba(0,0,0,0.65)',
+          boxShadow: 'var(--shadow-modal)',
           display: 'flex',
           flexDirection: 'column',
           gap: 16,
@@ -103,8 +103,8 @@ export const ShareBlueprintModal: React.FC<ShareBlueprintModalProps> = ({
           style={{
             padding: 18,
             borderRadius: 14,
-            background: 'rgba(255, 255, 255, 0.03)',
-            border: '1px solid rgba(227, 173, 70, 0.35)',
+            background: 'var(--hover-tint)',
+            border: '1px solid var(--gold-border)',
             display: 'flex',
             flexDirection: 'column',
             gap: 12,

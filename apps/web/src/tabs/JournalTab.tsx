@@ -322,7 +322,7 @@ export const JournalTab: React.FC<JournalTabProps> = ({
           {/* LEFT PANE (28%): Chronological Almanac Stream */}
           <aside
             style={{
-              background: '#0c0d12',
+              background: 'var(--bg-rail)',
               borderRight: '1px solid var(--border-subtle)',
               display: 'flex',
               flexDirection: 'column',
@@ -523,7 +523,7 @@ export const JournalTab: React.FC<JournalTabProps> = ({
                               height: 14,
                               borderRadius: '50%',
                               background: n <= draftMood ? 'var(--teal)' : 'var(--surface-elevated)',
-                              border: n === draftMood ? '2px solid #F3EFE6' : '1px solid var(--border-strong)',
+                              border: n === draftMood ? '2px solid var(--text-main)' : '1px solid var(--border-strong)',
                             }}
                           />
                         ))}
@@ -545,7 +545,7 @@ export const JournalTab: React.FC<JournalTabProps> = ({
                               height: 14,
                               borderRadius: '50%',
                               background: n <= draftEnergy ? 'var(--gold)' : 'var(--surface-elevated)',
-                              border: n === draftEnergy ? '2px solid #F3EFE6' : '1px solid var(--border-strong)',
+                              border: n === draftEnergy ? '2px solid var(--text-main)' : '1px solid var(--border-strong)',
                             }}
                           />
                         ))}
@@ -791,7 +791,7 @@ export const JournalTab: React.FC<JournalTabProps> = ({
 
               <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
                 <svg width="60" height="60" viewBox="0 0 60 60" style={{ flexShrink: 0 }}>
-                  <circle cx="30" cy="30" r="24" fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="4" />
+                  <circle cx="30" cy="30" r="24" fill="none" stroke="var(--ring-track)" strokeWidth="4" />
                   <circle
                     cx="30"
                     cy="30"
@@ -804,10 +804,10 @@ export const JournalTab: React.FC<JournalTabProps> = ({
                     strokeDashoffset={calCirc * (1 - calPct / 100)}
                     transform="rotate(-90 30 30)"
                   />
-                  <text x="30" y="30" textAnchor="middle" fill="#F3EFE6" fontFamily="JetBrains Mono, monospace" fontSize="12" fontWeight="600">
+                  <text x="30" y="30" textAnchor="middle" fill="var(--text-main)" fontFamily="JetBrains Mono, monospace" fontSize="12" fontWeight="600">
                     {logCount}
                   </text>
-                  <text x="30" y="42" textAnchor="middle" fill="#7A7E93" fontFamily="JetBrains Mono, monospace" fontSize="8.5">
+                  <text x="30" y="42" textAnchor="middle" fill="var(--text-muted)" fontFamily="JetBrains Mono, monospace" fontSize="8.5">
                     /{calTarget}
                   </text>
                 </svg>

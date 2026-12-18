@@ -43,7 +43,7 @@ export const CharaExplorer: React.FC<CharaExplorerProps> = ({ chara }) => {
                 border: isCurrent ? '1px solid rgba(95, 194, 179, 0.5)' : '1px solid var(--border-subtle)',
                 borderRadius: 8,
                 overflow: 'hidden',
-                background: isOpen ? 'rgba(255, 255, 255, 0.02)' : 'transparent',
+                background: isOpen ? 'var(--hover-tint)' : 'transparent',
               }}
             >
               <button
@@ -80,7 +80,7 @@ export const CharaExplorer: React.FC<CharaExplorerProps> = ({ chara }) => {
               </button>
 
               {isOpen && (
-                <div style={{ padding: '8px 12px 12px 24px', display: 'flex', flexDirection: 'column', gap: 6, background: 'rgba(0,0,0,0.15)' }}>
+                <div style={{ padding: '8px 12px 12px 24px', display: 'flex', flexDirection: 'column', gap: 6, background: 'var(--bg-well)' }}>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 6 }}>
                     {period.subPeriods.map((sub, sIdx) => {
                       const isCurSub = todayIso >= sub.startDateIso && todayIso < sub.endDateIso;

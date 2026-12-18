@@ -14,6 +14,7 @@ export const BlogFrontmatterSchema = z.object({
   slug: z.string(),
   publishedAt: z.string(),
   updatedAt: z.string().optional(),
+  draft: z.boolean().default(false),
   author: z.string().default('Astoraya Jyotish Research Desk'),
   reviewer: z.string().default('Classical Parashara & K.N. Rao Editorial Review'),
   category: z.string().default('Vedic Fundamentals'),
@@ -164,8 +165,14 @@ export function markdownToHtml(md: string): string {
   return html.join('\n');
 }
 
-export function loadBlogPosts(blogDir: string): ParsedBlogPost[] {
+export interface LoadBlogPostsOptions {
+  includeDrafts?: boolean;
+  asOfDate?: string; // YYYY-MM-DD: filters out posts with publishedAt > asOfDate unless includeDrafts is true
+}
+
+export function loadBlogPosts(blogDir: string, options: LoadBlogPostsOptions = {}): ParsedBlogPost[] {
   if (!fs.existsSync(blogDir)) return [];
+  const { includeDrafts = false, asOfDate } = options;
   const files = fs
     .readdirSync(blogDir)
     .filter((f) => f.endsWith('.md'))
@@ -179,6 +186,10 @@ export function loadBlogPosts(blogDir: string): ParsedBlogPost[] {
       throw new Error(`Blog file ${file} is missing YAML frontmatter`);
     }
     const fm = BlogFrontmatterSchema.parse(parseYaml(match[1]!));
+    if (!includeDrafts) {
+      if (fm.draft) continue;
+      if (asOfDate && fm.publishedAt > asOfDate) continue;
+    }
     posts.push({
       frontmatter: fm,
       bodyHtml: markdownToHtml(match[2]!),

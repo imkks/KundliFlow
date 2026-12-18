@@ -103,7 +103,7 @@ export const KundliSvg: React.FC<{
             {title}
           </figcaption>
         )}
-        <svg viewBox="0 0 360 360" style={{ width: '100%', height: 'auto', display: 'block', background: '#0c0d14', borderRadius: 10, border: '1px solid rgba(218,175,98,0.28)' }}>
+        <svg viewBox="0 0 360 360" style={{ width: '100%', height: 'auto', display: 'block', background: 'var(--chart-bg)', borderRadius: 10, border: '1px solid var(--gold-border)' }}>
           {SOUTH_CELLS.map((cell) => {
             const x = cell.col * size;
             const y = cell.row * size;
@@ -116,20 +116,20 @@ export const KundliSvg: React.FC<{
                   y={y}
                   width={size}
                   height={size}
-                  fill={isLagnaCell ? 'rgba(218, 175, 98, 0.12)' : 'transparent'}
-                  stroke="rgba(218, 175, 98, 0.34)"
+                  fill={isLagnaCell ? 'var(--gold-soft)' : 'transparent'}
+                  stroke="var(--chart-grid)"
                   strokeWidth="1"
                 />
-                <text x={x + 8} y={y + 16} fill="#8b90a6" fontSize="10" fontWeight="600">
+                <text x={x + 8} y={y + 16} fill="var(--text-muted)" fontSize="10" fontWeight="600">
                   {cell.label}
                 </text>
-                <text x={x + 45} y={y + 46} textAnchor="middle" fill="#f3efe6" fontSize="11.5" fontWeight="600">
+                <text x={x + 45} y={y + 46} textAnchor="middle" fill="var(--text-main)" fontSize="11.5" fontWeight="600">
                   {items.map((it, idx) => (
                     <tspan
                       key={`${it.label}-${idx}`}
                       x={x + 45}
                       dy={idx === 0 ? 0 : 14}
-                      fill={it.isLagna ? '#daaf62' : it.isRetrograde ? '#e08a4f' : '#f3efe6'}
+                      fill={it.isLagna ? 'var(--gold)' : it.isRetrograde ? 'var(--amber)' : 'var(--text-main)'}
                     >
                       {it.label}
                       {it.isRetrograde ? '(R)' : ''}
@@ -139,11 +139,11 @@ export const KundliSvg: React.FC<{
               </g>
             );
           })}
-          <rect x={90} y={90} width={180} height={180} fill="#09090d" stroke="rgba(218, 175, 98, 0.34)" strokeWidth="1" />
-          <text x={180} y={175} textAnchor="middle" fill="#daaf62" fontSize="13" fontWeight="600">
+          <rect x={90} y={90} width={180} height={180} fill="var(--chart-well)" stroke="var(--chart-grid)" strokeWidth="1" />
+          <text x={180} y={175} textAnchor="middle" fill="var(--gold)" fontSize="13" fontWeight="600">
             South Indian
           </text>
-          <text x={180} y={195} textAnchor="middle" fill="#8b90a6" fontSize="11">
+          <text x={180} y={195} textAnchor="middle" fill="var(--text-muted)" fontSize="11">
             Rashi Chakra
           </text>
         </svg>
@@ -158,7 +158,7 @@ export const KundliSvg: React.FC<{
           {title}
         </figcaption>
       )}
-      <svg viewBox="0 0 360 360" style={{ width: '100%', height: 'auto', display: 'block', background: '#0c0d14', borderRadius: 10, border: '1px solid rgba(218,175,98,0.28)' }}>
+      <svg viewBox="0 0 360 360" style={{ width: '100%', height: 'auto', display: 'block', background: 'var(--chart-bg)', borderRadius: 10, border: '1px solid var(--gold-border)' }}>
         {HOUSE_POLYGONS.map((points, idx) => {
           const house = idx + 1;
           const signIdx = (lagnaSignIndex + idx) % 12;
@@ -168,20 +168,20 @@ export const KundliSvg: React.FC<{
             <g key={house}>
               <polygon
                 points={points}
-                fill={house === 1 ? 'rgba(218, 175, 98, 0.08)' : 'transparent'}
-                stroke="rgba(218, 175, 98, 0.34)"
+                fill={house === 1 ? 'var(--gold-soft)' : 'transparent'}
+                stroke="var(--chart-grid)"
                 strokeWidth="1.2"
               />
-              <text x={c.numX} y={c.numY} textAnchor="middle" fill="#8b90a6" fontSize="10.5" fontWeight="600">
+              <text x={c.numX} y={c.numY} textAnchor="middle" fill="var(--text-muted)" fontSize="10.5" fontWeight="600">
                 {signIdx + 1}
               </text>
-              <text x={c.textX} y={c.textY} textAnchor="middle" fill="#f3efe6" fontSize="11.5" fontWeight="600">
+              <text x={c.textX} y={c.textY} textAnchor="middle" fill="var(--text-main)" fontSize="11.5" fontWeight="600">
                 {items.slice(0, 4).map((it, i) => (
                   <tspan
                     key={`${it.label}-${i}`}
                     x={c.textX}
                     dy={i === 0 ? 0 : 13}
-                    fill={it.isLagna ? '#daaf62' : it.isRetrograde ? '#e08a4f' : '#f3efe6'}
+                    fill={it.isLagna ? 'var(--gold)' : it.isRetrograde ? 'var(--amber)' : 'var(--text-main)'}
                   >
                     {it.label}
                     {it.isRetrograde ? '(R)' : ''}

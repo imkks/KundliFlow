@@ -112,8 +112,8 @@ export const NorthIndianChart: React.FC<NorthIndianChartProps> = ({
       >
         <defs>
           <radialGradient id="niObsidianGlow" cx="50%" cy="45%" r="65%">
-            <stop offset="0%" stopColor="#141620" />
-            <stop offset="100%" stopColor="#08090d" />
+            <stop offset="0%" stopColor="var(--chart-bg-inner)" />
+            <stop offset="100%" stopColor="var(--chart-bg)" />
           </radialGradient>
         </defs>
 
@@ -122,7 +122,7 @@ export const NorthIndianChart: React.FC<NorthIndianChartProps> = ({
           height="360"
           rx="3"
           fill="url(#niObsidianGlow)"
-          stroke="rgba(255, 255, 255, 0.16)"
+          stroke="var(--chart-outer)"
           strokeWidth="1.2"
         />
 
@@ -140,9 +140,9 @@ export const NorthIndianChart: React.FC<NorthIndianChartProps> = ({
               aria-label={`House ${hNum}`}
               fill={
                 isSelected
-                  ? 'rgba(218, 175, 98, 0.14)'
+                  ? 'var(--gold-soft)'
                   : isLinked
-                  ? 'rgba(79, 191, 159, 0.1)'
+                  ? 'var(--teal-soft)'
                   : 'transparent'
               }
               style={{ cursor: onSelectHouse ? 'pointer' : 'default', transition: 'fill 0.16s ease' }}
@@ -158,16 +158,16 @@ export const NorthIndianChart: React.FC<NorthIndianChartProps> = ({
         })}
 
         {/* Architectural fine slate geometry */}
-        <line x1="0" y1="0" x2="360" y2="360" stroke="rgba(255, 255, 255, 0.13)" strokeWidth="1" pointerEvents="none" />
-        <line x1="360" y1="0" x2="0" y2="360" stroke="rgba(255, 255, 255, 0.13)" strokeWidth="1" pointerEvents="none" />
-        <polygon points="180,0 360,180 180,360 0,180" fill="none" stroke="rgba(255, 255, 255, 0.18)" strokeWidth="1.1" pointerEvents="none" />
+        <line x1="0" y1="0" x2="360" y2="360" stroke="var(--chart-grid)" strokeWidth="1" pointerEvents="none" />
+        <line x1="360" y1="0" x2="0" y2="360" stroke="var(--chart-grid)" strokeWidth="1" pointerEvents="none" />
+        <polygon points="180,0 360,180 180,360 0,180" fill="none" stroke="var(--chart-diamond)" strokeWidth="1.1" pointerEvents="none" />
 
         {/* Burnished Brass highlight ring on active house */}
         {selectedPoly && (
           <polygon
             points={selectedPoly}
             fill="none"
-            stroke="#DAAF62"
+            stroke="var(--gold)"
             strokeWidth="1.75"
             pointerEvents="none"
           />
@@ -181,7 +181,7 @@ export const NorthIndianChart: React.FC<NorthIndianChartProps> = ({
               y1={houseCoords[selectedHouse - 1]?.textY ?? 95}
               x2={houseCoords[highlightHouse - 1]?.textX ?? 180}
               y2={houseCoords[highlightHouse - 1]?.textY ?? 95}
-              stroke="#A8B5E0"
+              stroke="var(--periwinkle)"
               strokeWidth="1.3"
               strokeDasharray="4 4"
               opacity="0.72"
@@ -191,7 +191,7 @@ export const NorthIndianChart: React.FC<NorthIndianChartProps> = ({
               cx={houseCoords[highlightHouse - 1]?.textX ?? 180}
               cy={houseCoords[highlightHouse - 1]?.textY ?? 95}
               r="3"
-              fill="#4FBF9F"
+              fill="var(--teal)"
               opacity="0.85"
               pointerEvents="none"
             />
@@ -209,7 +209,7 @@ export const NorthIndianChart: React.FC<NorthIndianChartProps> = ({
               <text
                 x={h.numX}
                 y={h.numY}
-                fill={selectedHouse === hNum ? '#DAAF62' : '#6B6F82'}
+                fill={selectedHouse === hNum ? 'var(--gold)' : 'var(--text-muted)'}
                 fontFamily="JetBrains Mono, monospace"
                 fontSize={compact ? '9.5' : '10'}
                 fontWeight={selectedHouse === hNum ? '600' : '500'}
@@ -224,7 +224,7 @@ export const NorthIndianChart: React.FC<NorthIndianChartProps> = ({
                 <text
                   x={h.textX}
                   y={h.textY}
-                  fill="#F3EFE6"
+                  fill="var(--text-main)"
                   fontFamily="JetBrains Mono, monospace"
                   fontSize={compact ? '10' : '11'}
                   fontWeight="500"
@@ -241,12 +241,12 @@ export const NorthIndianChart: React.FC<NorthIndianChartProps> = ({
                         dy={shouldBreak ? '14' : undefined}
                         fill={
                           item.isLagna
-                            ? '#DAAF62'
+                            ? 'var(--gold)'
                             : isSelectedPlanet
-                            ? '#4FBF9F'
+                            ? 'var(--teal)'
                             : item.isRetrograde
-                            ? '#E08A4F'
-                            : '#F3EFE6'
+                            ? 'var(--amber)'
+                            : 'var(--text-main)'
                         }
                         fontWeight={item.isLagna || isSelectedPlanet ? '600' : '500'}
                         style={{

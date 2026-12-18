@@ -411,7 +411,7 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
             gap: 10,
             flexWrap: 'wrap',
             flexShrink: 0,
-            background: 'rgba(12, 13, 18, 0.65)',
+            background: 'var(--subbar-bg)',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
@@ -705,8 +705,8 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
                 width: 36,
                 height: 36,
                 borderRadius: '50%',
-                background: sending || !input.trim() ? 'var(--surface-elevated)' : 'var(--gold)',
-                color: sending || !input.trim() ? 'var(--text-muted)' : '#161106',
+                background: sending || !input.trim() ? 'var(--surface-elevated)' : 'var(--accent-cta-bg)',
+                color: sending || !input.trim() ? 'var(--text-muted)' : 'var(--accent-cta-ink)',
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -734,7 +734,7 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
           height: '100%',
           overflowY: 'auto',
           WebkitOverflowScrolling: 'touch',
-          background: '#0d0e14',
+          background: 'var(--bg-rail)',
           padding: '16px 22px 20px',
           gap: 16,
         }}

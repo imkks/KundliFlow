@@ -302,7 +302,7 @@ export const TimingTab: React.FC<TimingTabProps> = ({
               borderRadius: 7,
               fontWeight: subMode === 'dashas' ? 700 : 500,
               background: subMode === 'dashas' ? 'var(--gold)' : 'transparent',
-              color: subMode === 'dashas' ? '#15132b' : 'var(--text-main)',
+              color: subMode === 'dashas' ? 'var(--on-accent)' : 'var(--text-main)',
             }}
           >
             Life Chapters &amp; Transits
@@ -316,7 +316,7 @@ export const TimingTab: React.FC<TimingTabProps> = ({
               borderRadius: 7,
               fontWeight: subMode === 'calendar' ? 700 : 500,
               background: subMode === 'calendar' ? 'var(--gold)' : 'transparent',
-              color: subMode === 'calendar' ? '#15132b' : 'var(--text-main)',
+              color: subMode === 'calendar' ? 'var(--on-accent)' : 'var(--text-main)',
             }}
           >
             Month Heatmap &amp; Year Transits
@@ -615,7 +615,7 @@ export const TimingTab: React.FC<TimingTabProps> = ({
                       borderRadius: 6,
                       fontWeight: dashaSystem === sys.id ? 700 : 400,
                       background: dashaSystem === sys.id ? 'var(--gold)' : 'transparent',
-                      color: dashaSystem === sys.id ? '#15132b' : 'var(--text-main)',
+                      color: dashaSystem === sys.id ? 'var(--on-accent)' : 'var(--text-main)',
                     }}
                   >
                     {sys.label}
@@ -747,7 +747,7 @@ export const TimingTab: React.FC<TimingTabProps> = ({
                       {!isGuided && v && v.isFavourableHouse && (
                         <div style={{ fontSize: 11 }}>
                           {v.isObstructed ? (
-                            <span style={{ color: '#f87171' }}>⚠ Vedha by {v.obstructingPlanets.map((p: string) => p.toUpperCase()).join(', ')}</span>
+                            <span style={{ color: 'var(--rose)' }}>⚠ Vedha by {v.obstructingPlanets.map((p: string) => p.toUpperCase()).join(', ')}</span>
                           ) : (
                             <span style={{ color: 'var(--teal)' }}>✓ Unobstructed Flow</span>
                           )}

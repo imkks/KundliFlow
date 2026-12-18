@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sparkles } from 'lucide-react';
+import { Monitor, Moon, Sparkles, Sun } from 'lucide-react';
 import { buildAppHref } from '../config.ts';
 
 interface SiteLayoutProps {
@@ -49,6 +49,42 @@ export const SiteLayout: React.FC<SiteLayoutProps> = ({ activePath = '/', childr
                 </a>
               );
             })}
+
+            <div className="theme-toggle" role="radiogroup" aria-label="Color theme" data-theme-toggle>
+              <button
+                type="button"
+                role="radio"
+                aria-checked="false"
+                aria-label="Light theme"
+                title="Light theme (Solar Manuscript)"
+                data-theme-choice="light"
+                className="theme-toggle-btn"
+              >
+                <Sun size={13} />
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked="true"
+                aria-label="System theme"
+                title="System theme (matches OS)"
+                data-theme-choice="system"
+                className="theme-toggle-btn is-active"
+              >
+                <Monitor size={13} />
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked="false"
+                aria-label="Dark theme"
+                title="Dark theme (Obsidian Observatory)"
+                data-theme-choice="dark"
+                className="theme-toggle-btn"
+              >
+                <Moon size={13} />
+              </button>
+            </div>
 
             <a href={aiHref} className="btn btn-primary" style={{ padding: '7px 14px', fontSize: 13 }}>
               <Sparkles size={14} /> AI Kundli

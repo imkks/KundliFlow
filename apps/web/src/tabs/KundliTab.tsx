@@ -643,7 +643,7 @@ export const KundliTab: React.FC<KundliTabProps> = ({
                     style={{
                       padding: '12px 15px',
                       borderRadius: 10,
-                      background: 'linear-gradient(90deg, rgba(218, 175, 98, 0.1), rgba(17, 18, 24, 0.6))',
+                      background: 'linear-gradient(90deg, var(--gold-soft), var(--surface-panel))',
                       border: '1px solid var(--gold-border)',
                       display: 'flex',
                       justifyContent: 'space-between',
@@ -1065,8 +1065,8 @@ export const KundliTab: React.FC<KundliTabProps> = ({
                                 if (houseNum) setSelectedHouse(houseNum);
                               }}
                               style={{
-                                borderBottom: '1px solid rgba(255,255,255,0.045)',
-                                background: isSelected ? 'rgba(218, 175, 98, 0.08)' : 'transparent',
+                                borderBottom: '1px solid var(--border-subtle)',
+                                background: isSelected ? 'var(--gold-soft)' : 'transparent',
                                 cursor: 'pointer',
                               }}
                             >

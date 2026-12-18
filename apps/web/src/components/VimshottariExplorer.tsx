@@ -49,7 +49,7 @@ export const VimshottariExplorer: React.FC<VimshottariExplorerProps> = ({ dashas
                 border: isCurrentMaha ? '1px solid rgba(95, 194, 179, 0.5)' : '1px solid var(--border-subtle)',
                 borderRadius: 8,
                 overflow: 'hidden',
-                background: isMahaOpen ? 'rgba(255, 255, 255, 0.02)' : 'transparent',
+                background: isMahaOpen ? 'var(--hover-tint)' : 'transparent',
               }}
             >
               <button

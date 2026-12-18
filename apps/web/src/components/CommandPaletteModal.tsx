@@ -157,7 +157,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           borderRadius: 16,
           background: 'var(--surface)',
           border: '1px solid var(--gold)',
-          boxShadow: '0 24px 60px rgba(0,0,0,0.65)',
+          boxShadow: 'var(--shadow-modal)',
           overflow: 'hidden',
         }}
       >

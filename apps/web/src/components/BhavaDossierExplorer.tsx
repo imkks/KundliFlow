@@ -58,7 +58,7 @@ export const BhavaDossierExplorer: React.FC<BhavaDossierExplorerProps> = ({
                 onClick={() => onSelectHouse(d.houseNumber)}
                 style={{
                   background: isSelected ? 'var(--gold)' : 'var(--surface-alt)',
-                  color: isSelected ? '#15132b' : 'var(--text-main)',
+                  color: isSelected ? 'var(--on-accent)' : 'var(--text-main)',
                   border: `1px solid ${isSelected ? 'var(--gold)' : 'var(--border-subtle)'}`,
                   borderRadius: 8,
                   padding: '6px 8px',
@@ -240,7 +240,7 @@ export const BhavaDossierExplorer: React.FC<BhavaDossierExplorerProps> = ({
         </div>
 
         {/* Synthesized Astrologer's Reading */}
-        <div style={{ background: 'rgba(255, 255, 255, 0.03)', padding: 14, borderRadius: 8, borderLeft: '3px solid var(--gold)' }}>
+        <div style={{ background: 'var(--hover-tint)', padding: 14, borderRadius: 8, borderLeft: '3px solid var(--gold)' }}>
           <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--gold)', marginBottom: 4, display: 'flex', alignItems: 'center', gap: 6 }}>
             <BookOpen size={14} /> Astrological Synthesis & Lived Experience
           </div>

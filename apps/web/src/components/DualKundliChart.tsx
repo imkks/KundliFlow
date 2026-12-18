@@ -145,7 +145,7 @@ export const DualKundliChart: React.FC<DualKundliChartProps> = ({
                   border: 'none',
                   textTransform: 'capitalize',
                   background: displayMode === m ? 'var(--gold)' : 'transparent',
-                  color: displayMode === m ? '#15132b' : 'var(--text-muted)',
+                  color: displayMode === m ? 'var(--on-accent)' : 'var(--text-muted)',
                   cursor: 'pointer',
                 }}
               >
@@ -168,7 +168,7 @@ export const DualKundliChart: React.FC<DualKundliChartProps> = ({
                   border: 'none',
                   textTransform: 'capitalize',
                   background: chartStyle === s ? 'var(--teal)' : 'transparent',
-                  color: chartStyle === s ? '#15132b' : 'var(--text-muted)',
+                  color: chartStyle === s ? 'var(--on-accent)' : 'var(--text-muted)',
                   cursor: 'pointer',
                 }}
               >
@@ -182,7 +182,7 @@ export const DualKundliChart: React.FC<DualKundliChartProps> = ({
       {/* SVG Canvas Container */}
       <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', padding: '10px 0' }}>
         {chartStyle === 'north' ? (
-          <svg viewBox="0 0 400 400" style={{ width: '100%', maxWidth: 440, height: 'auto', background: '#110f22', borderRadius: 12, border: '1px solid var(--border)' }}>
+          <svg viewBox="0 0 400 400" style={{ width: '100%', maxWidth: 440, height: 'auto', background: 'var(--chart-bg)', borderRadius: 12, border: '1px solid var(--border)' }}>
             {/* Outer Boundary */}
             <rect x="10" y="10" width="380" height="380" fill="none" stroke="var(--gold)" strokeWidth="1.5" />
 
@@ -207,7 +207,7 @@ export const DualKundliChart: React.FC<DualKundliChartProps> = ({
                 >
                   {/* Selection Indicator Ring */}
                   {isSelected && (
-                    <circle cx={pos.x} cy={pos.y} r="26" fill="rgba(227, 173, 70, 0.2)" stroke="var(--gold)" strokeWidth="1" strokeDasharray="3,3" />
+                    <circle cx={pos.x} cy={pos.y} r="26" fill="var(--gold-soft)" stroke="var(--gold)" strokeWidth="1" strokeDasharray="3,3" />
                   )}
 
                   {/* Sign Number */}
@@ -217,7 +217,7 @@ export const DualKundliChart: React.FC<DualKundliChartProps> = ({
                     textAnchor="middle"
                     fontSize="9"
                     fontWeight="700"
-                    fill="rgba(255, 255, 255, 0.45)"
+                    fill="var(--text-muted)"
                   >
                     H{h} ({hp.signIndex + 1})
                   </text>
@@ -275,7 +275,7 @@ export const DualKundliChart: React.FC<DualKundliChartProps> = ({
                       style={{
                         gridColumn: 'span 2',
                         gridRow: 'span 2',
-                        background: '#110f22',
+                        background: 'var(--chart-bg)',
                         display: 'flex',
                         flexDirection: 'column',
                         alignItems: 'center',
@@ -308,8 +308,8 @@ export const DualKundliChart: React.FC<DualKundliChartProps> = ({
                   onClick={() => onSelectHouse?.(h)}
                   style={{
                     background: isSelected
-                      ? 'rgba(227, 173, 70, 0.25)'
-                      : '#110f22',
+                      ? 'var(--gold-soft)'
+                      : 'var(--chart-bg)',
                     border: isSelected ? '1px solid var(--gold)' : '1px solid transparent',
                     borderRadius: 4,
                     padding: 4,
@@ -324,7 +324,7 @@ export const DualKundliChart: React.FC<DualKundliChartProps> = ({
                     <span style={{ fontWeight: isLagna ? 800 : 500, color: isLagna ? 'var(--gold)' : 'inherit' }}>
                       {SIGNS[sIndex]?.slice(0, 3).toUpperCase()} {isLagna && '(ASC)'}
                     </span>
-                    <span style={{ color: 'rgba(255,255,255,0.4)' }}>H{h}</span>
+                    <span style={{ color: 'var(--text-muted)' }}>H{h}</span>
                   </div>
 
                   {/* Natal Planets */}

@@ -284,11 +284,11 @@ export const AskCopilotDrawer: React.FC<AskCopilotDrawerProps> = ({
         style={{
           width: 'min(540px, 100vw)',
           height: '100dvh',
-          background: '#141129',
+          background: 'var(--surface-panel)',
           borderLeft: '1px solid var(--border)',
           display: 'flex',
           flexDirection: 'column',
-          boxShadow: '-14px 0 44px rgba(0,0,0,0.6)',
+          boxShadow: 'var(--shadow-modal)',
         }}
       >
         {/* Sticky Top Header */}
@@ -300,7 +300,7 @@ export const AskCopilotDrawer: React.FC<AskCopilotDrawerProps> = ({
             justifyContent: 'space-between',
             alignItems: 'center',
             gap: 10,
-            background: 'rgba(32, 29, 64, 0.94)',
+            background: 'var(--surface-overlay)',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -444,7 +444,7 @@ export const AskCopilotDrawer: React.FC<AskCopilotDrawerProps> = ({
                         fontSize: 11.5,
                         fontWeight: 600,
                         background: builderTopic === t.id ? 'var(--teal)' : 'var(--surface)',
-                        color: builderTopic === t.id ? '#15132b' : 'var(--text-main)',
+                        color: builderTopic === t.id ? 'var(--on-accent)' : 'var(--text-main)',
                         border: '1px solid var(--border-subtle)',
                       }}
                     >
@@ -464,7 +464,7 @@ export const AskCopilotDrawer: React.FC<AskCopilotDrawerProps> = ({
                         fontSize: 11.5,
                         fontWeight: 600,
                         background: builderWindow === w.id ? 'var(--gold)' : 'var(--surface)',
-                        color: builderWindow === w.id ? '#15132b' : 'var(--text-muted)',
+                        color: builderWindow === w.id ? 'var(--on-accent)' : 'var(--text-muted)',
                         border: '1px solid var(--border-subtle)',
                       }}
                     >
@@ -654,7 +654,7 @@ export const AskCopilotDrawer: React.FC<AskCopilotDrawerProps> = ({
           style={{
             padding: '12px 14px',
             borderTop: '1px solid var(--border-subtle)',
-            background: 'rgba(32, 29, 64, 0.95)',
+            background: 'var(--surface-overlay)',
             display: 'flex',
             gap: 8,
             alignItems: 'center',

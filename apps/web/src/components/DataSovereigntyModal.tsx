@@ -161,7 +161,7 @@ export const DataSovereigntyModal: React.FC<DataSovereigntyModalProps> = ({
           width: '100%',
           maxWidth: '540px',
           borderRadius: '16px',
-          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.7)',
+          boxShadow: 'var(--shadow-modal)',
           padding: '24px',
           position: 'relative',
           display: 'flex',

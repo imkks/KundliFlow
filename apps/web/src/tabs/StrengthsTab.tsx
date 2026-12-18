@@ -105,7 +105,7 @@ export const StrengthsTab: React.FC<StrengthsTabProps> = ({
                 borderRadius: 7,
                 fontWeight: subMode === m.id ? 700 : 500,
                 background: subMode === m.id ? 'var(--gold)' : 'transparent',
-                color: subMode === m.id ? '#15132b' : 'var(--text-main)',
+                color: subMode === m.id ? 'var(--on-accent)' : 'var(--text-main)',
               }}
             >
               {m.label}
@@ -358,7 +358,7 @@ export const StrengthsTab: React.FC<StrengthsTabProps> = ({
                         <div style={{ width: `${pct}%`, height: '100%', background: barColor }} />
                         <div
                           title="1.0x Required Strength Minimum"
-                          style={{ position: 'absolute', left: `${thresholdPct}%`, top: 0, bottom: 0, width: 2, background: 'rgba(255,255,255,0.65)' }}
+                          style={{ position: 'absolute', left: `${thresholdPct}%`, top: 0, bottom: 0, width: 2, background: 'var(--text-secondary)' }}
                         />
                       </div>
 
