@@ -5,10 +5,17 @@ import androidx.compose.ui.graphics.Color
 import com.kundliflow.app.ui.subject.PlanetId
 import com.kundliflow.app.ui.theme.KundliColors
 
-enum class SkyBand(val label: String, val color: Color) {
-    Flowing("Flowing", KundliColors.Teal),
-    Steady("Steady", KundliColors.Gold),
-    GoGently("Go gently", KundliColors.Amber);
+enum class SkyBand(val label: String) {
+    Flowing("Flowing"),
+    Steady("Steady"),
+    GoGently("Go gently");
+
+    val color: Color
+        get() = when (this) {
+            Flowing -> KundliColors.Teal
+            Steady -> KundliColors.Gold
+            GoGently -> KundliColors.Amber
+        }
 
     companion object {
         fun fromApi(raw: String): SkyBand = when (raw.lowercase()) {

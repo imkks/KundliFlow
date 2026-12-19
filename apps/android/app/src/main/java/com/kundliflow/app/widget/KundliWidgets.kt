@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color
 import android.widget.RemoteViews
 import com.kundliflow.app.KundliFlowApplication
@@ -23,10 +24,18 @@ object KundliWidgetUpdater {
     const val ACTION_OPEN_TODAY = "today"
     const val ACTION_OPEN_CHECKIN = "checkin"
 
-    fun bandColorInt(band: SkyBand): Int = when (band) {
-        SkyBand.Flowing -> Color.parseColor("#4FBF9F")
-        SkyBand.Steady -> Color.parseColor("#DAAF62")
-        SkyBand.GoGently -> Color.parseColor("#E08A4F") // Terracotta — never red for astrological states
+    fun bandColorInt(band: SkyBand): Int = bandColorInt(band, isNight = true)
+
+    fun bandColorInt(context: Context, band: SkyBand): Int {
+        val uiMode = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        val isNight = uiMode == Configuration.UI_MODE_NIGHT_YES
+        return bandColorInt(band, isNight = isNight)
+    }
+
+    private fun bandColorInt(band: SkyBand, isNight: Boolean): Int = when (band) {
+        SkyBand.Flowing -> Color.parseColor(if (isNight) "#4FBF9F" else "#1E7A65")
+        SkyBand.Steady -> Color.parseColor(if (isNight) "#DAAF62" else "#9A6820")
+        SkyBand.GoGently -> Color.parseColor(if (isNight) "#E08A4F" else "#C2592B") // Terracotta/Sienna — never red for astrological states
     }
 
     suspend fun loadLatestSnapshot(context: Context): GlanceWidgetSnapshot {
@@ -79,7 +88,7 @@ object KundliWidgetUpdater {
     fun buildBandOrbViews(context: Context, snap: GlanceWidgetSnapshot): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_band_orb)
         views.setTextViewText(R.id.widget_orb_band, snap.band.label)
-        views.setTextColor(R.id.widget_orb_band, bandColorInt(snap.band))
+        views.setTextColor(R.id.widget_orb_band, bandColorInt(context, snap.band))
         views.setTextViewText(R.id.widget_orb_hora, snap.horaLabel)
         views.setTextViewText(R.id.widget_orb_shift, "Next ${snap.nextShiftTime}")
         views.setOnClickPendingIntent(R.id.widget_orb_root, launchPendingIntent(context, ACTION_OPEN_TODAY, 101))
@@ -89,7 +98,7 @@ object KundliWidgetUpdater {
     fun buildTodayStripViews(context: Context, snap: GlanceWidgetSnapshot): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_today_strip)
         views.setTextViewText(R.id.widget_strip_band, "${snap.band.label} · ${snap.horaLabel}")
-        views.setTextColor(R.id.widget_strip_band, bandColorInt(snap.band))
+        views.setTextColor(R.id.widget_strip_band, bandColorInt(context, snap.band))
         views.setTextViewText(R.id.widget_strip_windows, "Best ${snap.bestWindowLabel} · Go gently ${snap.goGentlyLabel}")
         views.setTextViewText(R.id.widget_strip_footer, "Next shift ${snap.nextShiftTime}")
         views.setOnClickPendingIntent(R.id.widget_strip_root, launchPendingIntent(context, ACTION_OPEN_TODAY, 102))

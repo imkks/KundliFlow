@@ -80,6 +80,7 @@ export function buildAiFactsJson(opts: {
       editorialGuidesCount: posts.length,
     },
     publicEndpoints: {
+      horoscope: `${SITE_ORIGIN}/api/public/horoscope`,
       panchang: `${SITE_ORIGIN}/api/public/panchang`,
       kundli: `${SITE_ORIGIN}/api/public/kundli`,
       kundliMilan: `${SITE_ORIGIN}/api/public/kundli-milan`,

@@ -44,6 +44,7 @@ import com.kundliflow.app.ui.subject.SubjectFindingItem
 import com.kundliflow.app.ui.subject.SubjectReadingContent
 import com.kundliflow.app.ui.subject.SubjectTelemetryRow
 import com.kundliflow.app.ui.subject.VargaType
+import com.kundliflow.app.ui.theme.AppThemeMode
 import com.kundliflow.app.ui.time.TimeTabState
 import com.kundliflow.app.ui.today.CheckInMoodSample
 import com.kundliflow.app.ui.today.HoraSlot
@@ -105,6 +106,7 @@ data class KundliAppUiState(
     val liveTraceSteps: List<String> = emptyList(),
     val detailLevel: String = "balanced",
     val chartStyle: ChartStyle = ChartStyle.NORTH,
+    val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val quietHoursStart: String = "22:00",
     val quietHoursEnd: String = "07:00",
     val morningNotificationsEnabled: Boolean = false,
@@ -127,7 +129,9 @@ class KundliViewModel(application: Application) : AndroidViewModel(application) 
     val discoveryCatalog = DiscoveryPathEngine.loadCatalogFromAssets(application)
     val offlineCities: List<OfflineCityItem> = placesService.loadOfflineCities(application)
 
-    private val _uiState = MutableStateFlow(KundliAppUiState())
+    private val _uiState = MutableStateFlow(
+        KundliAppUiState(themeMode = AppThemeMode.fromId(repo.authStore.getThemeMode())),
+    )
     val uiState: StateFlow<KundliAppUiState> = _uiState.asStateFlow()
 
     private var activeBundle: ChartBundleEntity? = null
@@ -682,6 +686,11 @@ class KundliViewModel(application: Application) : AndroidViewModel(application) 
             repo.savePreferences(prefs)
             _uiState.update { it.copy(chartStyle = style) }
         }
+    }
+
+    fun setThemeMode(mode: AppThemeMode) {
+        repo.authStore.setThemeMode(mode.id)
+        _uiState.update { it.copy(themeMode = mode) }
     }
 
     fun setQuietHours(start: String, end: String) {

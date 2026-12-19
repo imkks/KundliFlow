@@ -2,9 +2,11 @@ package com.kundliflow.app
 
 import android.Manifest
 import android.content.Intent
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -12,6 +14,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
@@ -60,6 +63,7 @@ import com.kundliflow.app.ui.subject.SubjectRungNavigator
 import com.kundliflow.app.ui.subject.SubjectSheet
 import com.kundliflow.app.ui.theme.KundliColors
 import com.kundliflow.app.ui.theme.KundliFlowTheme
+import com.kundliflow.app.ui.theme.resolveIsDarkTheme
 import com.kundliflow.app.ui.time.DashaSystem
 import com.kundliflow.app.ui.today.TodayDynamicSlot
 import com.kundliflow.app.ui.today.TodayScreen
@@ -81,7 +85,23 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val windowSizeClass = calculateWindowSizeClass(this)
-            KundliFlowTheme {
+            val rootState by viewModel.uiState.collectAsState()
+            val isDark = resolveIsDarkTheme(rootState.themeMode, isSystemInDarkTheme())
+            LaunchedEffect(isDark) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (isDark) {
+                        SystemBarStyle.dark(Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                    },
+                    navigationBarStyle = if (isDark) {
+                        SystemBarStyle.dark(Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                    },
+                )
+            }
+            KundliFlowTheme(themeMode = rootState.themeMode) {
                 KundliFlowRootScreen(
                     windowSizeClass = windowSizeClass,
                     viewModel = viewModel,
@@ -356,6 +376,7 @@ private fun KundliFlowRootScreen(
                 offlineCities = viewModel.offlineCities,
                 detailLevel = state.detailLevel,
                 chartStyle = state.chartStyle,
+                themeMode = state.themeMode,
                 quietHoursStart = state.quietHoursStart,
                 quietHoursEnd = state.quietHoursEnd,
                 morningNotificationsEnabled = state.morningNotificationsEnabled,
@@ -369,6 +390,7 @@ private fun KundliFlowRootScreen(
                 },
                 onChangeDetailLevel = { viewModel.setDetailLevel(it) },
                 onChangeChartStyle = { viewModel.setChartStyle(it) },
+                onChangeThemeMode = { viewModel.setThemeMode(it) },
                 onChangeQuietHours = { start, end -> viewModel.setQuietHours(start, end) },
                 onToggleMorningNotifications = { enabled ->
                     if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -437,6 +459,7 @@ private fun KundliFlowRootScreen(
                 savedProfiles = state.savedProfiles,
                 detailLevel = state.detailLevel,
                 chartStyle = state.chartStyle.name,
+                themeMode = state.themeMode,
                 liveSkyBandLabel = todaySky?.currentBand?.label,
                 liveSkyBandColor = todaySky?.currentBand?.color ?: KundliColors.Gold,
                 liveSkySubtitle = liveSkySubtitle,
@@ -468,6 +491,7 @@ private fun KundliFlowRootScreen(
                     val parsed = if (styleName.equals("SOUTH", ignoreCase = true)) ChartStyle.SOUTH else ChartStyle.NORTH
                     viewModel.setChartStyle(parsed)
                 },
+                onChangeThemeMode = { viewModel.setThemeMode(it) },
                 onOpenTodayWave = {
                     activeDestination = MainDestination.Today
                     showBackToTodayPill = false

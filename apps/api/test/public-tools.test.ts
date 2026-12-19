@@ -125,6 +125,7 @@ describe('Public SEO Tools API & AI Auth Gate', () => {
   it('serves stateless /api/public/cities and /api/public/panchang without auth', async () => {
     const cityRes = await invokeHandler(handler, 'GET', '/api/public/cities?q=Varan');
     expect(cityRes.status).toBe(200);
+    expect(cityRes.headers['cache-control']).toBe('public, max-age=300');
     expect(cityRes.json.cities.some((c: any) => c.id === 'varanasi')).toBe(true);
 
     const pRes = await invokeHandler(
@@ -133,12 +134,50 @@ describe('Public SEO Tools API & AI Auth Gate', () => {
       '/api/public/panchang?date=2026-12-15&lat=28.6139&lon=77.209&tzId=Asia/Kolkata&cityName=New%20Delhi',
     );
     expect(pRes.status).toBe(200);
+    expect(pRes.headers['cache-control']).toBe('public, max-age=300');
     expect(pRes.json.panchang?.tithi?.name).toBeTruthy();
     expect(pRes.json.inauspicious?.rahuKalam?.startFormatted).toMatch(/^\d{2}:\d{2}$/);
     expect(pRes.json.inauspicious?.abhijitMuhurta?.startFormatted).toMatch(/^\d{2}:\d{2}$/);
     expect(pRes.json.choghadiya?.day).toHaveLength(8);
     expect(pRes.json.choghadiya?.night).toHaveLength(8);
     expect(pRes.json.moon?.nakshatra).toBeTruthy();
+  });
+
+  it('serves stateless /api/public/horoscope for all 12 signs and individual sign queries', async () => {
+    const fullRes = await invokeHandler(
+      handler,
+      'GET',
+      '/api/public/horoscope?date=2026-12-18&tzId=Asia/Kolkata',
+    );
+    expect(fullRes.status).toBe(200);
+    expect(fullRes.headers['cache-control']).toBe('public, max-age=300');
+    expect(fullRes.json.dateStr).toBe('2026-12-18');
+    expect(fullRes.json.signs).toHaveLength(12);
+    expect(fullRes.json.moonSignToday).toBeTruthy();
+
+    const signRes = await invokeHandler(
+      handler,
+      'GET',
+      '/api/public/horoscope?date=2026-12-18&sign=aries',
+    );
+    expect(signRes.status).toBe(200);
+    expect(signRes.json.entry?.slug).toBe('aries');
+    expect(signRes.json.entry?.hinglishSummary).toBeTruthy();
+    expect(signRes.json.entry?.scores?.overall).toBeGreaterThanOrEqual(70);
+
+    const badSignRes = await invokeHandler(handler, 'GET', '/api/public/horoscope?sign=atlantis');
+    expect(badSignRes.status).toBe(400);
+  });
+
+  it('rate-limits public SEO endpoints after 45 requests in 60s per client IP', async () => {
+    const testIpHeaders = { 'x-forwarded-for': '198.51.100.77' };
+    for (let i = 0; i < 45; i++) {
+      const okRes = await invokeHandler(handler, 'GET', '/api/public/cities?q=Delhi', undefined, testIpHeaders);
+      expect(okRes.status).toBe(200);
+    }
+    const blockedRes = await invokeHandler(handler, 'GET', '/api/public/cities?q=Delhi', undefined, testIpHeaders);
+    expect(blockedRes.status).toBe(429);
+    expect(blockedRes.json.error).toMatch(/Rate limit exceeded/i);
   });
 
   it('computes stateless Kundli teaser and full Guest Preview without writing profiles to SQLite', async () => {

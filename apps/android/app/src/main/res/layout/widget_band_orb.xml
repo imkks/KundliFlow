@@ -14,7 +14,7 @@
         android:layout_height="wrap_content"
         android:letterSpacing="0.14"
         android:text="ASTORAYA"
-        android:textColor="#A3A6B7"
+        android:textColor="@color/widget_text_muted"
         android:textSize="9sp"
         android:textStyle="bold" />
 
@@ -29,7 +29,7 @@
         android:paddingRight="14dp"
         android:paddingBottom="6dp"
         android:text="Steady"
-        android:textColor="#DAAF62"
+        android:textColor="@color/widget_gold"
         android:textSize="17sp"
         android:textStyle="bold" />
 
@@ -41,7 +41,7 @@
         android:ellipsize="end"
         android:maxLines="1"
         android:text="Jupiter Hora"
-        android:textColor="#F3EFE6"
+        android:textColor="@color/widget_text_main"
         android:textSize="13sp" />
 
     <TextView
@@ -52,7 +52,7 @@
         android:ellipsize="end"
         android:maxLines="1"
         android:text="Next —"
-        android:textColor="#A3A6B7"
+        android:textColor="@color/widget_text_muted"
         android:textSize="11sp" />
 
 </LinearLayout>
