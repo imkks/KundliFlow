@@ -39,9 +39,12 @@ import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Book
+import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
@@ -82,6 +85,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kundliflow.app.ui.me.OrbitProfileItem
+import com.kundliflow.app.ui.theme.AppThemeMode
 import com.kundliflow.app.ui.theme.KundliColors
 import com.kundliflow.app.ui.theme.MonoCitationStyle
 
@@ -118,6 +122,7 @@ fun KundliFlowShell(
     savedProfiles: List<OrbitProfileItem> = emptyList(),
     detailLevel: String = "balanced",
     chartStyle: String = "NORTH",
+    themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     liveSkyBandLabel: String? = null,
     liveSkyBandColor: Color = KundliColors.Gold,
     liveSkySubtitle: String? = null,
@@ -140,6 +145,7 @@ fun KundliFlowShell(
     onSignOut: () -> Unit = {},
     onChangeDetailLevel: (String) -> Unit = {},
     onChangeChartStyle: (String) -> Unit = {},
+    onChangeThemeMode: (AppThemeMode) -> Unit = {},
     onOpenTodayWave: () -> Unit = {},
     onJumpToAlmanac: () -> Unit = {},
     onNavigatePage: (AppPage) -> Unit = {},
@@ -166,10 +172,12 @@ fun KundliFlowShell(
                     ascendantTag = activeAscendantTag,
                     isSignedIn = !signedInEmail.isNullOrBlank(),
                     isProMode = isProMode,
+                    themeMode = themeMode,
                     showBackToTodayPill = showBackToTodayPill,
                     staleStatusLine = staleStatusLine,
                     onOpenProfileHub = { showProfileHubSheet = true },
                     onExitProMode = { onChangeDetailLevel("balanced") },
+                    onCycleThemeMode = { onChangeThemeMode(themeMode.next()) },
                     onRefreshStale = onRefreshStale,
                     onBackToToday = onBackToToday,
                     onOpenSearch = onOpenSearch,
@@ -210,10 +218,12 @@ fun KundliFlowShell(
                         ascendantTag = activeAscendantTag,
                         isSignedIn = !signedInEmail.isNullOrBlank(),
                         isProMode = isProMode,
+                        themeMode = themeMode,
                         showBackToTodayPill = showBackToTodayPill,
                         staleStatusLine = staleStatusLine,
                         onOpenProfileHub = { showProfileHubSheet = true },
                         onExitProMode = { onChangeDetailLevel("balanced") },
+                        onCycleThemeMode = { onChangeThemeMode(themeMode.next()) },
                         onRefreshStale = onRefreshStale,
                         onBackToToday = onBackToToday,
                         onOpenSearch = onOpenSearch,
@@ -250,6 +260,7 @@ fun KundliFlowShell(
                 savedProfiles = savedProfiles,
                 isProMode = isProMode,
                 chartStyle = chartStyle,
+                themeMode = themeMode,
                 liveSkyBandLabel = liveSkyBandLabel,
                 liveSkyBandColor = liveSkyBandColor,
                 liveSkySubtitle = liveSkySubtitle,
@@ -273,6 +284,7 @@ fun KundliFlowShell(
                     onChangeDetailLevel(if (enablePro) "full" else "balanced")
                 },
                 onChangeChartStyle = onChangeChartStyle,
+                onChangeThemeMode = onChangeThemeMode,
                 onOpenTodayWave = {
                     showProfileHubSheet = false
                     onOpenTodayWave()
@@ -300,10 +312,12 @@ private fun ObservatoryTopBar(
     ascendantTag: String,
     isSignedIn: Boolean,
     isProMode: Boolean,
+    themeMode: AppThemeMode,
     showBackToTodayPill: Boolean,
     staleStatusLine: String?,
     onOpenProfileHub: () -> Unit,
     onExitProMode: () -> Unit,
+    onCycleThemeMode: () -> Unit,
     onRefreshStale: () -> Unit,
     onBackToToday: () -> Unit,
     onOpenSearch: () -> Unit,
@@ -430,6 +444,22 @@ private fun ObservatoryTopBar(
                             )
                         }
                     }
+                }
+                IconButton(
+                    onClick = onCycleThemeMode,
+                    modifier = Modifier.size(44.dp),
+                ) {
+                    val (icon, description) = when (themeMode) {
+                        AppThemeMode.LIGHT -> Icons.Rounded.LightMode to "Theme: Light (tap for Dark)"
+                        AppThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto to "Theme: System (tap for Light)"
+                        AppThemeMode.DARK -> Icons.Rounded.DarkMode to "Theme: Dark (tap for System)"
+                    }
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = description,
+                        tint = KundliColors.Gold,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
                 IconButton(
                     onClick = onOpenSearch,
@@ -650,6 +680,7 @@ private fun ProfileHubSheetContent(
     savedProfiles: List<OrbitProfileItem>,
     isProMode: Boolean,
     chartStyle: String,
+    themeMode: AppThemeMode,
     liveSkyBandLabel: String?,
     liveSkyBandColor: Color,
     liveSkySubtitle: String?,
@@ -665,6 +696,7 @@ private fun ProfileHubSheetContent(
     onSignOut: () -> Unit,
     onToggleProMode: (Boolean) -> Unit,
     onChangeChartStyle: (String) -> Unit,
+    onChangeThemeMode: (AppThemeMode) -> Unit,
     onOpenTodayWave: () -> Unit,
     onNavigatePage: (AppPage) -> Unit,
     onShareBlueprint: () -> Unit,
@@ -964,8 +996,56 @@ private fun ProfileHubSheetContent(
             }
         }
 
-        // 3. 2-Mode Depth Toggle (Basic vs Jyotish Pro) + Chart Style
+        // 3. Appearance Theme + 2-Mode Depth Toggle (Basic vs Jyotish Pro) + Chart Style
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("APPEARANCE THEME", style = MaterialTheme.typography.labelSmall, color = KundliColors.TextMuted)
+                Surface(
+                    color = KundliColors.SurfaceRecessed,
+                    border = BorderStroke(1.dp, KundliColors.SubtleDivider),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(modifier = Modifier.padding(4.dp)) {
+                        AppThemeMode.entries.forEach { mode ->
+                            val active = themeMode == mode
+                            val modeIcon = when (mode) {
+                                AppThemeMode.LIGHT -> Icons.Rounded.LightMode
+                                AppThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
+                                AppThemeMode.DARK -> Icons.Rounded.DarkMode
+                            }
+                            Surface(
+                                color = if (active) KundliColors.SurfaceAlt else Color.Transparent,
+                                border = if (active) BorderStroke(1.dp, KundliColors.GoldHairline) else null,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { onChangeThemeMode(mode) },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(vertical = 9.dp, horizontal = 6.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = modeIcon,
+                                        contentDescription = null,
+                                        tint = if (active) KundliColors.Gold else KundliColors.TextMuted,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(
+                                        text = mode.label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (active) KundliColors.Gold else KundliColors.TextMuted,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("ASTROLOGY DEPTH", style = MaterialTheme.typography.labelSmall, color = KundliColors.TextMuted)
                 Surface(

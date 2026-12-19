@@ -148,6 +148,7 @@ function writeHtmlPage(
     <meta property="og:locale" content="en_IN" />
     <meta property="og:locale:alternate" content="en_US" />
     <meta property="og:site_name" content="Astoraya" />
+    <meta name="application-name" content="Astoraya" />
     <meta property="og:type" content="${meta.ogType ?? 'website'}" />
     <meta property="og:title" content="${escapeAttr(meta.title)}" />
     <meta property="og:description" content="${escapeAttr(meta.description)}" />
@@ -362,21 +363,30 @@ async function main() {
           '@graph': [
             {
               '@type': 'Organization',
+              '@id': `${SITE_ORIGIN}/#organization`,
               name: 'Astoraya',
-              alternateName: ['Astoraya Jyotish', 'Astoraya AI Astrologer'],
+              alternateName: ['Astoraya.com', 'Astoraya Jyotish', 'Astoraya AI Astrologer'],
               url: `${SITE_ORIGIN}/`,
-              logo: `${SITE_ORIGIN}/og-cover.png`,
+              logo: {
+                '@type': 'ImageObject',
+                url: `${SITE_ORIGIN}/og-cover.png`,
+              },
               email: 'evertraillabs@gmail.com',
+              // Add official LinkedIn, X, YouTube, Product Hunt, and Wikidata URLs here as you create them:
               sameAs: ['https://github.com/imkks/KundliFlow'],
               publishingPrinciples: `${SITE_ORIGIN}/about/`,
               actionableFeedbackPolicy: `${SITE_ORIGIN}/about/`,
-              description: 'Deterministic Swiss Ephemeris Vedic Astrology (Jyotish) observatory and evidence-verified AI Astrologer platform.',
+              description: 'Astoraya is a deterministic Swiss Ephemeris Vedic Astrology (Jyotish) observatory and evidence-verified AI Astrologer platform.',
               knowsAbout: ['Vedic Astrology', 'Janam Kundli', 'Kundli Matching', 'Gun Milan', 'Daily Horoscope', 'Aaj Ka Rashifal', 'AI Astrologer', 'Swiss Ephemeris', 'Vimshottari Dasha', 'Sade Sati'],
             },
             {
               '@type': 'WebSite',
+              '@id': `${SITE_ORIGIN}/#website`,
               name: 'Astoraya',
+              alternateName: 'Astoraya.com',
               url: `${SITE_ORIGIN}/`,
+              inLanguage: 'en-IN',
+              publisher: { '@id': `${SITE_ORIGIN}/#organization` },
               speakable: {
                 '@type': 'SpeakableSpecification',
                 cssSelector: ['h1', '.quick-answer-box'],
@@ -388,6 +398,7 @@ async function main() {
               operatingSystem: 'Web',
               applicationCategory: 'LifestyleApplication',
               url: `${SITE_ORIGIN}/`,
+              publisher: { '@id': `${SITE_ORIGIN}/#organization` },
               offers: {
                 '@type': 'Offer',
                 price: '0',

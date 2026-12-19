@@ -1,0 +1,9 @@
+<resources>
+    <color name="widget_surface">#111218</color>
+    <color name="widget_pill_bg">#060609</color>
+    <color name="widget_border">#38DAAF62</color>
+    <color name="widget_pill_border">#55DAAF62</color>
+    <color name="widget_text_main">#F3EFE6</color>
+    <color name="widget_text_muted">#A3A6B7</color>
+    <color name="widget_gold">#DAAF62</color>
+</resources>

@@ -64,6 +64,13 @@ class AuthTokenStore(context: Context) {
             .apply()
     }
 
+    fun getThemeMode(): String =
+        prefs.getString(KEY_THEME_MODE, "system") ?: "system"
+
+    fun setThemeMode(modeId: String) {
+        prefs.edit().putString(KEY_THEME_MODE, modeId).apply()
+    }
+
     fun clearAuthOnly() {
         prefs.edit()
             .remove("astro_auth_token_v1")
@@ -75,5 +82,9 @@ class AuthTokenStore(context: Context) {
 
     fun clear() {
         prefs.edit().clear().apply()
+    }
+
+    companion object {
+        const val KEY_THEME_MODE = "astro_theme_mode_v1"
     }
 }

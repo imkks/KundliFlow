@@ -202,7 +202,11 @@ private fun DrawScope.drawNorthIndianChart(
 
     // 2. Crisp architectural hairlines
     val lineStroke = if (compact) 0.9.dp.toPx() else 1.1.dp.toPx()
-    val lineColor = Color.White.copy(alpha = if (compact) 0.22f else 0.18f)
+    val lineColor = if (compact) {
+        KundliColors.ChartLine
+    } else {
+        KundliColors.ChartLine.copy(alpha = if (KundliColors.isLight) 0.92f else 0.72f)
+    }
     drawRect(lineColor, topLeft = Offset(pad, pad), size = Size(iw, ih), style = Stroke(lineStroke))
     drawLine(lineColor, Offset(pad, pad), Offset(pad + iw, pad + ih), lineStroke)
     drawLine(lineColor, Offset(pad + iw, pad), Offset(pad, pad + ih), lineStroke)
@@ -357,7 +361,11 @@ private fun DrawScope.drawSouthIndianChart(
     val pad = if (compact) 4.dp.toPx() else 10.dp.toPx()
     val cellW = (size.width - pad * 2) / 4f
     val cellH = (size.height - pad * 2) / 4f
-    val lineColor = Color.White.copy(alpha = if (compact) 0.22f else 0.18f)
+    val lineColor = if (compact) {
+        KundliColors.ChartLine
+    } else {
+        KundliColors.ChartLine.copy(alpha = if (KundliColors.isLight) 0.92f else 0.72f)
+    }
     val stroke = if (compact) 0.9.dp.toPx() else 1.1.dp.toPx()
     val minDim = size.minDimension
 

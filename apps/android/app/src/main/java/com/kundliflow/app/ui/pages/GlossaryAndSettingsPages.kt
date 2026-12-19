@@ -31,8 +31,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.WbSunny
@@ -72,6 +75,7 @@ import com.kundliflow.app.ui.common.BirthDatePickerField
 import com.kundliflow.app.ui.common.BirthTimePickerField
 import com.kundliflow.app.ui.common.PlacePickerSheet
 import com.kundliflow.app.ui.search.SearchCatalog
+import com.kundliflow.app.ui.theme.AppThemeMode
 import com.kundliflow.app.ui.theme.KundliColors
 import com.kundliflow.app.ui.theme.TelemetryNumberStyle
 import java.util.Locale
@@ -229,6 +233,7 @@ fun SettingsAndVaultPage(
     offlineCities: List<OfflineCityItem>,
     detailLevel: String,
     chartStyle: ChartStyle,
+    themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     quietHoursStart: String,
     quietHoursEnd: String,
     morningNotificationsEnabled: Boolean,
@@ -240,6 +245,7 @@ fun SettingsAndVaultPage(
     onUpdateActiveProfile: (name: String, birthDate: String, birthTime: String, place: ResolvedPlace, timeCertainty: String, ayanamsa: String) -> Unit,
     onChangeDetailLevel: (String) -> Unit,
     onChangeChartStyle: (ChartStyle) -> Unit,
+    onChangeThemeMode: (AppThemeMode) -> Unit = {},
     onChangeQuietHours: (String, String) -> Unit,
     onToggleMorningNotifications: (Boolean) -> Unit,
     onSignInWithGoogle: () -> Unit,
@@ -547,6 +553,51 @@ fun SettingsAndVaultPage(
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("VEDIC ENGINE & PRESENTATION", style = MaterialTheme.typography.labelSmall, color = KundliColors.TextMuted)
                     Text("CALCULATION & READING PREFERENCES", style = MaterialTheme.typography.titleLarge, color = KundliColors.TextMain)
+
+                    Text("APPEARANCE THEME", style = MaterialTheme.typography.labelSmall, color = KundliColors.TextMuted)
+                    Surface(
+                        color = KundliColors.SurfaceRecessed,
+                        border = BorderStroke(1.dp, KundliColors.SubtleDivider),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(modifier = Modifier.padding(3.dp)) {
+                            AppThemeMode.entries.forEach { mode ->
+                                val active = themeMode == mode
+                                val modeIcon = when (mode) {
+                                    AppThemeMode.LIGHT -> Icons.Rounded.LightMode
+                                    AppThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
+                                    AppThemeMode.DARK -> Icons.Rounded.DarkMode
+                                }
+                                Surface(
+                                    color = if (active) KundliColors.SurfaceAlt else Color.Transparent,
+                                    border = if (active) BorderStroke(1.dp, KundliColors.GoldHairline) else null,
+                                    shape = RoundedCornerShape(9.dp),
+                                    modifier = Modifier.weight(1f).clickable { onChangeThemeMode(mode) },
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(vertical = 9.dp, horizontal = 4.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            imageVector = modeIcon,
+                                            contentDescription = null,
+                                            tint = if (active) KundliColors.Gold else KundliColors.TextMuted,
+                                            modifier = Modifier.size(13.dp),
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = mode.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (active) KundliColors.Gold else KundliColors.TextMuted,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
 
                     Text("ASTROLOGY DEPTH", style = MaterialTheme.typography.labelSmall, color = KundliColors.TextMuted)
                     Surface(

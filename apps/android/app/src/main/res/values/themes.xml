@@ -1,6 +1,6 @@
 <resources>
-    <style name="Theme.KundliFlow" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#09090D</item>
+    <style name="Theme.KundliFlow" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FBF9F5</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>

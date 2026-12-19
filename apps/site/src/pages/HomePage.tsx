@@ -126,10 +126,10 @@ export const HomePage: React.FC<{ posts: ParsedBlogPost[]; horoscopeReport?: Dai
               <span className="badge">Sidereal Lahiri &amp; KP</span>
             </div>
             <h1 className="serif-title" style={{ fontSize: 40, color: 'var(--text-main)' }}>
-              Free Janam Kundli, <span style={{ color: 'var(--gold)' }}>AI Astrologer</span> &amp; Daily Horoscope 2026
+              Astoraya — Free Janam Kundli, <span style={{ color: 'var(--gold)' }}>AI Astrologer</span> &amp; Daily Horoscope 2026
             </h1>
             <p style={{ fontSize: 16, color: 'var(--text-secondary)', maxWidth: 640 }}>
-              Generate your Free Kundli Online (<strong>जन्म कुंडली</strong>), check 36-point Kundli Matching (<strong>कुंडली मिलान</strong>), read today’s Aaj Ka Rashifal, and calculate Sade Sati or Moolank Numerology with zero signup—or sign in only when asking our AI Astrologer Online.
+              <strong>Astoraya</strong> is a precision Vedic astrology platform where you can generate your Free Kundli Online (<strong>जन्म कुंडली</strong>), check 36-point Kundli Matching (<strong>कुंडली मिलान</strong>), read today’s Aaj Ka Rashifal, and calculate Sade Sati or Moolank Numerology with zero signup—or sign in only when asking our AI Astrologer Online.
             </p>
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 4 }}>
               <a href="/tools/free-kundli/" className="btn btn-primary" style={{ padding: '11px 20px' }}>
