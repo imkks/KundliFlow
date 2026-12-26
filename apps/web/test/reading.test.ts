@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { AiReadingCard, type AiChatMessage } from '../src/components/AiReadingCard.tsx';
-import { buildAssistantMessageFromResult, messageFromHistory } from '../src/services/askStream.ts';
+import { buildAssistantMessageFromResult, messageFromHistory, serializeConversation } from '../src/services/askStream.ts';
 
 function render(msg: AiChatMessage, expanded = false) {
   return renderToStaticMarkup(createElement(AiReadingCard, { msg, isQuant: expanded, onSendFollowUp() {} }));
@@ -13,6 +13,31 @@ describe('Reading details', () => {
     const old = messageFromHistory({ role: 'assistant', content: 'An older answer.' }, 1);
     expect(render(old)).toContain('An older answer.');
     expect(render(old)).not.toContain('agreement');
+  });
+
+  it('distinguishes commentary from a classical passage and hides withdrawn or offline badges', () => {
+    const link = {
+      id: 'test', title: 'Fictional source', kind: 'commentary', author: 'Test', edition: 'Test edition',
+      school: 'Test', locator: 'Page A', relationship: 'qualifies', target: 'finding.test',
+      paraphrase: 'Example qualification', conditions: 'A placement holds.', exceptions: ['An exception.'],
+    };
+    const saved = (response: unknown) => messageFromHistory({
+      role: 'assistant', content: 'A saved answer', structured: { response },
+    }, 2);
+    const active = saved({ references: [link] });
+    expect(render(active)).toContain('Modern commentary');
+    expect(render(active)).toContain('An exception.');
+    expect(render(active)).not.toContain('Verified passage');
+    expect(render(saved({ references: [{ ...link, kind: 'classical' }] }))).toContain('Verified passage');
+    const cached = serializeConversation([active]);
+    expect(cached).not.toContain('Fictional source');
+    expect(render(JSON.parse(cached)[0])).toContain('Reconnect');
+    const withdrawn = render(saved({ referencesWithdrawn: true, references: [] }));
+    expect(withdrawn).toContain('withdrawn');
+    expect(withdrawn).not.toContain('Modern commentary');
+    const embedded = messageFromHistory({ role: 'assistant',
+      content: JSON.stringify({ answer: 'Untrusted model output', references: [link] }) }, 3);
+    expect(render(embedded)).not.toContain('Modern commentary');
   });
 
   it('keeps limitations visible and restores the window-specific explanation', () => {

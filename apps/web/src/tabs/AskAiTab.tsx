@@ -25,12 +25,12 @@ import { AiReadingCard, type AiChatMessage } from '../components/AiReadingCard.t
 import { AskStarIcon, getPlanetGlyph } from '../components/StudioIcons.tsx';
 import { useReading } from '../context/ReadingContext.tsx';
 import { API_BASE_URL } from '../config.ts';
-import { authHeaders } from '../services/apiClient.ts';
+
 import {
   buildAssistantMessageFromResult,
   clearServerConversation,
-  normalizeAssistantMessage,
-  messageFromHistory,
+  restoreConversation,
+  serializeConversation,
   streamAskCopilot,
   type StreamingPreviewPayload,
 } from '../services/askStream.ts';
@@ -189,38 +189,8 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
   }, [isQuant]);
 
   // Load persisted messages or hydrate from server once
-  useEffect(() => {
-    let cancelled = false;
-    let hasLocal = false;
-    try {
-      const raw = localStorage.getItem(storageKey);
-      const parsed = raw ? JSON.parse(raw) : [];
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        hasLocal = true;
-        setMessages(parsed.map((item: ChatMessage) => normalizeAssistantMessage(item)));
-      } else {
-        setMessages([]);
-      }
-    } catch {
-      setMessages([]);
-    }
-
-    if (profileId && !hasLocal) {
-      fetch(`${apiBaseUrl}/api/conversations/${encodeURIComponent(profileId)}`, {
-        headers: authHeaders(),
-      })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (cancelled || !data || !Array.isArray(data.messages) || data.messages.length === 0) return;
-          setMessages(data.messages.map(messageFromHistory));
-        })
-        .catch(() => {});
-    }
-
-    return () => {
-      cancelled = true;
-    };
-  }, [profileId, apiBaseUrl, storageKey]);
+  useEffect(() => restoreConversation(storageKey, apiBaseUrl, profileId, setMessages),
+    [profileId, apiBaseUrl, storageKey]);
 
   useEffect(() => {
     if (askPrefill) {
@@ -235,7 +205,7 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
 
   useEffect(() => {
     try {
-      localStorage.setItem(storageKey, JSON.stringify(messages.slice(-30)));
+      localStorage.setItem(storageKey, serializeConversation(messages));
     } catch {
       // ignore
     }

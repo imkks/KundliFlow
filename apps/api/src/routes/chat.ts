@@ -5,6 +5,7 @@ import { evaluateRules, type Finding } from '@astro/rules';
 import { EngineSession } from '@astro/tools';
 import {
   routeQueryWithLlm,
+  PROMPT_VERSION,
   runAgentQuery,
   type AskResult,
   type SkillId,
@@ -14,6 +15,7 @@ import type { AppRouter } from '../router/router.js';
 import type { ServerContext } from '../types.js';
 import { emptyThreadScratchpad, type ThreadScratchpad } from '../db.js';
 import { schedulePostTurnMemoryExtraction } from '../memoryWorker.js';
+import { refreshSavedReferences } from '../savedReferences.js';
 import { getClientIp } from '../utils/clientIp.js';
 import { currentDateInTz } from '../utils/currentDate.js';
 
@@ -231,7 +233,8 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
       return;
     }
     const threadId = c.query?.threadId ? String(c.query.threadId) : undefined;
-    c.json({ messages: appDb.getQaMessages(profileId, 40, threadId) });
+    c.res.setHeader('Cache-Control', 'private, no-store');
+    c.json({ messages: refreshSavedReferences(appDb.getQaMessages(profileId, 40, threadId), kb) });
   });
 
   router.delete('/api/conversations/:id', (c) => {
@@ -532,7 +535,7 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
             ? body.depth
             : undefined;
         const effectiveDepthKey = requestedDepth ?? (Boolean(body.deep ?? body.deepMode) ? 'detailed' : 'standard');
-        const revision = kb.contentRevision;
+        const revision = `${PROMPT_VERSION}:${kb.contentRevision}`;
         const hashConceptualForDepth = (text: string) =>
           hashConceptualQuery(`${revision}:${effectiveDepthKey}:${text}`);
 

@@ -39,7 +39,25 @@ interface CareerExplanation {
   alternative: string;
 }
 
+interface ReadingReference {
+  id: string;
+  target: string;
+  kind: 'classical' | 'commentary';
+  relationship: 'supports' | 'qualifies' | 'disagrees';
+  title: string;
+  author: string;
+  school: string;
+  edition: string;
+  locator: string;
+  paraphrase: string;
+  conditions: string;
+  exceptions: string[];
+}
+
 export interface AiChatMessage {
+  references?: ReadingReference[];
+  referencesWithdrawn?: boolean;
+  referencesPending?: boolean;
   reasoning?: CareerExplanation[];
   id: string;
   role: 'user' | 'assistant';
@@ -50,7 +68,7 @@ export interface AiChatMessage {
   headline?: string;
   verdict?: AiVerdictBadge;
   highlights?: AiHighlights;
-  because?: { claim: string; evidenceIds: string[] }[];
+  because?: { claim: string; evidenceIds: string[]; referenceIds?: string[] }[];
   timing?: { windowId: string; startUtc: string; endUtc: string; summary: string }[];
   uncertainty?: string;
   reflect?: string;
@@ -209,6 +227,42 @@ function getVerdictToneStyle(tone?: AiVerdictBadge['tone']): { color: string; bg
     return { color: 'var(--gold)', bg: 'rgba(212, 175, 55, 0.12)', border: 'rgba(212, 175, 55, 0.3)' };
   }
   return { color: 'var(--periwinkle)', bg: 'rgba(148, 163, 255, 0.12)', border: 'rgba(148, 163, 255, 0.28)' };
+}
+
+function ReferenceDetails({ msg }: { msg: AiChatMessage }) {
+  const refs = msg.references ?? [];
+  if (!refs.length && !msg.referencesWithdrawn && !msg.referencesPending) return null;
+  return (
+    <section style={{ fontSize: 12.5, lineHeight: 1.55, color: 'var(--text-secondary)', overflowWrap: 'anywhere' }}>
+      {msg.referencesWithdrawn && (
+        <div style={{ color: 'var(--amber)' }}>A source has changed or been withdrawn since this answer was saved.</div>
+      )}
+      {msg.referencesPending && <div>Reconnect to check the sources for this reading.</div>}
+      {refs.length > 0 && (
+        <details>
+          <summary style={{ color: 'var(--gold)', fontWeight: 600, cursor: 'pointer' }}>References ({refs.length})</summary>
+          <div style={{ marginTop: 6 }}>Review confirms the attribution only. The passage cannot establish an individual outcome.</div>
+          {refs.map((ref) => {
+            const claim = msg.because?.find((b) => b.referenceIds?.includes(ref.id) && b.evidenceIds.includes(ref.target));
+            const role = { supports: 'Supports', qualifies: 'Qualifies', disagrees: 'Disagrees with' }[ref.relationship];
+            return (
+              <div key={ref.id} style={{ marginTop: 9, padding: '8px 12px', borderLeft: '2px solid var(--gold)', background: 'var(--surface-panel)' }}>
+                <strong style={{ color: 'var(--gold)' }}>
+                  {ref.kind === 'classical' ? 'Verified passage' : 'Modern commentary'} · {ref.school}
+                </strong>
+                <div><cite>{ref.title}</cite> · {ref.author}</div>
+                <div style={{ color: 'var(--text-muted)' }}>{ref.edition} · {ref.locator}</div>
+                <div style={{ marginTop: 6 }}>{role} {claim ? <>the interpretation “{claim.claim}”</> : 'the explanation above'}.</div>
+                <div>{ref.paraphrase}</div>
+                <div><strong>Applies when</strong> {ref.conditions}</div>
+                {ref.exceptions.map((exception) => <div key={exception} style={{ color: 'var(--amber)' }}>{exception}</div>)}
+              </div>
+            );
+          })}
+        </details>
+      )}
+    </section>
+  );
 }
 
 function CareerDetails({ msg }: { msg: AiChatMessage }) {
@@ -661,6 +715,8 @@ export const AiReadingCard: React.FC<AiReadingCardProps> = ({
           )}
         </div>
       )}
+
+      {!msg.error && <ReferenceDetails msg={msg} />}
 
       {/* 9. Curiosity-Gap Follow-Up Chips & Recovery Actions */}
       {(msg.followUps?.length || msg.error || msg.mode === 'level2_fallback') && (

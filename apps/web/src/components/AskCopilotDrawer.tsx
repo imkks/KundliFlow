@@ -12,12 +12,12 @@ import type { NatalChart } from '@astro/engine';
 import { useReading, type MainTab } from '../context/ReadingContext.tsx';
 import { AiReadingCard, type AiChatMessage } from './AiReadingCard.tsx';
 import { API_BASE_URL } from '../config.ts';
-import { authHeaders } from '../services/apiClient.ts';
+
 import {
   buildAssistantMessageFromResult,
   clearServerConversation,
-  normalizeAssistantMessage,
-  messageFromHistory,
+  restoreConversation,
+  serializeConversation,
   streamAskCopilot,
   type StreamingPreviewPayload,
 } from '../services/askStream.ts';
@@ -108,39 +108,8 @@ export const AskCopilotDrawer: React.FC<AskCopilotDrawerProps> = ({
 
   const storageKey = `${CHAT_STORAGE_PREFIX}${profileId ?? 'guest'}`;
 
-  useEffect(() => {
-    let cancelled = false;
-    let hasLocalMsgs = false;
-    try {
-      const raw = localStorage.getItem(storageKey);
-      const parsed = raw ? JSON.parse(raw) : [];
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        hasLocalMsgs = true;
-        setMessages(parsed.map((item: ChatMessage) => normalizeAssistantMessage(item)));
-      } else {
-        setMessages([]);
-      }
-    } catch {
-      setMessages([]);
-    }
-
-    // Only fetch server conversation history when the drawer is actually opened and local cache is empty
-    if (profileId && askOpen && !hasLocalMsgs) {
-      fetch(`${apiBaseUrl}/api/conversations/${encodeURIComponent(profileId)}`, {
-        headers: authHeaders(),
-      })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (cancelled || !data || !Array.isArray(data.messages) || data.messages.length === 0) return;
-          setMessages(data.messages.map(messageFromHistory));
-        })
-        .catch(() => {});
-    }
-
-    return () => {
-      cancelled = true;
-    };
-  }, [profileId, apiBaseUrl, storageKey, askOpen]);
+  useEffect(() => restoreConversation(storageKey, apiBaseUrl, askOpen ? profileId : null, setMessages),
+    [profileId, apiBaseUrl, storageKey, askOpen]);
 
   const endRef = useRef<HTMLDivElement | null>(null);
 
@@ -150,7 +119,7 @@ export const AskCopilotDrawer: React.FC<AskCopilotDrawerProps> = ({
 
   useEffect(() => {
     try {
-      localStorage.setItem(storageKey, JSON.stringify(messages.slice(-30)));
+      localStorage.setItem(storageKey, serializeConversation(messages));
     } catch {
       // ignore
     }
