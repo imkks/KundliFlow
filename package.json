@@ -9,6 +9,7 @@
     "node": ">=20"
   },
   "scripts": {
+    "sources:inventory": "node packages/kb/scripts/inventory.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc -b",
