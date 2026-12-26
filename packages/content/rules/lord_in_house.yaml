@@ -1698,8 +1698,8 @@ rules:
   - id: lord.10.in.6
     kind: lord_in_house
     school: parashari
-    source: BPHS Bhavesha Phala & Dr. K.S. Charak Elements of Vedic Astrology (Ch. XVII)
-    reviewed: true
+    source: Editorial interpretation pending review (references/catalog.yaml)
+    reviewed: false
     when:
       all:
         - fact: lordship
@@ -1707,9 +1707,9 @@ rules:
           placedHouseLagna: 6
     effect:
       theme: career_status
-      polarity: supportive
+      polarity: mixed
       base_strength: 60
-      statement: 10th lord in the 6th house conquers career obstacles, excelling in administrative, judicial, medical, or defense leadership.
+      statement: The 10th lord in the 6th links career with service and competition. Skill may coexist with workplace friction or uneven rewards.
   - id: lord.10.in.7
     kind: lord_in_house
     school: parashari
@@ -1758,8 +1758,8 @@ rules:
   - id: lord.10.in.10
     kind: lord_in_house
     school: parashari
-    source: BPHS Bhavesha Phala & Dr. K.S. Charak Elements of Vedic Astrology (Ch. XVII)
-    reviewed: true
+    source: Editorial interpretation pending review (references/catalog.yaml)
+    reviewed: false
     when:
       all:
         - fact: lordship
@@ -1769,7 +1769,7 @@ rules:
       theme: career_status
       polarity: supportive
       base_strength: 70
-      statement: 10th lord in the 10th house (own house) confers supreme professional success, executive command, and an unblemished public legacy.
+      statement: The 10th lord in its own house can emphasize professional competence and responsibility. Rank and recognition depend on other factors.
   - id: lord.10.in.11
     kind: lord_in_house
     school: parashari

@@ -10,6 +10,7 @@
   },
   "scripts": {
     "sources:inventory": "node packages/kb/scripts/inventory.mjs",
+    "sources:review": "corepack pnpm --filter @astro/api exec esbuild ../../packages/kb/scripts/review.ts --platform=node --bundle --outfile=dist/review.cjs && node apps/api/dist/review.cjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc -b",

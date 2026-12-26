@@ -1,6 +1,58 @@
 version: 1
-works: []
-editions: []
-passages: []
-interpretations: []
-links: []
+works:
+  - { id: charak.elements, title: Elements of Vedic Astrology, author: K. S. Charak, school: parashari, kind: commentary }
+  - { id: bphs, title: Brihat Parashara Hora Shastra, author: Traditionally attributed to Parashara, school: parashari, kind: classical }
+editions:
+  - id: charak.elements.fourth
+    workId: charak.elements
+    edition: Fourth edition, volumes 1 and 2
+    language: English
+    access: jyotish_elements-of-vedic-astrology_k-s-charak-1.pdf
+    permission: internal_only
+passages:
+  - id: charak.xvii.10.6
+    editionId: charak.elements.fourth
+    section: Chapter XVII, Tenth Lord in Different Houses
+    locator: PDF page 291, Sixth House
+  - id: charak.xvii.10.10
+    editionId: charak.elements.fourth
+    section: Chapter XVII, Tenth Lord in Different Houses
+    locator: PDF page 291, Tenth House
+interpretations:
+  - id: career.skill
+    paraphrase: Competence in one's work can be a theme of this placement.
+    conditions: The D1 tenth lord occupies the tenth house.
+    exceptions: [This alone cannot establish executive rank or the date of a promotion.]
+  - id: career.friction
+    paraphrase: A skilled person may encounter opposition or find rewards fall short of effort.
+    conditions: The D1 tenth lord occupies the sixth house.
+    exceptions: [A specific profession cannot be inferred from this placement alone.]
+links:
+  - id: ref.charak.10.10
+    target: finding.lord.10.in.10
+    workId: charak.elements
+    passageId: charak.xvii.10.10
+    interpretationId: career.skill
+    relationship: supports
+    notes: The passage supports efficiency. The previous executive rank and reputation claims exceeded this passage. Check the scan against the edition before approval.
+  - id: ref.charak.10.6
+    target: finding.lord.10.in.6
+    workId: charak.elements
+    passageId: charak.xvii.10.6
+    interpretationId: career.friction
+    relationship: qualifies
+    notes: The passage describes opposition despite skill. It conflicts with the original unqualified success claim. Check the revised mixed interpretation.
+  - id: ref.bphs.10.10
+    target: finding.lord.10.in.10
+    workId: bphs
+    passageId: null
+    interpretationId: career.skill
+    relationship: supports
+    notes: Legacy lead only. Edition and locator unresolved.
+  - id: ref.bphs.10.6
+    target: finding.lord.10.in.6
+    workId: bphs
+    passageId: null
+    interpretationId: career.friction
+    relationship: supports
+    notes: Legacy lead only. Check wording independently of Charak.
