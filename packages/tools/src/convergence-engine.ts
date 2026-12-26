@@ -29,7 +29,7 @@ import {
 } from './rasi-dashas-and-longevity.js';
 import {
   analyzeKnRaoDashaQuirks,
-  getTransitEffectiveHousesWithRetro,
+  evaluateDoubleTransit,
   runKnRaoChecklists,
 } from './kn-rao-analysis.js';
 import { computeTajakaExtended } from './tajaka-analysis.js';
@@ -662,7 +662,7 @@ export interface DomainConvergenceReport {
     summary: string;
   };
   transitGate: {
-    verdict: 'Open' | 'Partial' | 'Blocked';
+    verdict: 'Open' | 'Partial' | 'Blocked' | 'Unavailable';
     doubleTransitActive: boolean;
     savGateBlocked: boolean;
     summary: string;
@@ -781,29 +781,14 @@ export async function buildForwardTimeline(
       : addMonthsIso(refIso, spec.spanMonths);
 
   if (opts.targetYear && spec.horizon !== 'micro') {
-    const refYear = Number(refIso.slice(0, 4));
     const yrStart = `${opts.targetYear}-01-01`;
     const yrEnd = `${opts.targetYear}-12-31`;
     if (spec.horizon === 'multi_year') {
-      if (opts.targetYear > refYear) {
-        fromIso = yrStart;
-        toIso = addMonthsIso(fromIso, spec.spanMonths);
-      } else if (yrEnd > toIso) {
-        toIso = yrEnd;
-      }
-      const maxEnd = addMonthsIso(fromIso, 84);
-      if (toIso > maxEnd) toIso = maxEnd;
+      fromIso = yrStart;
+      toIso = addDaysIso(addMonthsIso(fromIso, spec.spanMonths), -1);
     } else if (spec.horizon === 'annual') {
-      if (opts.targetYear > refYear) {
-        // Strictly future target year (e.g. "next year" / "2027"): anchor directly on full calendar year Q1..Q4
-        fromIso = yrStart;
-        toIso = yrEnd;
-      } else {
-        if (yrStart < fromIso) fromIso = yrStart;
-        if (yrEnd > toIso) toIso = yrEnd;
-        const maxEnd = addMonthsIso(fromIso, 30);
-        if (toIso > maxEnd) toIso = maxEnd;
-      }
+      fromIso = yrStart;
+      toIso = yrEnd;
     }
   }
 
@@ -857,17 +842,17 @@ export async function buildForwardTimeline(
   for (const m of vim.periods) {
     const mStart = m.startDateIso.slice(0, 10);
     const mEnd = m.endDateIso.slice(0, 10);
-    if (mStart <= refIso && mEnd >= refIso) {
+    if (mStart <= refIso && mEnd > refIso) {
       const mdLord = m.lord.toLowerCase() as PlanetId;
       const tripod = evaluateRathTripodAndDrekkana(natal, mdLord);
       const activeAdIdx = (m.subPeriods ?? []).findIndex(
-        (a) => a.startDateIso.slice(0, 10) <= refIso && a.endDateIso.slice(0, 10) >= refIso,
+        (a) => a.startDateIso.slice(0, 10) <= refIso && a.endDateIso.slice(0, 10) > refIso,
       );
       const activeAd = activeAdIdx >= 0 ? m.subPeriods![activeAdIdx]! : null;
       const adStart = activeAd ? activeAd.startDateIso.slice(0, 10) : mStart;
       const adEnd = activeAd ? activeAd.endDateIso.slice(0, 10) : mEnd;
       const activePd = activeAd?.subPeriods?.find(
-        (p) => p.startDateIso.slice(0, 10) <= refIso && p.endDateIso.slice(0, 10) >= refIso,
+        (p) => p.startDateIso.slice(0, 10) <= refIso && p.endDateIso.slice(0, 10) > refIso,
       );
       currentAnchor = `Active ${mdLord}${activeAd ? `-${activeAd.lord}` : ''}${activePd ? `-${activePd.lord}` : ''} (MD peak ${tripod.mdDrekkanaTiming}; AD ${adStart}..${adEnd}${
         activePd ? `; PD ends ${activePd.endDateIso.slice(0, 10)}` : ''
@@ -897,14 +882,14 @@ export async function buildForwardTimeline(
     dateIso: string,
   ): { mahaLord: PlanetId; antarLord: PlanetId; pratyantarLord?: PlanetId } | null => {
     for (const m of vim.periods) {
-      if (m.startDateIso.slice(0, 10) <= dateIso && m.endDateIso.slice(0, 10) >= dateIso) {
+      if (m.startDateIso.slice(0, 10) <= dateIso && m.endDateIso.slice(0, 10) > dateIso) {
         const mdLord = m.lord.toLowerCase() as PlanetId;
         const activeAd = (m.subPeriods ?? []).find(
-          (a) => a.startDateIso.slice(0, 10) <= dateIso && a.endDateIso.slice(0, 10) >= dateIso,
+          (a) => a.startDateIso.slice(0, 10) <= dateIso && a.endDateIso.slice(0, 10) > dateIso,
         );
         const adLord = (activeAd?.lord.toLowerCase() as PlanetId | undefined) ?? mdLord;
         const activePd = activeAd?.subPeriods?.find(
-          (p) => p.startDateIso.slice(0, 10) <= dateIso && p.endDateIso.slice(0, 10) >= dateIso,
+          (p) => p.startDateIso.slice(0, 10) <= dateIso && p.endDateIso.slice(0, 10) > dateIso,
         );
         const pdLord = activePd ? (activePd.lord.toLowerCase() as PlanetId) : undefined;
         return { mahaLord: mdLord, antarLord: adLord, pratyantarLord: pdLord };
@@ -972,7 +957,7 @@ export async function buildForwardTimeline(
       const mdLord = m.lord.toLowerCase() as PlanetId;
       for (const a of m.subPeriods ?? []) {
         const aStart = a.startDateIso.slice(0, 10);
-        const aEnd = a.endDateIso.slice(0, 10);
+        const aEnd = addDaysIso(a.endDateIso, -1);
         if (aEnd < fromIso || aStart > toIso) continue;
         const clampedStart = aStart < fromIso ? fromIso : aStart;
         const clampedEnd = aEnd > toIso ? toIso : aEnd;
@@ -999,7 +984,6 @@ export async function buildForwardTimeline(
     }
   } else {
     // 'pd_tactical' (quarter/half_year) or 'pd_quarterly' (annual): Level-3 PD (or Level-2 fallback)
-    const clampToSpan = spec.granularity === 'pd_tactical';
     let prevMdLord = '';
     let prevAdKey = '';
     for (const m of vim.periods) {
@@ -1007,7 +991,7 @@ export async function buildForwardTimeline(
       const mdLord = m.lord.toLowerCase() as PlanetId;
       for (const a of m.subPeriods ?? []) {
         const aStart = a.startDateIso.slice(0, 10);
-        const aEnd = a.endDateIso.slice(0, 10);
+        const aEnd = addDaysIso(a.endDateIso, -1);
         if (aEnd < fromIso || aStart > toIso) continue;
         const adLord = a.lord.toLowerCase() as PlanetId;
         const adKey = `${mdLord}-${adLord}-${aStart}`;
@@ -1015,10 +999,10 @@ export async function buildForwardTimeline(
         if (a.subPeriods && a.subPeriods.length > 0) {
           for (const pr of a.subPeriods) {
             const pStart = pr.startDateIso.slice(0, 10);
-            const pEnd = pr.endDateIso.slice(0, 10);
+            const pEnd = addDaysIso(pr.endDateIso, -1);
             if (pEnd < fromIso || pStart > toIso) continue;
-            const sStart = clampToSpan && pStart < fromIso ? fromIso : pStart;
-            const sEnd = clampToSpan && pEnd > toIso ? toIso : pEnd;
+            const sStart = pStart < fromIso ? fromIso : pStart;
+            const sEnd = pEnd > toIso ? toIso : pEnd;
             const pdLord = pr.lord.toLowerCase() as PlanetId;
             const isMdTransition = prevMdLord !== '' && prevMdLord !== mdLord;
             const isAdTransition = prevAdKey !== '' && prevAdKey !== adKey;
@@ -1040,8 +1024,8 @@ export async function buildForwardTimeline(
             });
           }
         } else {
-          const sStart = clampToSpan && aStart < fromIso ? fromIso : aStart;
-          const sEnd = clampToSpan && aEnd > toIso ? toIso : aEnd;
+          const sStart = aStart < fromIso ? fromIso : aStart;
+          const sEnd = aEnd > toIso ? toIso : aEnd;
           const isMdTransition = prevMdLord !== '' && prevMdLord !== mdLord;
           const isAdTransition = prevAdKey !== '' && prevAdKey !== adKey;
           prevMdLord = mdLord;
@@ -1130,7 +1114,7 @@ export async function buildForwardTimeline(
     const adHits = adHouses.filter((h) => targetHouseSet.has(h));
     const pdHits = pdHouses.filter((h) => targetHouseSet.has(h));
     const activatedHouses = Array.from(
-      new Set([...mdHits, ...adHits, ...pdHits, ...adStarHits, ...pdStarHits]),
+      new Set([...mdHits, ...adHits, ...pdHits, ...mdStarHits, ...adStarHits, ...pdStarHits]),
     );
 
     const mdHouse = natal.grahas[s.mahaLord].houses.houseFromLagna;
@@ -1140,47 +1124,19 @@ export async function buildForwardTimeline(
 
     // Real future slow-mover transit evaluation at slice midpoint!
     const snap = engineSession.getSlowTransitAtDateSync(mid);
-    let jupHits = false;
-    let satHits = false;
-    let jupSav = 28;
-    let satSav = 28;
-    let jupBav = 4;
-    let satBav = 4;
-    let transitNote = 'Transit baseline';
-    if (snap) {
-      jupHits = getTransitEffectiveHousesWithRetro('jupiter', snap.jupiter.houseFromLagna, snap.jupiter.retrograde).some((h) =>
-        targetAndLordHouses.has(h),
-      );
-      satHits = getTransitEffectiveHousesWithRetro('saturn', snap.saturn.houseFromLagna, snap.saturn.retrograde).some((h) =>
-        targetAndLordHouses.has(h),
-      );
-      jupSav = snap.jupiter.sav;
-      satSav = snap.saturn.sav;
-      jupBav = snap.jupiter.bav;
-      satBav = snap.saturn.bav;
-      transitNote = `Jup ${snap.jupiter.sign}(H${snap.jupiter.houseFromLagna},SAV ${jupSav},BAV ${jupBav}${snap.jupiter.retrograde ? 'R' : ''}) + Sat ${snap.saturn.sign}(H${snap.saturn.houseFromLagna},SAV ${satSav},BAV ${satBav}${snap.saturn.retrograde ? 'R' : ''})`;
-    } else {
-      const jTr = ws.getFact('transit.jupiter');
-      const sTr = ws.getFact('transit.saturn');
-      jupHits = jTr
-        ? getTransitEffectiveHousesWithRetro('jupiter', Number(jTr.args.houseFromLagna ?? 1), Boolean(jTr.args.retrograde)).some((h) =>
-            targetAndLordHouses.has(h),
-          )
-        : false;
-      satHits = sTr
-        ? getTransitEffectiveHousesWithRetro('saturn', Number(sTr.args.houseFromLagna ?? 1), Boolean(sTr.args.retrograde)).some((h) =>
-            targetAndLordHouses.has(h),
-          )
-        : false;
-      jupSav = jTr ? Number(jTr.args.bindus ?? 28) : 28;
-      satSav = sTr ? Number(sTr.args.bindus ?? 28) : 28;
-    }
-
-    const savGateBlocked = jupSav < 25 || satSav < 25;
-    const doubleTransitActive = jupHits && satHits && !savGateBlocked;
-    const exactHitInSlice = precisionHits.find(
-      (eh) => eh.exactDateIso >= s.startUtc && eh.exactDateIso <= s.endUtc,
-    );
+    const { jupHits, satHits, savGateBlocked, doubleTransitActive } = evaluateDoubleTransit(targetAndLordHouses, snap);
+    const jupBav = snap?.jupiter.bav ?? 4;
+    const satBav = snap?.saturn.bav ?? 4;
+    const transitNote = snap
+      ? `Midpoint ${mid}: Jup ${snap.jupiter.sign}(H${snap.jupiter.houseFromLagna},SAV ${snap.jupiter.sav},BAV ${jupBav}${snap.jupiter.retrograde ? 'R' : ''}) + Sat ${snap.saturn.sign}(H${snap.saturn.houseFromLagna},SAV ${snap.saturn.sav},BAV ${satBav}${snap.saturn.retrograde ? 'R' : ''})`
+      : 'Midpoint transits unavailable';
+    // A close pass can mark a change in emphasis. Its direction depends on the chart.
+    const exactHitInSlice = precisionHits.find((hit) => {
+      if (hit.exactDateIso < s.startUtc || hit.exactDateIso > s.endUtc) return false;
+      const target = hit.targetPoint as PlanetId;
+      return targetHouseSet.has(hit.houseFromLagna) ||
+        (PLANET_IDS.includes(target) && planetHouses(target).some((h) => targetHouseSet.has(h)));
+    });
 
     // Cross-system dasha convergence at slice midpoint
     const activeLord = s.pratyantarLord ?? s.antarLord;
@@ -1200,7 +1156,6 @@ export async function buildForwardTimeline(
     if (jupBav >= 5 && jupHits) score += 4;
     if (satBav >= 5 && satHits) score += 4;
     if ((jupHits && jupBav <= 2) || (satHits && satBav <= 2)) score -= 5;
-    if (exactHitInSlice) score += 8;
     if (savGateBlocked) score -= 12;
     if (axis.harmony === 'harmonious') score += 8;
     if (axis.harmony === 'challenging') score -= 10;
@@ -1223,19 +1178,19 @@ export async function buildForwardTimeline(
     if (doubleTransitActive) engines.push('Double Transit OPEN');
     else if (jupHits || satHits) engines.push(`${jupHits ? 'Jupiter' : 'Saturn'} transit aspect`);
     if (exactHitInSlice) {
-      engines.push(`Exact ${exactHitInSlice.transitPlanet}->${exactHitInSlice.targetPoint} (${exactHitInSlice.minOrbDeg}°)`);
+      engines.push(`Contact ${exactHitInSlice.exactDateIso} ${exactHitInSlice.transitPlanet}->${exactHitInSlice.targetPoint} (${exactHitInSlice.minOrbDeg}°)`);
     }
     if (rasiMatch) engines.push(`${contract.targetVarga} Narayana(${rasiMatch.sign})`);
     if (yogMatch) engines.push(`Yogini(${yogMatch.name})`);
 
     if (promiseCeilingApplied) brakes.push('Natal promise ceiling (<40)');
-    if (savGateBlocked) brakes.push(`low transit SAV (${Math.min(jupSav, satSav)}<25)`);
+    if (savGateBlocked && snap) brakes.push(`low transit SAV (${Math.min(snap.jupiter.sav, snap.saturn.sav)}<25)`);
     if (axis.harmony === 'challenging') brakes.push(`MD-AD ${axis.axisLabel} ${axis.category}`);
     if (quirks.flags.length > 0) brakes.push(quirks.flags[0]!.slice(0, 48));
     if (activatedHouses.length === 0) brakes.push('indirect Dasha link');
 
     let phaseTag: ForwardTimelinePhase['phaseTag'] =
-      score >= 70 && !savGateBlocked && (doubleTransitActive || Boolean(rasiMatch) || adHits.length + pdHits.length >= 2)
+      snap && score >= 70 && !savGateBlocked && (doubleTransitActive || Boolean(rasiMatch) || adHits.length + pdHits.length >= 2)
         ? 'Peak Window'
         : s.isAdTransition || Boolean(s.hasIngress)
         ? 'Inflection'
@@ -1253,7 +1208,7 @@ export async function buildForwardTimeline(
         : activatedHouses.length >= 1 || jupHits || satHits
         ? 'Moderate'
         : 'Conditional';
-    if (promiseCeilingApplied) {
+    if (promiseCeilingApplied || !snap) {
       conviction = 'Conditional';
     }
 
@@ -1886,25 +1841,21 @@ export async function computeDomainConvergenceMatrix(
     const l = SIGN_LORDS[(lagnaIdx + h - 1) % 12]!;
     targetAndLordHouses.add(natal.grahas[l].houses.houseFromLagna);
   }
-  const jupHits = jupTr
-    ? getTransitEffectiveHousesWithRetro('jupiter', Number(jupTr.args.houseFromLagna ?? 1), Boolean(jupTr.args.retrograde)).some((h) =>
-        targetAndLordHouses.has(h),
-      )
-    : false;
-  const satHits = satTr
-    ? getTransitEffectiveHousesWithRetro('saturn', Number(satTr.args.houseFromLagna ?? 1), Boolean(satTr.args.retrograde)).some((h) =>
-        targetAndLordHouses.has(h),
-      )
-    : false;
-  const jupSav = jupTr ? Number(jupTr.args.bindus ?? 28) : 28;
-  const satSav = satTr ? Number(satTr.args.bindus ?? 28) : 28;
-  const savGateBlocked = jupSav < 25 || satSav < 25;
-  const doubleTransitActive = jupHits && satHits && !savGateBlocked;
-  const transitVerdict: DomainConvergenceReport['transitGate']['verdict'] = doubleTransitActive
-    ? 'Open'
-    : (jupHits || satHits) && !savGateBlocked
-    ? 'Partial'
-    : 'Blocked';
+  // transit.*.bindus is the individual planet's BAV. Look up the sign total in the natal SAV table.
+  const currentState = (fact: typeof jupTr) => {
+    if (!fact) return null;
+    const signIndex = SIGN_IDS.findIndex((s) => s === fact.args.sign);
+    const sav = av.sarva[signIndex];
+    if (sav === undefined) return null;
+    return { houseFromLagna: Number(fact.args.houseFromLagna), retrograde: !!fact.args.retrograde, sav };
+  };
+  const jupiter = currentState(jupTr);
+  const saturn = currentState(satTr);
+  const sky = jupiter && saturn ? { jupiter, saturn } : null;
+  const { jupHits, satHits, savGateBlocked, doubleTransitActive } = evaluateDoubleTransit(targetAndLordHouses, sky);
+  const transitVerdict: DomainConvergenceReport['transitGate']['verdict'] = !sky
+    ? 'Unavailable'
+    : doubleTransitActive ? 'Open' : (jupHits || satHits) && !savGateBlocked ? 'Partial' : 'Blocked';
 
   // --- Layer 4: Annual Dual-School Varshaphal + Tri-Pataki + Dwi-Janma (when timing/year requested) ---
   let annualConfirmation: DomainConvergenceReport['annualConfirmation'];
@@ -2020,15 +1971,15 @@ export async function computeDomainConvergenceMatrix(
       alignedSystems,
       totalSystems: 3,
       details: dashaDetails,
-      summary: `Multi-Dasha Convergence: ${dashaVerdict} (${alignedSystems}/3 systems aligned). ${dashaDetails.join(' | ')}.`,
+      summary: `Current Multi-Dasha Convergence (${refIso}): ${dashaVerdict} (${alignedSystems}/3 systems aligned). ${dashaDetails.join(' | ')}.`,
     },
     transitGate: {
       verdict: transitVerdict,
       doubleTransitActive,
       savGateBlocked,
-      summary: `Transit Gate: ${transitVerdict} (Jupiter hits=${jupHits}, Saturn hits=${satHits}, Double Transit=${doubleTransitActive}${
-        savGateBlocked ? `, SAV<25 dampening: Jup=${jupSav}/Sat=${satSav}` : ''
-      }).`,
+      summary: sky
+        ? `Current transits (${refIso}): ${transitVerdict}. Jupiter hits=${jupHits} (SAV ${sky.jupiter.sav}), Saturn hits=${satHits} (SAV ${sky.saturn.sav}).`
+        : 'Current transit data unavailable. Do not infer support or obstruction.',
     },
     annualConfirmation,
     threePlaneSummary,

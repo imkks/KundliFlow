@@ -70,7 +70,7 @@ import {
   analyzeKnRaoDashaQuirks,
   analyzePoliticalCareer,
   diagnoseAstroPsychology,
-  getTransitEffectiveHousesWithRetro,
+  evaluateDoubleTransit,
   runKnRaoChecklists,
 } from './kn-rao-analysis.js';
 import {
@@ -354,64 +354,40 @@ export class ToolServer {
   }
 
   window_scan(theme: string, fromIso?: string, toIso?: string): ToolResult {
-    const from = fromIso ?? new Date().toISOString().slice(0, 10);
-    const toDate = new Date(Date.now() + 365 * 86400 * 1000).toISOString().slice(0, 10);
-    const to = toIso ?? toDate;
+    const from = (fromIso ?? new Date().toISOString()).slice(0, 10);
+    const startMs = Date.parse(from);
+    if (!Number.isFinite(startMs)) return this.paginate([]);
+    const to = (toIso ?? new Date(startMs + 365 * 86400000).toISOString()).slice(0, 10);
+    if (!Number.isFinite(Date.parse(to)) || to < from) return this.paginate([]);
 
-    // Identify target houses for the theme or topic
-    const targetHouses = new Set<number>();
-    if (this.activeTopic && (this.activeTopic.themes.includes(theme) || this.activeTopic.id === theme)) {
-      this.activeTopic.timing.activate_houses.forEach((h) => targetHouses.add(h));
-    } else {
+    // A model can call window_scan directly without first opening a topic.
+    const topic = this.kb.getTopic(theme) ?? (this.activeTopic?.themes.includes(theme) ? this.activeTopic : null);
+    const targetHouses = new Set<number>(topic?.timing.activate_houses);
+    if (!topic) {
       for (let h = 1; h <= 12; h++) {
         const hThemes = HOUSE_DEFAULT_THEMES[h as HouseNumber] ?? [];
         if ((hThemes as readonly string[]).includes(theme)) targetHouses.add(h);
       }
     }
-    if (targetHouses.size === 0) targetHouses.add(1);
+    if (!targetHouses.size) return this.paginate([]);
 
     const spanDays = Math.max(1, (Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86400000);
-    const levelClause = spanDays > 540 ? 'level = 2' : 'level >= 2';
+    const levelClause = spanDays > 540 ? 'p.level = 2' : 'p.level >= 2';
     const periodRows = this.ws.db
-      .prepare(`SELECT * FROM period WHERE ${levelClause} AND end_utc >= ? AND start_utc <= ? ORDER BY start_utc ASC LIMIT 80`)
+      .prepare(`SELECT p.*, parent.lord AS parent_lord FROM period p
+        LEFT JOIN period parent ON parent.id = p.parent_id
+        WHERE ${levelClause} AND p.end_utc > ? AND p.start_utc <= ? ORDER BY p.start_utc ASC LIMIT 80`)
       .all(from, to) as any[];
 
-    const yoginiPeriods = this.engineSession ? this.engineSession.getYogini().periods : [];
-    const charaPeriods = this.engineSession ? this.engineSession.getChara().periods : [];
-    const jupTr = this.ws.getFact('transit.jupiter');
-    const satTr = this.ws.getFact('transit.saturn');
-
-    // Classical Double Transit Law + K.N. Rao Retrograde Extension & SAV Gate (r_19 Sec. 2.1):
-    // Jupiter (1,5,7,9) AND Saturn (1,3,7,10) simultaneously aspect or occupy any target house OR its lord;
-    // when retrograde, planet ALSO acts & aspects from the previous sign. SAV < 25 gates/dampens delivery.
+    const yoginiPeriods = this.engineSession?.getYogini().periods ?? [];
+    const charaPeriods = this.engineSession?.getChara().periods ?? [];
+    // A transit can activate the target house or the natal placement of its lord.
     const targetAndLordHouses = new Set<number>(targetHouses);
     for (const h of targetHouses) {
       const lordFact = this.ws.getFact(`lord.house${h}`);
       const placedH = Number(lordFact?.args.placedHouseLagna ?? 0);
       if (placedH >= 1 && placedH <= 12) targetAndLordHouses.add(placedH);
     }
-    const jupRetro = Boolean(jupTr?.args.retrograde);
-    const satRetro = Boolean(satTr?.args.retrograde);
-    const jupHits = jupTr
-      ? getTransitEffectiveHousesWithRetro('jupiter', Number(jupTr.args.houseFromLagna ?? 1), jupRetro).some((h) =>
-          targetAndLordHouses.has(h),
-        )
-      : false;
-    const satHits = satTr
-      ? getTransitEffectiveHousesWithRetro('saturn', Number(satTr.args.houseFromLagna ?? 1), satRetro).some((h) =>
-          targetAndLordHouses.has(h),
-        )
-      : false;
-    const jupSav = jupTr ? Number(jupTr.args.bindus ?? 28) : 28;
-    const satSav = satTr ? Number(satTr.args.bindus ?? 28) : 28;
-    const lowSavGateBlocked = jupSav < 25 || satSav < 25;
-    const doubleTransitActive = jupHits && satHits && !lowSavGateBlocked;
-
-    const currentMaha = this.ws.getFact('dasha.current.maha');
-    const currentMahaLord = currentMaha ? String(currentMaha.value).toLowerCase() : null;
-    const currentMahaHouse = currentMahaLord
-      ? Number(this.ws.getFact(`placement.${currentMahaLord}`)?.args.house ?? 0)
-      : 0;
 
     const windows: TimingWindow[] = [];
 
@@ -425,52 +401,27 @@ export class ToolServer {
         .filter(Boolean);
 
       const activated = Array.from(new Set([placedHouse, ...ownedHouses])).filter((h) => targetHouses.has(h));
-      const tr = this.ws.getFact(`transit.${lord}`);
-      const trHouse = tr ? Number(tr.args.houseFromLagna ?? 0) : 0;
-      const trBindus = tr ? Number(tr.args.bindus ?? 28) : 28;
-
-      // Per-window future Jupiter + Saturn Double Transit evaluation (uses real midpoint ephemeris when available)
-      const pStart = String(p.start_utc).slice(0, 10);
-      const pEnd = String(p.end_utc).slice(0, 10);
-      const sMs = Date.parse(`${pStart}T12:00:00Z`);
-      const eMs = Date.parse(`${pEnd}T12:00:00Z`);
-      const midIso =
-        Number.isFinite(sMs) && Number.isFinite(eMs)
-          ? new Date(Math.floor((sMs + eMs) / 2)).toISOString().slice(0, 10)
-          : pStart;
-      const midSnap = this.engineSession?.getSlowTransitAtDateSync(midIso) ?? null;
-
-      let winDoubleTransit = doubleTransitActive;
-      let winSavBlocked = lowSavGateBlocked;
-      let midTransitNote = '';
-      if (midSnap) {
-        const mJupHits = getTransitEffectiveHousesWithRetro(
-          'jupiter',
-          midSnap.jupiter.houseFromLagna,
-          midSnap.jupiter.retrograde,
-        ).some((h) => targetAndLordHouses.has(h));
-        const mSatHits = getTransitEffectiveHousesWithRetro(
-          'saturn',
-          midSnap.saturn.houseFromLagna,
-          midSnap.saturn.retrograde,
-        ).some((h) => targetAndLordHouses.has(h));
-        winSavBlocked = midSnap.jupiter.sav < 25 || midSnap.saturn.sav < 25;
-        winDoubleTransit = mJupHits && mSatHits && !winSavBlocked;
-        midTransitNote = `, sky: Jup ${midSnap.jupiter.sign}(H${midSnap.jupiter.houseFromLagna},SAV ${midSnap.jupiter.sav}) + Sat ${midSnap.saturn.sign}(H${midSnap.saturn.houseFromLagna},SAV ${midSnap.saturn.sav})`;
-      }
+      // Adjacent dashas share a transition date. Show inclusive days within the requested range.
+      const pStart = p.start_utc < from ? from : p.start_utc;
+      const lastDay = new Date(Date.parse(p.end_utc) - 86400000).toISOString().slice(0, 10);
+      const pEnd = lastDay > to ? to : lastDay;
+      if (pEnd < pStart) continue;
+      const midIso = new Date((Date.parse(pStart) + Date.parse(pEnd)) / 2).toISOString().slice(0, 10);
+      const sky = this.engineSession?.getSlowTransitAtDateSync(midIso);
+      const { doubleTransitActive, savGateBlocked } = evaluateDoubleTransit(targetAndLordHouses, sky);
+      const midTransitNote = sky
+        ? `, ${midIso} sky: Jup ${sky.jupiter.sign}(H${sky.jupiter.houseFromLagna},SAV ${sky.jupiter.sav}) + Sat ${sky.saturn.sign}(H${sky.saturn.houseFromLagna},SAV ${sky.saturn.sav})`
+        : ', midpoint transits unavailable';
 
       let score = activated.length * 25;
-      if (targetHouses.has(trHouse)) score += 15;
-      if (trBindus >= 30) score += 10;
       if (p.level === 2) score += 5;
-      if (winDoubleTransit) score += 16;
-      if (winSavBlocked) score -= 10;
+      if (doubleTransitActive) score += 16;
+      if (savGateBlocked) score -= 10;
 
-      // MD-AD Angular Resonance (Sambandha: 5/9 harmony vs 6/8 Shadashtaka / 2/12 drain)
-      const axis =
-        p.level === 2 && currentMahaHouse >= 1
-          ? analyzeDashaAngularRelation(currentMahaHouse, placedHouse)
-          : null;
+      const mahaHouse = p.level === 2 && p.parent_lord
+        ? Number(this.ws.getFact(`placement.${p.parent_lord}`)?.args.house ?? 0)
+        : 0;
+      const axis = mahaHouse >= 1 ? analyzeDashaAngularRelation(mahaHouse, placedHouse) : null;
       if (axis?.harmony === 'harmonious') score += 8;
       if (axis?.harmony === 'challenging') score -= 6;
 
@@ -487,18 +438,18 @@ export class ToolServer {
       const convNotes: string[] = [];
       if (yogMatch) convNotes.push(`Yogini=${yogMatch.name}`);
       if (charaMatch) convNotes.push(`Chara=${charaMatch.sign}`);
-      if (winDoubleTransit) convNotes.push('DoubleTransit(Jup+Sat Drishti)');
-      if (winSavBlocked) convNotes.push('SAV<25 brake');
+      if (doubleTransitActive) convNotes.push('DoubleTransit(Jup+Sat Drishti)');
+      if (savGateBlocked) convNotes.push('SAV<25 brake');
       if (axis) convNotes.push(`MD-AD ${axis.axisLabel}(${axis.category})`);
 
       const reason = `L${p.level} ${lord} (${pStart}..${pEnd}) activates H[${activated.join(',') || 'none'}]${
-        midTransitNote || (tr ? `, transit H${trHouse} (${trBindus} bindus)` : '')
+        midTransitNote
       }${convNotes.length > 0 ? ` [${convNotes.join(', ')}]` : ''}`;
 
       windows.push({
-        id: p.id,
-        startUtc: p.start_utc,
-        endUtc: p.end_utc,
+        id: `scan.${p.id}.${pStart}.${pEnd}`,
+        startUtc: pStart,
+        endUtc: pEnd,
         lord,
         level: p.level,
         score,

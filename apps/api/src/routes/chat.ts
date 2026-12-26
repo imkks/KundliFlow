@@ -622,12 +622,24 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
         // 1) Obvious 3-regex fast-gate (greetings, crisis guardrail, other-person guardrail -> 0ms, $0)
         // 2) ONE cheap LLM router call for everything else (uses ANTHROPIC_ROUTER_MODEL / LLM_ROUTER_MODEL if set)
         const routerLlm = getRouterLlmClient ? getRouterLlmClient() : primaryLlm;
+        // Resolve relative dates in the same zone used by EngineSession.getMuhurta.
+        const requestTime = new Date(reqStartedAt);
+        let referenceDateIso = requestTime.toISOString().slice(0, 10);
+        const tzId = level1Data.natal?.time?.tzId;
+        if (tzId) {
+          try {
+            referenceDateIso = new Intl.DateTimeFormat('sv-SE', { timeZone: tzId }).format(requestTime);
+          } catch {
+            // Older client-supplied charts may lack a valid IANA zone. Keep UTC.
+          }
+        }
         const historySnippet = storedHistory
           .slice(-4)
           .map((m) => `${m.role === 'user' ? 'U' : 'A'}: ${m.content.slice(0, 140)}`)
           .join('\n');
         const routed = await routeQueryWithLlm(question, {
           llm: routerLlm,
+          referenceDateIso,
           kb,
           threadMemory,
           historySnippet: historySnippet || undefined,
@@ -855,7 +867,7 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
           const transitCacheKey = persistProfileId
             ? `${persistProfileId}:${profileBundleVersion}:${lagnaIdx}:${moonIdx}:${ayanamsaId}:${transitBucket}`
             : null;
-          let liveTransits = level1Data.transits ?? null;
+          let liveTransits = null;
           try {
             liveEphemeris = await ctx.getServerEphemeris();
             const cachedTr = transitCacheKey ? transitBucketCache.get(transitCacheKey) : undefined;
@@ -886,11 +898,13 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
               }
             }
           } catch {
-            // Fallback to snapshot transits only if ephemeris fails
+            // The profile snapshot can be years old. Leave live transit facts absent.
           }
 
           // Profile LRU Cache keyed by (persistProfileId, bundleVersion, transitBucket)
-          const wsCacheKey = persistProfileId ? `${persistProfileId}:${profileBundleVersion}:${transitBucket}` : null;
+          const wsCacheKey = persistProfileId && liveTransits
+            ? `${persistProfileId}:${profileBundleVersion}:${referenceDateIso}:${transitBucket}`
+            : null;
           const cachedWs = wsCacheKey ? getCachedWorkspace(wsCacheKey) : undefined;
           if (cachedWs) {
             ws = cachedWs.ws;
@@ -904,6 +918,7 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
               dashas: level1Data.dashas ?? null,
               transits: liveTransits,
               avasthas: level1Data.avasthas ?? null,
+              options: { referenceDateIso },
             });
             findings = evaluateRules(ws, rules, {
               strengthConfig,
@@ -944,6 +959,7 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
 
         const result: AskResult = await runAgentQuery({
             question,
+            referenceDateIso,
             history,
             threadMemory,
             precomputedRoute: preRoute,

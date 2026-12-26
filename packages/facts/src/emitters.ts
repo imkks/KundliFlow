@@ -452,7 +452,8 @@ export function emitChartFacts(input: ChartWorkspaceInput): ChartFactSet {
           endUtc: node.endDateIso,
         });
 
-        if (refIso >= node.startDateIso && refIso <= node.endDateIso) {
+        // Vimshottari nodes share an end/start date. On that day the new lord is active.
+        if (refIso >= node.startDateIso && refIso < node.endDateIso) {
           const levelName = node.level === 1 ? 'maha' : node.level === 2 ? 'antar' : 'pratyantar';
           const lordDetail = natal.grahas[node.lord];
           facts.push({
