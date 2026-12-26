@@ -30,7 +30,11 @@ function confidenceCeiling(answer: ComposedAnswer, options: VerifierOptions) {
   const selected = new Set(answer.timing.map((window) => window.windowId));
   const grades = reports.flatMap((report) => {
     const phases = report.forwardTimeline?.phases.filter((p) => selected.has(p.id)) ?? [];
-    if (report.assessment && phases.length) return phases.map((p) => p.conviction);
+    if (report.assessment && selected.size && report.skillId === options.primarySkillId) {
+      // A carried window can be discussed but cannot inherit today's confidence.
+      if (phases.length !== selected.size) return ['Conditional'];
+      return phases.map((p) => p.conviction);
+    }
     return [report.confidenceGrade, ...phases.map((p) => p.conviction)];
   });
   if (time === 'unknown' || (options.engineSession && !options.engineSession.natal.lagna) || grades.includes('Conditional')) return 'Conditional';
@@ -45,6 +49,12 @@ const CITATION_MARKERS = [
   /\b(?:BPHS|Brihat Parashara Hora Shastra|K\.?\s*S\.?\s*Charak|Phaladeepika|Saravali|Brihat Jataka)\b.{0,40}\b(?:notes?|states?|says?|teaches?|confirms?|describes?|predicts?|explains?)\b/i,
   /\b(?:according to|as per|quoted (?:in|from)|source:)\s+(?:the |Dr\.? )?(?:BPHS|Brihat|Charak|K\.?\s*S\.?|Phaladeepika|Saravali|Jaimini Sutras)/i,
   /https?:\/\/|\bverified (?:passage|citation)\b/i,
+];
+
+const CAREER_OUTCOMES = [
+  /\b(?:you(?:['’]ll| will)|you (?:are|seem) (?:certain|guaranteed|likely) to|expect to)\s+(?:definitely\s+)?(?:switch (?:jobs|companies)|change (?:jobs|employers)|(?:get|be) promoted)\b/i,
+  /\b(?:you(?:['’]ll| will| are likely to)|expect to)\s+(?:definitely\s+)?(?:get|receive|secure|land) (?:a |an |the )?(?:promotion|(?:job )?offer|new job)\b/i,
+  /\b(?:promotion|job (?:change|offer|switch)) (?:is (?:certain|guaranteed|likely|assured)|will happen)\b/i,
 ];
 
 const PERSONAL_CHART_REF_RE =
@@ -377,19 +387,32 @@ export function verifyComposedAnswer(
   const career = options.convergenceReports?.find((r) => r.assessment && r.skillId === skill);
   const selected = new Set(answer.timing.map((t) => t.windowId));
   if (career) {
-    if (answer.timing.length > 2) errors.push('Choose at most two career windows.');
-    if (/\b(?:you(?:['’]ll| will)|you (?:are|seem) (?:certain|guaranteed|likely) to|expect to)\s+(?:definitely\s+)?(?:switch (?:jobs|companies)|change (?:jobs|employers)|(?:get|be) promoted|(?:get|receive|secure|land) (?:a |an |the )?(?:promotion|(?:job )?offer|new job))\b|\b(?:promotion|job (?:change|offer|switch)) (?:is (?:certain|guaranteed|likely|assured)|will happen)\b|\b\d+(?:\.\d+)?\s*%\s*(?:chance|probability)/i.test(narrativeText)) {
+    if (answer.timing.length > 2 || answer.timing.length !== selected.size) {
+      errors.push('Choose at most two distinct career windows.');
+    }
+    const unstable = career.assessment?.signals.some((s) => s.family === 'division' && s.status === 'unstable');
+    if (unstable && answer.because.some((b) => b.facts?.some((f) => f.varga?.toUpperCase() === 'D10' &&
+        (f.house || f.lordOfHouse)))) errors.push('Unstable D10 ascendant. Use only the sign at the supplied time.');
+    if (CAREER_OUTCOMES.some((re) => re.test(narrativeText))) {
       errors.push('Career activity cannot predict a specific promotion, employer change or probability. Explain alternatives.');
     }
     for (const tw of answer.timing) {
       const phase = career.forwardTimeline?.phases.find((p) => p.id === tw.windowId);
       const carried = scannedWindows.some((w) => w.id === tw.windowId && w.reason === 'Previously computed window');
-      if ((!phase && !carried) || phase?.assessment?.withholdTiming) errors.push('Use only eligible career phases for timing.');
-      if (phase?.conviction !== 'High' && /\b(peak|guaranteed|certain success)\b/i.test(narrativeText)) {
+      if ((!phase && !carried) || phase?.assessment?.withholdTiming ||
+          (phase && (tw.startUtc !== phase.startUtc || tw.endUtc !== phase.endUtc)) ||
+          (options.requestedRange && (tw.startUtc < options.requestedRange.from || tw.endUtc > options.requestedRange.to))) {
+        errors.push('Use only eligible career phases within the requested dates.');
+      }
+      if (phase?.conviction !== 'High' && /\b(peak window|peak period|certain success)\b/i.test(tw.summary)) {
         errors.push('This window does not support a peak label.');
       }
     }
     if (options.requestedRange) {
+      if (/\b(peak window|peak period|certain success)\b/i.test([answer.headline, answer.answer, answer.verdict?.label].join(' ')) &&
+          !career.forwardTimeline?.phases.some((p) => selected.has(p.id) && p.conviction === 'High')) {
+        errors.push('No selected career period supports a peak label.');
+      }
       for (const { ym } of namedMonths(narrativeText)) {
         if (!answer.timing.some((t) => t.startUtc.slice(0, 7) <= ym && ym <= t.endUtc.slice(0, 7))) {
           errors.push('Ground the forecast month in a selected career window.');
@@ -422,8 +445,12 @@ export function verifyComposedAnswer(
       if (skill && /^(timeline|convergence)\./.test(eid) && eid.split('.')[1] !== skill) {
         errors.push('Claim cites evidence for another topic.');
       }
-      if (career && eid.startsWith('timeline.') && !selected.has(eid)) {
-        errors.push('Claim cites a different career window.');
+      if (career && eid.startsWith('timeline.')) {
+        const window = answer.timing.find((t) => t.windowId === eid);
+        if (!window || explicitDates(b.claim).some((d) => d < window.startUtc || d > window.endUtc) ||
+            namedMonths(b.claim).some(({ ym }) => ym < window.startUtc.slice(0, 7) || ym > window.endUtc.slice(0, 7))) {
+          errors.push('Claim cites a different career window.');
+        }
       }
       if (observed.ids.has(eid)) {
         validIds.push(eid);
@@ -473,7 +500,8 @@ export function verifyComposedAnswer(
     }
   }
   for (const tw of answer.timing) {
-    if (explicitDates(tw.summary).some((d) => d < tw.startUtc || d > tw.endUtc)) {
+    if (explicitDates(tw.summary).some((d) => d < tw.startUtc || d > tw.endUtc) ||
+        namedMonths(tw.summary).some(({ ym }) => ym < tw.startUtc.slice(0, 7) || ym > tw.endUtc.slice(0, 7))) {
       errors.push(`Timing summary for "${tw.windowId}" gives a date outside that window.`);
     }
   }

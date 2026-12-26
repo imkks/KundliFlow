@@ -7,7 +7,7 @@ export const CAREER = {
 } as const;
 
 export type Scope = 'natal' | 'current' | 'window';
-type Family = 'natal' | 'division' | 'kp' | 'planetPeriod' | 'signPeriod' | 'sudarshana' | 'transit' | 'annual';
+type Family = 'natal' | 'division' | 'kp' | 'planetPeriod' | 'signPeriod' | 'sudarshana' | 'transit' | 'annual' | 'transition';
 type Direction = 'support' | 'limit' | 'neutral' | 'active';
 type Status = 'evaluated' | 'unavailable' | 'unstable' | 'inapplicable';
 export interface CareerSignal {
@@ -18,6 +18,7 @@ export interface CareerSignal {
   direction?: Direction;
   reason: string;
   factIds: string[];
+  findingIds?: string[];
   dependsOn: string[];
   cancelledBy?: string;
 }
@@ -55,12 +56,14 @@ export function assessCareer(evidence: CareerEvidence, legacyGrade: Agreement, t
     (!timed || supporting.includes('transit')) && time === 'exact' && available.length === periods.length;
   const grade = legacyGrade === 'Conditional' || weak || withholdTiming || unstable || limiting.length || time === 'unknown'
     ? 'Conditional' : high && legacyGrade === 'High' ? 'High' : 'Moderate';
+  const counterpoint = rows.find((r) => r.direction === 'limit' && !r.cancelledBy);
   const limitation = time === 'unknown' || missingNatal ? 'The birth chart cannot establish career houses.'
     : missingTransit ? 'Transit data is missing, so this period cannot be narrowed down.'
     : timed && !activeFamilies.length ? 'The periods evaluated do not establish a career window.'
     : unstable ? rows.find((row) => row.status === 'unstable')!.reason
+    : counterpoint?.method === 'houseLord' ? 'The position of the career lord leaves room for extra effort without immediate recognition.'
+    : counterpoint ? counterpoint.reason
     : weak ? 'The birth chart gives limited support for this theme.'
-    : limiting.length ? rows.find((row) => row.direction === 'limit' && !row.cancelledBy)!.reason
     : time === 'approx' ? 'Approximate birth time limits precision.' : careerOutcomeLimit;
   return { ...evidence, policyVersion: 'career-1', signals: rows, grade, legacyGrade, activity, balance,
     withholdTiming, limitation, periods: { evaluated: available.length,
@@ -86,7 +89,9 @@ export function groupSignals(evidence: CareerEvidence): GroupedEvidence {
       inputs.length ? inputs : row.method, row.cancelledBy]);
     const prior = grouped.get(key);
     const first = prior && (prior.method + prior.reason) < (row.method + row.reason) ? prior : row;
-    grouped.set(key, { ...first, dependsOn: inputs, factIds: unique([...(prior?.factIds ?? []), ...row.factIds]) });
+    const findingIds = unique([...(prior?.findingIds ?? []), ...(row.findingIds ?? [])]);
+    grouped.set(key, { ...first, dependsOn: inputs, factIds: unique([...(prior?.factIds ?? []), ...row.factIds]),
+      ...(findingIds.length ? { findingIds } : {}) });
   }
   const rows = [...grouped.keys()].sort().map((key) => grouped.get(key)!);
   const families = (direction: Direction) => [...new Set(rows

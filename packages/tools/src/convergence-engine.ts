@@ -1153,12 +1153,14 @@ export async function buildForwardTimeline(
 
     // Cross-system dasha convergence at slice midpoint
     const activeLord = s.pratyantarLord ?? s.antarLord;
-    const yogMatch = yoginiPeriods.find((y) => y.endDateIso >= mid && y.startDateIso <= mid && (y.lord === activeLord || y.lord === s.antarLord));
+    // Periods share boundaries. At a transition, the new lord owns the day.
+    const spansMid = (start: string, end: string) => start <= mid && (opts.careerBasis ? end > mid : end >= mid);
+    const yogMatch = yoginiPeriods.find((y) => spansMid(y.startDateIso, y.endDateIso) && (y.lord === activeLord || y.lord === s.antarLord));
     const charaMatch = charaPeriods.find(
-      (c) => c.endDateIso >= mid && c.startDateIso <= mid && targetHouseSet.has(houseFromSign(c.signIndex, lagnaIdx)),
+      (c) => spansMid(c.startDateIso, c.endDateIso) && targetHouseSet.has(houseFromSign(c.signIndex, lagnaIdx)),
     );
     const rasiMatch = rasiPeriods.find(
-      (r) => r.endIso >= mid && r.startIso <= mid && targetHouseSet.has(houseFromSign(r.signIndex, vLagnaIdx)),
+      (r) => spansMid(r.startIso, r.endIso) && targetHouseSet.has(houseFromSign(r.signIndex, vLagnaIdx)),
     );
 
     let score = 35;
@@ -1206,7 +1208,7 @@ export async function buildForwardTimeline(
     if (exactHitInSlice) {
       engines.push(`Contact ${exactHitInSlice.exactDateIso} ${exactHitInSlice.transitPlanet}->${exactHitInSlice.targetPoint} (${exactHitInSlice.minOrbDeg}°)`);
     }
-    if (rasiMatch) engines.push(`${contract.targetVarga} Narayana(${rasiMatch.sign})`);
+    if (rasiMatch && !opts.careerBasis?.some((r) => r.family === 'division' && r.status === 'unstable')) engines.push(`${contract.targetVarga} Narayana(${rasiMatch.sign})`);
     if (yogMatch) engines.push(`Yogini(${yogMatch.name})`);
 
     if (promiseCeilingApplied) brakes.push('Natal promise ceiling (<40)');
@@ -1247,13 +1249,12 @@ export async function buildForwardTimeline(
     const engineNote = engines.slice(0, 3).join(' + ') || 'Steady baseline';
     const brakeNote = brakes.slice(0, 2).join(' + ') || 'No major friction';
 
-
     let assessment: CareerAssessment | undefined;
     if (opts.careerBasis && domainSkillId === CAREER.id) {
       const ids = [s.id];
       const unstable = opts.careerBasis.some((r) => r.family === 'division' && r.status === 'unstable');
       const inPeriod = (periods: { startDateIso: string; endDateIso: string }[]) =>
-        periods.some((p) => p.startDateIso <= mid && p.endDateIso > mid);
+        periods.some((p) => spansMid(p.startDateIso, p.endDateIso));
       const signals = [
         ...opts.careerBasis,
         signal('vimshottari', 'planetPeriod', 'D1', activatedHouses.length
@@ -1265,10 +1266,21 @@ export async function buildForwardTimeline(
         signal('chara', 'signPeriod', 'D1', charaMatch ? 'Chara activates a career house.' : 'No Chara link.',
           ids, !inPeriod(charaPeriods) ? 'unavailable' : charaMatch ? 'active' : 'neutral'),
         signal('narayana', 'signPeriod', 'D10', rasiMatch ? 'D10 Narayana activates a career house.' : 'No D10 period link.',
-          ids, unstable ? 'unstable' : !rasiPeriods.some((r) => r.startIso <= mid && mid <= r.endIso)
+          ids, unstable ? 'unstable' : !rasiPeriods.some((r) => spansMid(r.startIso, r.endIso))
             ? 'unavailable' : rasiMatch ? 'active' : 'neutral'),
         transitSignal(!!snap, jupHits, satHits, savGateBlocked, ids),
       ];
+      const changes = (day: string) => s.startUtc < day && day <= s.endUtc;
+      const periodKey = (day: string) => {
+        const p = findDashaAtDate(day);
+        return [p?.mahaLord, p?.antarLord, p?.pratyantarLord].join('.');
+      };
+      if (yoginiPeriods.some((p) => changes(p.startDateIso)) || charaPeriods.some((p) => changes(p.startDateIso)) ||
+          rasiPeriods.some((p) => changes(p.startIso)) ||
+          (s.level === 4 && periodKey(s.startUtc) !== periodKey(s.endUtc))) {
+        signals.push(signal('periodChange', 'transition', 'D1',
+          'A period changes within this window. Its midpoint cannot describe the entire interval.', ids, 'unstable'));
+      }
       if (s.hasIngress) signals.push(signal('ingress', 'transit', 'D1',
         'A sign change falls inside this window. The transit sample describes only its midpoint.', ids, 'unstable'));
       assessment = assessCareer(careerEvidence(mid, 'window', signals, s.id), conviction,
@@ -1508,7 +1520,7 @@ export async function computeDomainConvergenceMatrix(
   const lagnaIdx = natal.lagna?.signIndex ?? 0;
   const primaryHouse = contract.primaryHouses[0]!;
   const targetVarga = contract.targetVarga;
-  const refIso = opts.referenceDateIso ?? new Date().toISOString().slice(0, 10);
+  const refIso = (opts.referenceDateIso ?? new Date().toISOString()).slice(0, 10);
 
   const isWaxingMoon = engineSession.isWaxingMoon;
   const roles = summarizeFunctionalRoles(getFunctionalRolesForLagna(lagnaIdx, isWaxingMoon));
@@ -1586,10 +1598,27 @@ export async function computeDomainConvergenceMatrix(
     );
   }
 
+  // Cusp sensitivity check on target Varga
+  let cuspFlagged = false;
+  if (natal.lagna && natal.time?.birthLocal) {
+    const cuspReport = assessVargaCuspSensitivity(natal);
+    const hit = cuspReport.borderlineVargas.find((v) => v.varga === targetVarga);
+    if (hit) {
+      cuspFlagged = true;
+      mustDisclose.push({
+        code: 'birthtime_cusp_warning',
+        severity: 'important',
+        keywords: ['birth time', 'cusp', 'boundary', 'minute', 'sensitive', 'verify', 'approximate'],
+        summary: `Birthtime Sensitivity: ${targetVarga} Lagna sits within ${hit.distanceToCuspDeg}° (~${hit.approxMinutesToFlip} min) of a sign boundary — divisional precision depends on exact birth time.`,
+      });
+    }
+  }
+
+  // Keep sign information when a small time shift could change divisional houses.
   // Target Varga check (D10, D9, D4, D7, D24, D6, D8, etc.)
   let vargaWeak = false;
   let vargaStrong = false;
-  if (targetVarga !== 'D1') {
+  if (targetVarga !== 'D1' && !(career && cuspFlagged)) {
     const vChart = engineSession.getVargaChart(targetVarga);
     const vLordPos = vChart.placements.find((p) => p.planet === hLord);
     if (vLordPos) {
@@ -1682,21 +1711,6 @@ export async function computeDomainConvergenceMatrix(
     }
   }
 
-  // Cusp sensitivity check on target Varga
-  let cuspFlagged = false;
-  if (natal.lagna && natal.time?.birthLocal) {
-    const cuspReport = assessVargaCuspSensitivity(natal);
-    const hit = cuspReport.borderlineVargas.find((v) => v.varga === targetVarga);
-    if (hit) {
-      cuspFlagged = true;
-      mustDisclose.push({
-        code: 'birthtime_cusp_warning',
-        severity: 'important',
-        keywords: ['birth time', 'cusp', 'boundary', 'minute', 'sensitive', 'verify', 'approximate'],
-        summary: `Birthtime Sensitivity: ${targetVarga} Lagna sits within ${hit.distanceToCuspDeg}° (~${hit.approxMinutesToFlip} min) of a sign boundary — divisional precision depends on exact birth time.`,
-      });
-    }
-  }
 
   // --- Layer 1b: KP CSL Promise + BNN Karaka Chain + Micro-Conditions / Ishta-Kashta ---
   const kpChart = engineSession.getKpChart();
@@ -1784,19 +1798,19 @@ export async function computeDomainConvergenceMatrix(
   const moonTargetSign = SIGN_IDS[(moonSignIdx + primaryHouse - 1) % 12]!;
   const threePlaneSummary = `Lagna H${primaryHouse} (${SIGN_IDS[hSignIdx]}, lord ${hLord}) [objective] vs ${contract.keyArudha} in ${keyArudhaItem?.arudhaSign ?? alSign} (AL=${alSign}) [external perception] vs Moon H${primaryHouse} (${moonTargetSign}) [emotional experience].`;
 
-
+  const displayLord = hLord[0]!.toUpperCase() + hLord.slice(1);
   const d10 = career ? engineSession.getVargaChart(CAREER.varga).placements.find((p) => p.planet === hLord) : undefined;
   const careerSignals = career ? [
-    signal('houseLord', 'natal', 'D1', `The 10th lord ${hLord} occupies house ${hLordHouseD1}.`,
+    signal('houseLord', 'natal', 'D1', `${displayLord} rules your tenth house of career and sits in house ${hLordHouseD1}.`,
       ['lord.house10', `placement.${hLord}`], [6, 8, 12].includes(hLordHouseD1) ? 'limit'
         : [1, 4, 5, 7, 9, 10, 11].includes(hLordHouseD1) ? 'support' : 'neutral'),
-    signal('dignity', 'natal', 'D1', `${hLord} in ${hLordG.sign} has ${ws.getFact('dignity.' + hLord)?.value ?? 'unrated'} dignity.`,
+    signal('dignity', 'natal', 'D1', `${displayLord} in ${hLordG.sign} has ${ws.getFact('dignity.' + hLord)?.value ?? 'unrated'} dignity.`,
       [`dignity.${hLord}`], DEBIL_SIGN[hLord] === hLordG.signIndex ? 'limit'
         : EXALT_SIGN[hLord] === hLordG.signIndex || SIGN_LORDS[hLordG.signIndex] === hLord ? 'support' : 'neutral',
       [`placement.${hLord}`]),
     signal('division', 'division', 'D10', !d10 ? 'The professional chart is unavailable.'
-      : cuspFlagged ? 'The D10 ascendant may change with a small birth-time shift.'
-      : `In D10, ${hLord} occupies ${d10.sign} in house ${d10.house}.`,
+      : cuspFlagged ? `The D10 ascendant may change with a small birth-time shift. Only the sign of ${displayLord} (${d10.sign}) is shown.`
+      : `In D10, ${displayLord} occupies ${d10.sign} in house ${d10.house}.`,
       d10 ? [`varga.d10.${hLord}`] : [], !d10 ? 'unavailable' : cuspFlagged ? 'unstable'
         : vargaStrong ? 'support' : vargaWeak ? 'limit' : 'neutral'),
     signal('kp', 'kp', 'KP', kpEval ? `The KP career cusp sub-lord ${kpEval.csl} ${kpEval.promiseLevel === 'denied' ? 'does not support this theme' : 'gives ' + kpEval.promiseLevel + ' support'}.`
@@ -1804,15 +1818,21 @@ export async function computeDomainConvergenceMatrix(
       : kpEval.promiseLevel === 'denied' ? 'limit' : kpEval.promiseLevel === 'mixed' ? 'neutral' : 'support'),
   ] : [];
 
+  // The YAML interpretation is a derivation of the placement, never an extra vote.
+  if (career) {
+    const id = 'finding.lord.10.in.' + hLordHouseD1;
+    const lord = careerSignals.find((s) => s.method === 'houseLord');
+    if (lord && ws.db.prepare('SELECT 1 FROM finding WHERE id = ?').get(id)) lord.findingIds = [id];
+  }
   const dignity = careerSignals.find((s) => s.method === 'dignity');
   if (cancelled && dignity?.direction === 'limit') {
+    dignity.cancelledBy = 'yoga.' + cancelled.id;
+    dignity.reason = `Neecha Bhanga offsets the D1 debilitation of ${displayLord}. Other limitations still apply.`;
     mustDisclose.push({
       code: 'career_neecha_bhanga', severity: 'critical',
       keywords: ['bhanga', 'offset', 'cancell', 'mitigat'],
-      summary: `Neecha Bhanga offsets the D1 debilitation of ${hLord}. Other limitations still apply.`,
+      summary: dignity.reason,
     });
-    dignity.cancelledBy = 'yoga.' + cancelled.id;
-    dignity.reason = `Neecha Bhanga offsets the D1 debilitation of ${hLord}. Other limitations still apply.`;
   }
 
   const careerBasis = career ? careerSignals.slice() : undefined;
@@ -1909,13 +1929,13 @@ export async function computeDomainConvergenceMatrix(
       : contract.rasiDasha === 'shoola'
       ? computeLongevityAndShoola(natal, engineSession.getArudhaPadas(), engineSession.getKarakas()).shoolaDasa
       : computeNarayanaDasa(natal, targetVarga);
-  const activeRasiPeriod = rasiRes.periods.find((p) => p.startIso <= refIso && p.endIso >= refIso);
+  const activeRasiPeriod = rasiRes.periods.find((p) => p.startIso <= refIso && (career ? p.endIso > refIso : p.endIso >= refIso));
   let rasiHit = false;
-  if (activeRasiPeriod) {
+  if (activeRasiPeriod && !(career && cuspFlagged)) {
     const vLagnaIdx = targetVarga === 'D1' ? lagnaIdx : calculateVargaSign(natal.lagna?.lon ?? 0, targetVarga);
     const rasiHouse = houseFromSign(activeRasiPeriod.signIndex, vLagnaIdx);
     rasiHit = targetHouseSet.has(rasiHouse) || activeRasiPeriod.sign === keyArudhaItem?.arudhaSign;
-    if (rasiHit && !(career && cuspFlagged)) alignedSystems++;
+    if (rasiHit) alignedSystems++;
     dashaDetails.push(
       `${rasiRes.system}(${rasiRes.varga}) active sign=${activeRasiPeriod.sign} (H${rasiHouse}, ${activeRasiPeriod.startIso}..${activeRasiPeriod.endIso}) -> ${rasiHit ? 'aligned' : 'neutral'}`,
     );
@@ -1976,7 +1996,9 @@ export async function computeDomainConvergenceMatrix(
           code: 'dwi_janma_year',
           severity: 'critical',
           keywords: ['dwi-janma', 'dwijanma', 'second birth', 'caution', 'annual lagna', 'buffer'],
-          summary: `Dwi-Janma Year (${yr}): Annual Lagna matches Birth Lagna — disclose caution alongside protective buffers (${adv.dwiJanma.protectiveBuffers.join(', ') || 'check natal dasha'}).`,
+          summary: career
+            ? `The annual rising sign in ${yr} matches your birth chart. This calls for caution even with supportive factors.`
+            : `Dwi-Janma Year (${yr}): Annual Lagna matches Birth Lagna — disclose caution alongside protective buffers (${adv.dwiJanma.protectiveBuffers.join(', ') || 'check natal dasha'}).`,
         });
       }
       if (manahoo) {
@@ -1991,12 +2013,16 @@ export async function computeDomainConvergenceMatrix(
       const annualLooksGood =
         !adv.dwiJanma.isDwiJanma &&
         (sahamMatch?.status === 'confirmed_ithasala' || [9, 10, 11, 1, 5].includes(vp.munthaHouseInVarsha));
-      if (annualLooksGood && (promiseVerdict === 'Weak' || dashaVerdict === 'Unaligned')) {
+      const compareCurrent = !career || (yr === Number(refIso.slice(0, 4)) &&
+        (!opts.timeframe || (opts.timeframe.from <= refIso && refIso <= opts.timeframe.to)));
+      if (annualLooksGood && (promiseVerdict === 'Weak' || (compareCurrent && dashaVerdict === 'Unaligned'))) {
         mustDisclose.push({
           code: 'subordination_law_cap',
           severity: 'critical',
           keywords: ['natal', 'promise', 'dasha', 'moderate', 'subordinate', 'limited', 'condition', 'temper'],
-          summary: `Subordination Law (${yr}): Annual chart looks supportive, BUT Natal Promise is ${promiseVerdict} and Dasha convergence is ${dashaVerdict} — Annual chart cannot override natal promise/dashas.`,
+          summary: career
+            ? `The annual chart for ${yr} looks supportive, but ${promiseVerdict === 'Weak' ? 'the birth chart gives limited backing' : 'the current periods do not align'}.`
+            : `Subordination Law (${yr}): Annual chart looks supportive, BUT Natal Promise is ${promiseVerdict} and Dasha convergence is ${dashaVerdict} — Annual chart cannot override natal promise/dashas.`,
         });
       }
 
@@ -2038,7 +2064,7 @@ export async function computeDomainConvergenceMatrix(
   if (alignedSystems >= 2) confPoints += 2;
   else if (alignedSystems === 1) confPoints += 1;
   if (transitVerdict === 'Open') confPoints += 1;
-  if (annualConfirmation?.converged) confPoints += 1;
+  if (!career && annualConfirmation?.converged) confPoints += 1;
   if (cuspFlagged) confPoints -= 2;
   if (mustDisclose.some((m) => m.severity === 'critical')) confPoints -= 1;
 

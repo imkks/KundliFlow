@@ -1083,6 +1083,57 @@ function buildLevel2Fallback(
       followUps: ['Which placements are sensitive to birth time?', 'How does a rising sign change a reading?'],
     };
   }
+
+  const { report, requestedRange } = context ?? {};
+  const phases = (report?.forwardTimeline?.phases ?? [])
+    .filter((p) => !p.assessment?.withholdTiming && requestedRange && p.startUtc >= requestedRange.from && p.endUtc <= requestedRange.to)
+    .sort((a, b) => b.score - a.score);
+  const best = phases[0];
+  const contrast = [...phases].reverse().find((p) => p.phaseTag !== best?.phaseTag ||
+    p.assessment?.balance !== best?.assessment?.balance || p.assessment?.activity !== best?.assessment?.activity);
+  const timing = (best ? (contrast ? [best, contrast] : [best]) : [])
+    .sort((a, b) => a.startUtc.localeCompare(b.startUtc))
+    .map((p) => {
+      const link = p.activatedHouses.length
+        ? `The period connects to ${p.activatedHouses.map((h) => 'house ' + h).join(' and ')}.`
+        : 'The link to this topic is indirect.';
+      const qualification = p.savGateBlocked ? ' Transit support is weak.'
+        : p.doubleTransitActive ? ' Jupiter and Saturn both activate this area.' : '';
+      return {
+        windowId: p.id, startUtc: p.startUtc, endUtc: p.endUtc,
+        summary: p.assessment ? `${p.dashaLabel.replace(/\b[a-z]/g, (c) => c.toUpperCase())}. ${link}${qualification} Overall support is ${p.assessment.balance}.`
+          : `${p.dashaLabel} (${p.phaseTag}). ${link}${qualification}`,
+      };
+    });
+  const limits = [note];
+  if (context?.approximateTime) limits.push('Approximate birth time makes house placements and dates sensitive to small shifts.');
+  if (requestedRange) limits.push(timing.length
+    ? 'These periods describe changes in emphasis. An outcome or exact event date cannot be inferred.'
+    : 'I could not verify a timing window for the requested dates.');
+  for (const item of report?.mustDisclose ?? []) {
+    if (item.severity === 'critical') limits.push(item.summary);
+  }
+  if (report?.assessment) {
+    const a = best?.assessment ?? report.assessment;
+    const lord = a.signals.find((row) => row.method === 'houseLord')!;
+    const lead = best ? 'A change in responsibilities is possible. These dates don’t establish a move to a different employer.'
+      : requestedRange ? 'I can’t narrow down a career change for the requested dates.'
+      : 'Your career reading starts with the tenth house, which describes work and responsibilities.';
+    const missing = requestedRange && !best
+      ? report.forwardTimeline?.phases.find((p) => p.assessment?.withholdTiming)?.assessment
+      : undefined;
+    const limitation = (missing ?? a).limitation;
+    if (limitation !== careerOutcomeLimit) limits.push(limitation);
+    return {
+      responseType: 'chart_reading', headline: 'Career and responsibilities',
+      verdict: { label: 'Career themes', tone: 'neutral', confidence: 'Conditional' },
+      answer: [lead, lord.reason, best ? 'A larger assignment on your current team could fit the same pattern.' : careerOutcomeLimit,
+        'Compare the scope of any new role with your current responsibilities.'].join(' '),
+      because: [{ claim: lord.reason, evidenceIds: [...lord.factIds, ...(lord.findingIds ?? [])] }],
+      timing, uncertainty: [...new Set(limits)].join(' '),
+      reflect: 'Are you exploring a new employer or a change within your team?', followUps: [],
+    };
+  }
   const houses = Array.from(
     new Set(
       (TOPIC_TO_FALLBACK_HOUSES[topicId] ?? primaryHouses?.slice(0, 2) ?? [1]).filter(
@@ -1099,49 +1150,6 @@ function buildLevel2Fallback(
   const negFinding = allRendered.find((f) => f.polarity === 'challenging');
   const selected = Array.from(new Set([primaryReading.findings[0]!, posFinding, negFinding]))
     .filter((f): f is typeof allRendered[number] => !!f);
-  const { report, requestedRange } = context ?? {};
-  const phases = (report?.forwardTimeline?.phases ?? [])
-    .filter((p) => !p.assessment?.withholdTiming && requestedRange && p.startUtc >= requestedRange.from && p.endUtc <= requestedRange.to)
-    .sort((a, b) => b.score - a.score);
-  const best = phases[0];
-  const contrast = [...phases].reverse().find((p) => p.phaseTag !== best?.phaseTag);
-  const timing = (best ? (contrast ? [best, contrast] : [best]) : [])
-    .sort((a, b) => a.startUtc.localeCompare(b.startUtc))
-    .map((p) => {
-      const link = p.activatedHouses.length
-        ? `The period connects to ${p.activatedHouses.map((h) => 'house ' + h).join(' and ')}.`
-        : 'The link to this topic is indirect.';
-      const qualification = p.savGateBlocked ? ' Transit support is weak.'
-        : p.doubleTransitActive ? ' Jupiter and Saturn both activate this area.' : '';
-      return {
-        windowId: p.id, startUtc: p.startUtc, endUtc: p.endUtc,
-        summary: p.assessment ? `${p.dashaLabel}. ${link} ${p.assessment.limitation}`
-          : `${p.dashaLabel} (${p.phaseTag}). ${link}${qualification}`,
-      };
-    });
-  const limits = [note];
-  if (context?.approximateTime) limits.push('Approximate birth time makes house placements and dates sensitive to small shifts.');
-  if (requestedRange) limits.push(timing.length
-    ? 'These periods describe changes in emphasis. An outcome or exact event date cannot be inferred.'
-    : 'I could not verify a timing window for the requested dates.');
-  for (const item of report?.mustDisclose ?? []) {
-    if (item.severity === 'critical') limits.push(item.summary);
-  }
-  if (report?.assessment) {
-    const a = best?.assessment ?? report.assessment;
-    const lord = a.signals.find((row) => row.method === 'houseLord')!;
-    const lead = best ? 'The periods below point to possible changes in responsibilities.'
-      : requestedRange ? 'I can’t narrow down a career change for the requested dates.'
-      : 'Your career reading starts with the tenth house, which describes work and responsibilities.';
-    return {
-      responseType: 'chart_reading', headline: 'Career and responsibilities',
-      verdict: { label: 'Career themes', tone: 'neutral', confidence: 'Conditional' },
-      answer: [lead, lord.reason, careerOutcomeLimit, 'Compare the scope of any new role with your current responsibilities.'].join(' '),
-      because: [{ claim: lord.reason, evidenceIds: lord.factIds }],
-      timing, uncertainty: [...new Set([...limits, ...(a.limitation === careerOutcomeLimit ? [] : [a.limitation])])].join(' '),
-      reflect: 'Are you exploring a new employer or a change within your team?', followUps: [],
-    };
-  }
   const mixed = posFinding && negFinding;
   return {
     responseType: 'chart_reading',
@@ -1539,7 +1547,7 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
         h.timing?.length && h.activeSkills?.[0] === routeDecision.primarySkill.id)
     : undefined;
   const priorWindows: TimingWindow[] = (previousReading?.timing ?? [])
-    .filter((tw) => !requestedRange || (tw.startUtc <= requestedRange.to && tw.endUtc >= requestedRange.from))
+    .filter((tw) => !requestedRange || (tw.startUtc >= requestedRange.from && tw.endUtc <= requestedRange.to))
     .map((tw) => ({
       id: tw.windowId, startUtc: tw.startUtc, endUtc: tw.endUtc,
       lord: '', level: 2, score: 0, activatedHouses: [], reason: 'Previously computed window',
@@ -1680,6 +1688,9 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
         if (!skill) continue;
         const topic = primary ? routeDecision.topicId : skill.topicIds[0];
         const relevant = selectTopicFindings(kb, findings, topic, skill.primaryHouses, primary ? 4 : 2);
+        const links = report.assessment?.signals.find((row) => row.method === 'houseLord')?.findingIds;
+        const lordRule = links?.length ? findings.find((f) => links.includes(f.id)) : undefined;
+        if (lordRule && !relevant.includes(lordRule)) relevant.unshift(lordRule);
         const evidence = buildTopicEvidence(ws, engineSession, report, relevant);
         if (evidence.lines.length) {
           server.seedObservedEvidence(evidence.ids, evidence.lines);

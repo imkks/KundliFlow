@@ -527,7 +527,8 @@ export function routeLayer0(
   // An explicit new topic (even "Marriage?") takes precedence over a carried skill.
   const matched = kb?.matchTopic?.(q)?.id;
   const continuing = Boolean(threadMemory?.lastActiveSkills?.length);
-  const kbTopic = continuing && matched === 'year_ahead' && !/\b(?:annual outlook|year ahead|varshaphal)\b/i.test(q)
+  const kbTopic = continuing && (matched === 'year_ahead' || matched === 'decision_timing') &&
+    !/\b(?:annual outlook|year ahead|varshaphal)\b/i.test(q)
     ? undefined : matched;
   const kbSkillId =
     /\b(longevity|ayurdaya|shoola|rudra)\b/i.test(q)

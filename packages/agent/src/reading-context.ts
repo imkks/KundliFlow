@@ -47,7 +47,9 @@ export function buildTopicEvidence(
       if (placement) {
         const id = `varga.${report.targetVarga.toLowerCase()}.${placement.planet}`;
         ids.add(id);
-        lines.push(`[${id}] ${report.targetVarga} (Lagna ${chart.lagnaSign}) places ${placement.planet} in ${placement.sign} H${placement.house}.`);
+        const unstable = report.assessment?.signals.some((s) => s.family === 'division' && s.status === 'unstable');
+        if (unstable) lines.push(`[${id}] ${report.targetVarga} sign of ${placement.planet} is ${placement.sign}. Skip unstable divisional houses.`);
+        else lines.push(`[${id}] ${report.targetVarga} (Lagna ${chart.lagnaSign}) places ${placement.planet} in ${placement.sign} H${placement.house}.`);
       }
     }
   }

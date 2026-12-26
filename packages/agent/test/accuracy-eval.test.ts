@@ -345,6 +345,50 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
       }
     });
 
+    it('scopes the Q2 job-change question and withholds dates when the ephemeris is unavailable', async () => {
+      const { ws, findings, engineSession } = setupGoldenChart();
+      const question = 'Will I change jobs in Q2 2027?';
+      const production = loadRuleFile(path.join(ROOT_DIR, 'packages/content/rules/lord_in_house.yaml'));
+      findings.push(...evaluateRules(ws, production.rules, {
+        strengthConfig: loadStrengthConfig(STRENGTH_PATH), contentVersion: production.version, persistToDb: true,
+      }));
+      const opts = {
+        question, ws, findings, engineSession, kb: sharedKb, referenceDateIso: '2026-11-18',
+        llm: { async runAgentTurn() { throw new Error('offline'); } },
+        enablePrefetch: true, enableCritic: false,
+      };
+      try {
+        const route = routeLayer0(question, sharedKb, undefined, opts.referenceDateIso);
+        expect(route.primarySkill.id).toBe('career_vocation');
+        expect(route.timeframe).toEqual({ from: '2027-04-01', to: '2027-06-30' });
+        const reading = await runAgentQuery(opts);
+        expect(reading.response.uncertainty).not.toContain('Subordination Law');
+        expect(reading.response.answer).toContain('current team');
+        expect(reading.response.because[0]?.evidenceIds).toContain('finding.lord.10.in.12');
+        expect(reading.observedEvidenceIds).toContain('finding.lord.10.in.12');
+        expect(reading.response.references).toBeUndefined();
+        expect(reading.response.timing.length).toBeGreaterThan(0);
+        expect(reading.response.timing.length).toBeLessThanOrEqual(2);
+        for (const t of reading.response.timing) {
+          const detail = reading.response.reasoning?.find((item) => item.windowId === t.windowId);
+          expect(detail?.scope).toBe('window');
+          expect(t.startUtc >= route.timeframe.from && t.endUtc <= route.timeframe.to).toBe(true);
+          expect(detail!.asOf >= t.startUtc && detail!.asOf <= t.endUtc).toBe(true);
+        }
+        engineSession.getSlowTransitAtDateSync = () => null;
+        const outage = await runAgentQuery(opts);
+        expect(outage.response.timing).toEqual([]);
+        expect(outage.response.uncertainty).toContain('Transit data is missing');
+        expect(outage.response.uncertainty).toMatch(/could not verify a timing window/);
+        const noTime = await runAgentQuery({ ...opts, engineSession: new EngineSession({
+          natal: { ...engineSession.natal, time: { ...engineSession.natal.time, timeCertainty: 'unknown' } },
+        }) });
+        expect(noTime.response.reasoning).toBeUndefined();
+        expect(noTime.response.timing).toEqual([]);
+        expect(noTime.response.answer).toContain('Without a reliable birth time');
+      } finally { ws.close(); }
+    });
+
     it('rejects borrowed dates, wrong-topic evidence and unsupported career outcomes, including the headline', async () => {
       const { ws, findings, engineSession } = setupGoldenChart();
       try {
@@ -359,6 +403,15 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
         const check = verifyComposedAnswer(draft, { ids: new Set([id]), corpus: '' }, [wrong], ws,
           { primarySkillId: report.skillId, convergenceReports: [report] });
         expect(check.errors.join(' ')).toMatch(/cannot predict.*another topic.*another topic/);
+        const eligible = report.forwardTimeline!.seededWindows[0]!;
+        const mismatched = ComposedAnswerSchema.parse({
+          answer: 'Career activity is possible.',
+          because: [{ claim: 'A period in January 2048', evidenceIds: [eligible.id] }],
+          timing: [{ windowId: eligible.id, startUtc: eligible.startUtc, endUtc: eligible.endUtc, summary: 'Possible change.' }],
+        });
+        const mismatch = verifyComposedAnswer(mismatched, { ids: new Set([eligible.id]), corpus: 'january 2048' },
+          [eligible], ws, { primarySkillId: report.skillId, convergenceReports: [report] });
+        expect(mismatch.errors).toContain('Claim cites a different career window.');
         const switched = routeLayer0('Marriage?', sharedKb, { lastActiveSkills: ['career_vocation'] });
         expect(switched.primarySkill.id).toBe('marriage_relationships');
         expect(switched.isFollowUp).toBe(false);
