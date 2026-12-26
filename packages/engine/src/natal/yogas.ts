@@ -13,6 +13,8 @@ export interface YogaDetection {
   description: string;
   effect: string;
   cancellationNote?: string;
+  /** Only the debilitated planets which meet a cancellation condition. Excludes their dispositors. */
+  cancelledDebilitations?: VedicGraha[];
 }
 
 export type DetectedYoga = YogaDetection;
@@ -694,6 +696,7 @@ export const detectYogasAndDoshas = (chart: NatalChart): YogaDetection[] => {
     .filter((p) => chart.grahas[p].signIndex === debilitationSigns[p]);
 
   const neechaBhangas: string[] = [];
+  const cancelledDebilitations: VedicGraha[] = [];
   const neechaPlanets = new Set<string>();
 
   for (const dp of debilPlanets) {
@@ -741,6 +744,7 @@ export const detectYogasAndDoshas = (chart: NatalChart): YogaDetection[] => {
     }
 
     if (reasons.length > 0) {
+      cancelledDebilitations.push(dp);
       neechaBhangas.push(`${cap(dp)} in ${cap(dGraha.sign)} cancelled (${reasons.join('; ')})`);
       neechaPlanets.add(dp);
       neechaPlanets.add(dispositor);
@@ -755,6 +759,7 @@ export const detectYogasAndDoshas = (chart: NatalChart): YogaDetection[] => {
     presence: hasNeechaBhanga,
     strength: !hasNeechaBhanga ? 'absent' : 'strong',
     planets: Array.from(neechaPlanets),
+    cancelledDebilitations,
     description: hasNeechaBhanga
       ? neechaBhangas.join('; ') + '.'
       : debilPlanets.length > 0

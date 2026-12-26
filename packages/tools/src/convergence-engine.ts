@@ -1752,6 +1752,14 @@ export async function computeDomainConvergenceMatrix(
       : kpEval.promiseLevel === 'denied' ? 'limit' : kpEval.promiseLevel === 'mixed' ? 'neutral' : 'support'),
   ] : [];
 
+  const cancelled = career && engineSession.getYogas().find((y) => y.id === 'neecha_bhanga' &&
+    y.presence && y.cancelledDebilitations?.includes(hLord));
+  const dignity = careerSignals.find((s) => s.method === 'dignity');
+  if (cancelled && dignity?.direction === 'limit') {
+    dignity.cancelledBy = 'yoga.' + cancelled.id;
+    dignity.reason = `Neecha Bhanga offsets the D1 debilitation of ${hLord}. Other limitations still apply.`;
+  }
+
   // --- Fast Return in natal_only mode (skips Multi-Dasha, Double Transit, Varshaphal & Forward Timeline) ---
   if (mode === 'natal_only') {
     let natalConf: DomainConvergenceReport['confidenceGrade'] =

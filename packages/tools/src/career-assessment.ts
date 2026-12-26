@@ -22,6 +22,35 @@ export interface CareerSignal {
   cancelledBy?: string;
 }
 
+export interface GroupedEvidence {
+  rows: CareerSignal[];
+  supporting: Family[];
+  limiting: Family[];
+  active: Family[];
+  unstable: boolean;
+}
+
+const unique = (ids: string[]) => [...new Set(ids)].sort();
+
+/** Scope is set by the enclosing claim. Merge repeated derivations and preserve opposing views. */
+export function groupSignals(evidence: CareerEvidence): GroupedEvidence {
+  const grouped = new Map<string, CareerSignal>();
+  for (const row of evidence.signals) {
+    const inputs = unique(row.dependsOn);
+    const key = JSON.stringify([row.family, row.perspective, row.status, row.direction,
+      inputs.length ? inputs : row.method, row.cancelledBy]);
+    const prior = grouped.get(key);
+    const first = prior && (prior.method + prior.reason) < (row.method + row.reason) ? prior : row;
+    grouped.set(key, { ...first, dependsOn: inputs, factIds: unique([...(prior?.factIds ?? []), ...row.factIds]) });
+  }
+  const rows = [...grouped.keys()].sort().map((key) => grouped.get(key)!);
+  const families = (direction: Direction) => [...new Set(rows
+    .filter((r) => r.status === 'evaluated' && !r.cancelledBy && r.direction === direction)
+    .map((r) => r.family))].sort();
+  return { rows, supporting: families('support'), limiting: families('limit'), active: families('active'),
+    unstable: rows.some((r) => r.status === 'unstable') };
+}
+
 export function signal(
   method: string, family: Family, perspective: string, reason: string, factIds: string[],
   result: Direction | Exclude<Status, 'evaluated'>, dependsOn = factIds,
