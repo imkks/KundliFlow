@@ -2,9 +2,44 @@
 
 **First release goal** — Give a useful answer to “Will I change jobs in Q2 2027?” Show which chart factors apply, where the methods disagree, which dates the engine actually evaluated and which source supports each interpretation. Let the user save the forecast and report the outcome later.
 
-This is a design and delivery plan. The code references describe the starting point at `98f9929`. Proposed features and commit titles are future work. See the [Astra repo map](ASTRA_REPO_MAP.md) for the calculation path and the [engine roadmap](ACCURACY_AND_ENGINES_ROADMAP.md) for individual Jyotish systems.
+The design sections describe the starting point at `98f9929`. The implementation log covers the first career and source-library release. Other roadmap items remain proposals. See the [Astra repo map](ASTRA_REPO_MAP.md) for the calculation path and the [engine roadmap](ACCURACY_AND_ENGINES_ROADMAP.md) for individual Jyotish systems.
 
 **Start here** — [Multi-system reasoning](#5-p0-multi-system-reasoning) · [Classical library](#6-verified-classical-astrology-library) · [Checkpoint order](#7-delivery-order-and-release-checks)
+
+## Implementation status
+
+Development started at `5274ae9`. The new assessment is enabled for career questions. Other topics keep their existing scoring. To compare with the previous career calculation, set `ASTRO_CAREER_REASONING=legacy` on the API and restart it. Direct callers can pass `careerReasoning: false`. This switch leaves the source review controls and existing history intact.
+
+| Checkpoint | Commit | What changed |
+| --- | --- | --- |
+| R1 | `e16794e` | Shared H10, H6, H11 scoring contract with H2 and H7 as context. |
+| L1 | `58e93bf` | Repeatable source inventory and per-record flags. |
+| R2 | `25a01dc` | Grouped inputs and a planet-specific cancellation check. |
+| R3 | `1bf2a28` | Activity, balance, eligibility and agreement for each dated window. |
+| L2 | `70daff2` | Revision-bound review records and public field selection. |
+| L3 | `950bb0e` | Approved-link index, cache revision and deployment files. |
+| L4 | `c89ea5d` | Two narrower career interpretations and four pending links. |
+| R4 | `d124a4f` | Verification of timing and evidence, critic checks and deterministic fallback. |
+| L5 | `7009b5a` | Separate knowledge and chart evidence, with references resolved by the server. |
+| R5 | `d69dd06` | Career explanation in the live and saved reading cards. |
+| L6 | `3a541da` | Public reference view, saved-answer revalidation and offline behavior. |
+| Follow-up | `3764e5c` | Quarter boundaries, changes within a window, missing transits and exact fired-rule links. |
+
+Use `git show --stat <commit>` for the affected files. The compact [Astra map](ASTRA_REPO_MAP.md) lists the entry points for each behavior.
+
+**What was tested.** With the Jamshedpur fixture and a reference date of 2026-11-18, the R3 comparison kept all four sampled phases Conditional. The assessment reported activity in all four, with three mixed and one limited. The Q2 2027 regression in `packages/agent/test/accuracy-eval.test.ts` exercises the real chart engine and an offline model. It checks the April–June range, ties the observation to `finding.lord.10.in.12`, and withholds dates when transits or birth time are unavailable. These checks establish internal consistency. Prediction accuracy still requires observed outcomes. Live model quality, cost and latency have not been benchmarked.
+
+**Release checks at `3764e5c`.** All 197 tests across 29 files passed. The agent and API TypeScript checks and both production builds passed. The web assets contained zero WASM files. The web TypeScript check reported the same 24 diagnostics in five legacy files as the pre-edit baseline. Card checks used server-rendered React markup.
+
+**Source status.** The [catalog](../packages/content/references/catalog.yaml) has four pending links and zero published passages. The fourth-edition Charak scan gives two commentary leads. The two BPHS leads still need an edition and locator. Both revised house-lord rules await editorial review. Automated tests use fictional approved sources. The reference panel stays hidden on a fresh answer without an eligible link.
+
+### Reviewing a source
+
+1. Run `corepack pnpm sources:inventory` for totals or add `--json` for individual records. The current inventory covers 555 rules and 443 knowledge entries. The historical counts in section 6 predate the two rule edits.
+2. Check one proposition against its exact edition in context. Record the edition, passage, conditions, exceptions, relationship and paraphrase in the catalog. The target is the fired finding ID including `finding.` or the exact knowledge item ID.
+3. Once the editor has checked the target wording and conditions, set the target's editorial review flag. Set edition permission to `paraphrase` only when that use is permitted. Keep restricted editions `internal_only`.
+4. Run `corepack pnpm sources:review` to validate links and obtain their current revisions. A human reviewer records the decision by appending a review with `state`, `reviewer`, quoted ISO `date`, `revision` and `note` to the link's `reviews` list. Use `approved` or `withdrawn`. Preserve earlier decisions. Changed inputs require a fresh review.
+5. Rerun the review command and the KB and agent tests. Restart the API to resync SQLite. Saved readings resolve against current approvals when reopened. Withdrawn or changed links lose their badges. Offline copies keep the answer text and omit source details.
 
 ## 1. Product direction
 
@@ -250,4 +285,4 @@ corepack pnpm --filter @astro/api build
 corepack pnpm --filter @astro/web build
 ```
 
-Run the relevant subset for each commit. For a web release, check the existing zero-WASM requirement in [AGENTS.md](../AGENTS.md). No benchmark results or completed software checkpoints are implied by this plan.
+Run the relevant subset for each commit. For a web release, check the existing zero-WASM requirement in [AGENTS.md](../AGENTS.md). See [implementation status](#implementation-status) for the completed checkpoints and outstanding evaluations.

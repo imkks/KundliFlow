@@ -2,7 +2,7 @@
 
 Start with the row for the symptom. Paths are relative to the repository root. Read the closest `AGENTS.md` for subsystem conventions.
 
-For planned work on multi-system reasoning and classical citations, start with the [Astro AI roadmap](ASTRO_AI_ROADMAP.md).
+For the career rollout, source review procedure and rollback switch, see [implementation status](ASTRO_AI_ROADMAP.md#implementation-status).
 
 ## Trace a personal AI answer
 
@@ -12,9 +12,11 @@ For planned work on multi-system reasoning and classical citations, start with t
 | Wrong topic, follow-up or forecast range | `packages/agent/src/layer0-router.ts` handles `routeLayer0` and planner refinement. `calendar-dates.ts` parses dates for both routing and verification. |
 | Generic advice or missing context | `packages/agent/src/loop.ts` orchestrates `runAgentQuery`. `reading-context.ts` selects fired rules and links the relevant house lord to its divisional placement. `llm.ts` sets writing instructions. |
 | Wrong period, strength or past comparison | `packages/tools/src/convergence-engine.ts` contains `computeDomainConvergenceMatrix`, `buildForwardTimeline` and `evaluateLifeEventsCalibration`. Check the skill's houses and varga in `SKILL_DOMAIN_CONTRACTS`. |
+| Career agreement or mixed evidence | `packages/tools/src/career-assessment.ts` defines the shared domain, grouping, availability and caps. Trace `report.assessment` and the selected `phase.assessment` into `packages/agent/src/presentation.ts`. |
+| Pending or incorrect source | `packages/content/references/catalog.yaml` holds candidates. Run `corepack pnpm sources:review`. Check `packages/kb/src/references.ts`, `kb.referencesFor`, `ToolServer.referenceContext` and `apps/api/src/savedReferences.ts`. |
 | Missing tool results | `packages/tools/src/server.ts` exposes `inspect_convergence`, `inspect_dashas`, `window_scan` and observed IDs. `engine-session.ts` caches calculated charts per session. |
 | Wrong citation, confidence or fallback | `packages/agent/src/verifier.ts` checks claims and windows. `loop.ts` retries, rechecks critic edits and calls `buildLevel2Fallback`. `types.ts` defines `ComposedAnswerSchema`. |
-| UI differs from the saved answer | `apps/web/src/components/AiReadingCard.tsx` displays the answer, reasons, timing and caveats. Compare the structured API response first. |
+| UI differs from the saved answer | `apps/web/src/components/AiReadingCard.tsx` displays the answer, reasons, timing and caveats. Compare the structured API response with live and restored messages in `apps/web/src/services/askStream.ts`. |
 
 **Example** — For “Will I change jobs in Q2 2027?”, trace `career_vocation` and April 1 through June 30. Check the 10th house and its lord, D10 placement, periods and transit evidence. Look for conflicting signals. A prior confirmed job change can illustrate a comparison. Treat the timing as conditional and keep the event outcome open.
 
