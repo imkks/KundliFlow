@@ -189,6 +189,11 @@ export class EngineSession {
     return this._journalEntries;
   }
 
+  get isWaxingMoon(): boolean {
+    const { moon, sun } = this.natal.grahas;
+    return (moon.lon - sun.lon + 360) % 360 < 180;
+  }
+
   getShadbala(): ShadbalaResult {
     if (!this._shadbala) this._shadbala = computeShadbala(this.natal);
     return this._shadbala;

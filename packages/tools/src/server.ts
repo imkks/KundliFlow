@@ -2179,16 +2179,6 @@ export class ToolServer {
     return this.paginate(items, 12);
   }
 
-  private isWaxingMoon(): boolean {
-    if (this.engineSession) {
-      const sunLon = this.engineSession.natal.grahas.sun.lon;
-      const moonLon = this.engineSession.natal.grahas.moon.lon;
-      const diff = (moonLon - sunLon + 360) % 360;
-      return diff < 180;
-    }
-    return true;
-  }
-
   private getLagnaSignIndex(): number {
     if (this.engineSession?.natal.lagna) return this.engineSession.natal.lagna.signIndex;
     const h1 = this.ws.getFact('lord.house1');
@@ -2204,7 +2194,7 @@ export class ToolServer {
   inspect_functional_roles(planet?: string): ToolResult {
     const lagnaSignIdx = this.getLagnaSignIndex();
     const lagnaSign = SIGN_IDS[lagnaSignIdx]!;
-    const roles = getFunctionalRolesForLagna(lagnaSignIdx, this.isWaxingMoon());
+    const roles = getFunctionalRolesForLagna(lagnaSignIdx, this.engineSession?.isWaxingMoon);
     const badhaka = getBadhakaInfo(lagnaSignIdx);
     const items: ToolItem[] = [];
     const filterP = planet?.toLowerCase().trim();
@@ -2373,7 +2363,7 @@ export class ToolServer {
     const karakas = this.engineSession ? this.engineSession.getKarakas() : [];
     const d9 = this.engineSession ? this.engineSession.getVargaChart('D9').placements : [];
 
-    const rec = computeRuleSafeRemedies(lagnaSignIdx, this.isWaxingMoon(), arudhas, karakas, d9);
+    const rec = computeRuleSafeRemedies(lagnaSignIdx, this.engineSession?.isWaxingMoon ?? true, arudhas, karakas, d9);
     const items: ToolItem[] = [];
 
     if (rec.gemstoneCandidates.length > 0) {

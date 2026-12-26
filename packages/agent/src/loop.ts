@@ -1516,7 +1516,7 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
   // Free text from a user or an earlier assistant is never a source of chart evidence.
   const previousReading = !isNoChartLane && !missingAscendant && routeDecision.isFollowUp
     ? [...history].reverse().find((h) => h.role === 'assistant' && (!h.mode || h.mode === 'level3_verified') &&
-        h.timing?.length && h.activeSkills?.some((skill) => activeSkillIds.has(skill)))
+        h.timing?.length && h.activeSkills?.[0] === routeDecision.primarySkill.id)
     : undefined;
   const priorWindows: TimingWindow[] = (previousReading?.timing ?? [])
     .filter((tw) => !requestedRange || (tw.startUtc <= requestedRange.to && tw.endUtc >= requestedRange.from))

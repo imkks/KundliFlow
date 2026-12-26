@@ -633,7 +633,7 @@ export function verifyComposedAnswer(
   }
 
   // 6. Deterministic Jyotish Policy Auditor
-  const roleProfiles = getFunctionalRolesForLagna(truth.lagnaIndex);
+  const roleProfiles = getFunctionalRolesForLagna(truth.lagnaIndex, options.engineSession?.isWaxingMoon);
   const yogakaraka = roleProfiles.find((r) => r.role === 'yogakaraka')?.planet ?? null;
   const functionalMalefics = roleProfiles.filter((r) => r.role === 'functional_malefic').map((r) => r.planet);
   const marakas = roleProfiles.filter((r) => r.isMaraka).map((r) => r.planet);

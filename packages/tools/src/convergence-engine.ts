@@ -50,7 +50,7 @@ export interface ChartOrientationCard {
   immutableNatalText: string;
   liveDynamicText: string;
   fullText: string;
-  /** Exact grounded factIds printed on this card (minimal whitelist — does NOT dump all 9 planets/signs!) */
+  /** Evidence IDs printed on this card. */
   seededFactIds: string[];
   seededCorpusLines: string[];
 }
@@ -97,8 +97,9 @@ export function buildChartOrientationCard(
   const moonNak = ws.getFact('nakshatra.moon');
   const sunPl = ws.getFact('placement.sun');
 
-  const lagnaSign = String(lagnaFact?.value ?? engineSession?.natal.lagna?.sign ?? 'unknown');
-  const lagnaIdx = Number(lagnaFact?.args.signIndex ?? engineSession?.natal.lagna?.signIndex ?? 0);
+  const lagnaSign = String(lagnaFact?.value ?? engineSession?.natal.lagna?.sign ?? ws.getFact('lord.house1')?.args.sign ?? 'unknown');
+  const lagnaIdx = Number(lagnaFact?.args.signIndex ?? engineSession?.natal.lagna?.signIndex ??
+    Math.max(0, SIGN_IDS.findIndex((sign) => sign === lagnaSign.toLowerCase())));
   const lagnaDeg = engineSession?.natal.lagna?.degInSign;
   const moonSign = String(moonPl?.args.sign ?? engineSession?.natal.grahas.moon.sign ?? 'unknown');
   const moonHouse = Number(moonPl?.args.house ?? engineSession?.natal.grahas.moon.houses.houseFromLagna ?? 1);
@@ -106,7 +107,7 @@ export function buildChartOrientationCard(
   const sunSign = String(sunPl?.args.sign ?? engineSession?.natal.grahas.sun.sign ?? 'unknown');
   const sunHouse = Number(sunPl?.args.house ?? engineSession?.natal.grahas.sun.houses.houseFromLagna ?? 1);
 
-  const roles = summarizeFunctionalRoles(getFunctionalRolesForLagna(lagnaIdx));
+  const roles = summarizeFunctionalRoles(getFunctionalRolesForLagna(lagnaIdx, engineSession?.isWaxingMoon));
   const badhaka = getBadhakaInfo(lagnaIdx);
   const cusp =
     engineSession?.natal?.lagna && engineSession.natal.time?.birthLocal
@@ -132,7 +133,7 @@ export function buildChartOrientationCard(
     const pHouse = Number(plFact?.args.house ?? g?.houses.houseFromLagna ?? 0);
     if (!pSign || !pHouse) continue;
     const tags: string[] = [];
-    if (p === 'moon' && moonNakName) tags.push(moonNakName);
+    if (p === 'moon' && moonNakName) tags.push(moonNak ? `[nakshatra.moon] ${moonNakName}` : moonNakName);
     const dig = String(ws.getFact(`dignity.${p}`)?.value ?? g?.dignity ?? '').toLowerCase();
     if (dig && dig !== 'neutral') {
       tags.push(`[dignity.${p}] ${dig}`);
@@ -193,8 +194,7 @@ export function buildChartOrientationCard(
         .slice(0, 4);
       if (headlineYogas.length > 0) {
         const yLabels = headlineYogas.map((y) =>
-          y.strength === 'cancelled' ? `${y.name} (cancelled/Bhanga)` : y.name,
-        );
+          `[yoga.${y.id}] ${y.name}${y.strength === 'cancelled' ? ' (cancelled/Bhanga)' : ''}`);
         natalParts.push(`Headline Yogas/Doshas: ${yLabels.join('; ')}`);
         for (const y of headlineYogas) {
           seededFactIds.push(`yoga.${y.id}`);
@@ -813,8 +813,7 @@ export async function buildForwardTimeline(
   const planetHouses = (p: PlanetId): number[] => resolveEffectivePlanetHouses(natal, p, kpChart).primaryHouses;
   const planetStarHouses = (p: PlanetId): number[] => resolveEffectivePlanetHouses(natal, p, kpChart).secondaryNakshatraHouses;
 
-  const isWaxingMoon = ((natal.grahas.moon.lon - natal.grahas.sun.lon + 360) % 360) < 180;
-  const roles = summarizeFunctionalRoles(getFunctionalRolesForLagna(lagnaIdx, isWaxingMoon));
+  const roles = summarizeFunctionalRoles(getFunctionalRolesForLagna(lagnaIdx, engineSession.isWaxingMoon));
   const vim = engineSession.getVimshottari();
   const yoginiPeriods = engineSession.getYogini().periods;
   const charaPeriods = engineSession.getChara().periods;
@@ -1460,7 +1459,7 @@ export async function computeDomainConvergenceMatrix(
   const targetVarga = contract.targetVarga;
   const refIso = opts.referenceDateIso ?? new Date().toISOString().slice(0, 10);
 
-  const isWaxingMoon = ((natal.grahas.moon.lon - natal.grahas.sun.lon + 360) % 360) < 180;
+  const isWaxingMoon = engineSession.isWaxingMoon;
   const roles = summarizeFunctionalRoles(getFunctionalRolesForLagna(lagnaIdx, isWaxingMoon));
   const d9Chart = engineSession.getVargaChart('D9');
   const remedies = computeRuleSafeRemedies(
