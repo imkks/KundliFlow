@@ -433,7 +433,7 @@ export function createAppDatabase(dbFilePath: string) {
   });
 
   return {
-    db,
+    db: db as Database.Database,
     vectorStore,
 
     upsertUser(u: { googleSub: string; email: string; name: string; picture?: string }): StoredUser {

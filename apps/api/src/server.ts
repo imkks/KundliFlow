@@ -28,6 +28,7 @@ import {
 } from '@astro/engine';
 import { buildChartWorkspace, PLANET_IDS } from '@astro/facts';
 import { buildLevel2Extras } from './level2Extras.js';
+import { currentDateInTz } from './utils/currentDate.js';
 import {
   evaluateRules,
   loadAllRulesFromDir,
@@ -312,6 +313,7 @@ export function createApiRequestHandler(opts?: { dbPath?: string; kbDbPath?: str
       );
     }
 
+    const referenceDateIso = currentDateInTz(level1.natal.time.tzId);
     const ws = buildChartWorkspace({
       natal: level1.natal,
       shadbala: level1.shadbala ?? null,
@@ -319,6 +321,7 @@ export function createApiRequestHandler(opts?: { dbPath?: string; kbDbPath?: str
       dashas: level1.dashas ?? null,
       transits: level1.transits ?? null,
       avasthas: level1.avasthas ?? null,
+      options: { referenceDateIso },
     });
 
     try {
@@ -329,16 +332,17 @@ export function createApiRequestHandler(opts?: { dbPath?: string; kbDbPath?: str
       });
 
       const ephForExtras = await getServerEphemeris().catch(() => null);
-      const extras = buildLevel2Extras(level1, ephForExtras);
+      const extras = buildLevel2Extras(level1, ephForExtras, referenceDateIso);
 
       const buildDetail = (lvl: DetailLevel) => {
         const dashaReadings = ['maha', 'antar', 'pratyantar']
-          .map((k) => ws.getFact(`dasha.current.${k}`))
-          .filter(Boolean)
-          .map((f) => {
+          .map((k, index) => {
+            const f = ws.getFact(`dasha.current.${k}`);
+            if (!f) return null;
+            // A new main period and its first sub-period can share a lord and start day.
             const pRow = ws.db
-              .prepare('SELECT id FROM period WHERE lord = ? AND start_utc = ?')
-              .get(String(f!.value), String(f!.args.startUtc)) as { id: string } | undefined;
+              .prepare('SELECT id FROM period WHERE level = ? AND lord = ? AND start_utc = ?')
+              .get(index + 1, String(f.value), String(f.args.startUtc)) as { id: string } | undefined;
             return pRow ? renderPeriod(pRow.id, ws, findings, lvl) : null;
           })
           .filter(Boolean);

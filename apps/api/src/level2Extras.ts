@@ -20,7 +20,8 @@ import {
   type NatalChart,
   type SevenGraha,
 } from '@astro/engine';
-import { PLANET_IDS, SIGN_IDS } from '@astro/facts';
+import { PLANET_IDS, SIGN_IDS, SIGN_LORDS } from '@astro/facts';
+import { currentDateInTz } from './utils/currentDate.js';
 
 const YOGA_MEANINGS: Record<string, string> = {
   gajakesari: 'Moon–Jupiter alignment in mutual angles brings wisdom, public goodwill, resilient optimism, and steady mentorship support.',
@@ -183,6 +184,7 @@ function gocharText(planet: string, hMoon: number, bindus: number | undefined, r
 export function buildLevel2Extras(
   level1: any,
   eph?: EphemerisProvider | null,
+  nowDate = currentDateInTz(level1.natal.time.tzId),
 ) {
   const natal: NatalChart = level1.natal;
   const lagnaIdx = natal.lagna?.signIndex ?? 0;
@@ -230,8 +232,8 @@ export function buildLevel2Extras(
   const strengths = {
     planets: Object.entries(sb.planets).map(([p, s]: [string, any]) => {
       const av = avas[p];
-      const signLord = natal.grahas[p as SevenGraha]?.signLord as SevenGraha | undefined;
-      const rel = signLord && signLord !== p ? friendship[p as SevenGraha]?.[signLord] : 'own_sign';
+      const signLord = SIGN_LORDS[natal.grahas[p as SevenGraha].signIndex] as SevenGraha;
+      const rel = signLord === p ? 'own_sign' : friendship[p as SevenGraha][signLord];
       return {
         planet: p,
         ratio: Number(s.strengthRatio.toFixed(2)),
@@ -373,7 +375,6 @@ export function buildLevel2Extras(
   };
 
   // 6. Extended Dashas: Yogini & Chara
-  const nowDate = new Date().toISOString().slice(0, 10);
   const yoginiRes =
     level1.yogini ?? computeYoginiDashas(moonNakIdx, natal.grahas.moon.elapsedInNakshatra, natal.time.birthLocal);
   const charaRes = level1.chara ?? computeCharaDashas(lagnaIdx, natal.time.birthLocal, natal.grahas);
@@ -412,10 +413,10 @@ export function buildLevel2Extras(
   // 7. Kundli Extras: Chalit shifts, KP key cusps, Varshaphal
   const chalit =
     level1.chalit ?? (natal.lagna ? computeSripatiChalit(natal.lagna.lon, natal.mc?.lon ?? (natal.lagna.lon + 270) % 360) : null);
-  const chalitShifts = chalit?.bhavas
+  const chalitShifts = natal.lagna && chalit?.bhavas
     ? PLANET_IDS.map((p) => {
         const g = natal.grahas[p];
-        const rashiHouse = g.houseFromLagna ?? 1;
+        const rashiHouse = g.houses.houseFromLagna;
         const bhavaObj = chalit.bhavas.find((b: any) => {
           const s = b.startLon;
           const e = b.endLon;
@@ -450,7 +451,7 @@ export function buildLevel2Extras(
   let varshaphalSummary: any = null;
   if (eph) {
     try {
-      const vp = computeVarshaphal(eph, natal, new Date().getUTCFullYear());
+      const vp = computeVarshaphal(eph, natal, Number(nowDate.slice(0, 4)));
       varshaphalSummary = {
         targetYear: vp.targetYear,
         completedAge: vp.completedAge,

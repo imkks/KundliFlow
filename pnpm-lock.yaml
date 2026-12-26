@@ -51,6 +51,9 @@ importers:
         specifier: ^3.23.0
         version: 3.25.76
     devDependencies:
+      '@types/better-sqlite3':
+        specifier: ^7.6.11
+        version: 7.6.13
       esbuild:
         specifier: ^0.21.5
         version: 0.21.5

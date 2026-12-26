@@ -25,6 +25,7 @@ import { CITIES, searchCities } from '@astro/content';
 import type { AppRouter } from '../router/router.js';
 import type { ServerContext } from '../types.js';
 import { getClientIp, SlidingWindowLimiter } from '../utils/clientIp.js';
+import { currentDateInTz } from '../utils/currentDate.js';
 
 const VALID_AYANAMSAS = new Set<AyanamsaId>(['lahiri', 'kp_old', 'kp_new', 'raman', 'yukteshwar']);
 const VALID_CERTAINTY = new Set(['exact', 'approx', 'unknown']);
@@ -91,19 +92,6 @@ function normalizeTzId(raw: unknown): string {
     return candidate;
   } catch {
     return 'Asia/Kolkata';
-  }
-}
-
-function currentDateInTz(tzId: string): string {
-  try {
-    return new Intl.DateTimeFormat('en-CA', {
-      timeZone: tzId,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(new Date());
-  } catch {
-    return new Date().toISOString().slice(0, 10);
   }
 }
 

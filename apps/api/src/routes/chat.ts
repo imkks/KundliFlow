@@ -15,6 +15,7 @@ import type { ServerContext } from '../types.js';
 import { emptyThreadScratchpad, type ThreadScratchpad } from '../db.js';
 import { schedulePostTurnMemoryExtraction } from '../memoryWorker.js';
 import { getClientIp } from '../utils/clientIp.js';
+import { currentDateInTz } from '../utils/currentDate.js';
 
 const MAX_QUESTION_CHARS = 2000;
 const RATE_WINDOW_MS = 60_000;
@@ -623,16 +624,7 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
         // 2) ONE cheap LLM router call for everything else (uses ANTHROPIC_ROUTER_MODEL / LLM_ROUTER_MODEL if set)
         const routerLlm = getRouterLlmClient ? getRouterLlmClient() : primaryLlm;
         // Resolve relative dates in the same zone used by EngineSession.getMuhurta.
-        const requestTime = new Date(reqStartedAt);
-        let referenceDateIso = requestTime.toISOString().slice(0, 10);
-        const tzId = level1Data.natal?.time?.tzId;
-        if (tzId) {
-          try {
-            referenceDateIso = new Intl.DateTimeFormat('sv-SE', { timeZone: tzId }).format(requestTime);
-          } catch {
-            // Older client-supplied charts may lack a valid IANA zone. Keep UTC.
-          }
-        }
+        const referenceDateIso = currentDateInTz(level1Data.natal?.time?.tzId, new Date(reqStartedAt));
         const historySnippet = storedHistory
           .slice(-4)
           .map((m) => `${m.role === 'user' ? 'U' : 'A'}: ${m.content.slice(0, 140)}`)
