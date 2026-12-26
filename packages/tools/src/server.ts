@@ -16,7 +16,7 @@ import {
   type SubjectiveLog,
   type VargaType,
 } from '@astro/engine';
-import type { KbSearchFilters, KnowledgeBase, TopicMap } from '@astro/kb';
+import type { KbSearchFilters, KnowledgeBase, PublishedReference, TopicMap } from '@astro/kb';
 import type { EngineSession } from './engine-session.js';
 import {
   analyzeDashaAngularRelation,
@@ -101,6 +101,8 @@ export class ToolServer {
   private scannedWindows: TimingWindow[] = [];
   private observedIds = new Set<string>();
   private observedTexts: string[] = [];
+  private readonly observedReferences = new Map<string, PublishedReference>();
+  private readonly knowledgeIds = new Set<string>();
   private convergenceReports: DomainConvergenceReport[] = [];
   private finished = false;
 
@@ -143,9 +145,29 @@ export class ToolServer {
     return [...this.convergenceReports];
   }
 
-  getObservedEvidence(): { ids: Set<string>; corpus: string } {
+  /** Only exact visible targets are eligible. Keep book prose out of the chart verifier. */
+  referenceContext(knowledge: string[] = [], findings: string[] = []): string {
+    for (const id of knowledge) this.knowledgeIds.add(id);
+    const targets = [...findings.filter((id) => id.startsWith('finding.') && this.observedIds.has(id)), ...knowledge];
+    const room = 3 - this.observedReferences.size;
+    if (!room || !targets.length) return '';
+    const refs = this.kb.referencesFor(targets)
+      .filter((ref) => !this.observedReferences.has(ref.id))
+      .sort((a, b) => Number(b.target.startsWith('finding.')) - Number(a.target.startsWith('finding.'))
+        || Number(a.relationship === 'supports') - Number(b.relationship === 'supports')
+        || targets.indexOf(a.target) - targets.indexOf(b.target))
+      .slice(0, room);
+    return refs.map((ref) => {
+      this.observedReferences.set(ref.id, ref);
+      return `[${ref.id}] ${ref.relationship} [${ref.target}] ${ref.paraphrase} Applies when ${ref.conditions}. ${ref.exceptions.join(' ')}`;
+    }).join('\n');
+  }
+
+  getObservedEvidence() {
     return {
       ids: new Set(this.observedIds),
+      knowledgeIds: new Set(this.knowledgeIds),
+      references: [...this.observedReferences.values()],
       corpus: this.observedTexts.join(' ').toLowerCase(),
     };
   }
@@ -164,15 +186,15 @@ export class ToolServer {
     return { stepsLeft: this.stepsLeft, tokensLeft: this.tokensLeft };
   }
 
-  private consumeBudget(items: ToolItem[]): ToolResult['budget'] {
-    this.recordObserved(items);
+  private consumeBudget(items: ToolItem[], knowledge = false): ToolResult['budget'] {
+    if (!knowledge) this.recordObserved(items);
     this.stepsLeft = Math.max(0, this.stepsLeft - 1);
     const spent = items.reduce((sum, it) => sum + it.tokens, 0);
     this.tokensLeft = Math.max(0, this.tokensLeft - spent);
     return { stepsLeft: this.stepsLeft, tokensLeft: this.tokensLeft };
   }
 
-  private paginate(allItems: ToolItem[], limit: number = 8, cursor?: string): ToolResult {
+  private paginate(allItems: ToolItem[], limit: number = 8, cursor?: string, knowledge = false): ToolResult {
     if (this.stepsLeft <= 0 || this.tokensLeft <= 0) {
       return {
         items: [],
@@ -184,7 +206,16 @@ export class ToolServer {
     const offset = cursor ? Math.max(0, Number(cursor) || 0) : 0;
     const slice = allItems.slice(offset, offset + cappedLimit);
     const remaining = Math.max(0, allItems.length - (offset + slice.length));
-    const budget = this.consumeBudget(slice);
+    const budget = this.consumeBudget(slice, knowledge);
+    const targets = slice.map((item) => item.id);
+    const context = knowledge ? this.referenceContext(targets) : this.referenceContext([], targets);
+    if (context && slice.length) {
+      const last = slice[slice.length - 1]!;
+      const suffix = '\nApproved reference links\n' + context;
+      const tokens = estimateTokens(suffix);
+      slice[slice.length - 1] = { ...last, text: last.text + suffix, tokens: last.tokens + tokens };
+      this.tokensLeft = budget.tokensLeft = Math.max(0, this.tokensLeft - tokens);
+    }
 
     return {
       items: slice,
@@ -328,13 +359,7 @@ export class ToolServer {
     const rows = this.kb.searchKnowledge(query, filters, Math.min(10, k));
     const items: ToolItem[] = rows.map((r) => {
       const body = capWords(r.text, 165);
-      const metaTags = [
-        r.polarity ? `polarity=${r.polarity}` : '',
-        r.source ? `Source: ${r.source}` : '',
-      ]
-        .filter(Boolean)
-        .join(' | ');
-      const text = metaTags ? `${body} [${metaTags}]` : body;
+      const text = 'Editorial background. ' + body + (r.polarity ? ` [${r.polarity}]` : '');
       return {
         id: r.id,
         kind: r.type,
@@ -342,7 +367,7 @@ export class ToolServer {
         tokens: estimateTokens(text),
       };
     });
-    return this.paginate(items, k);
+    return this.paginate(items, k, undefined, true);
   }
 
   topic_plan(topicOrQuestion: string): ToolResult {

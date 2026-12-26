@@ -958,7 +958,7 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
     it('pinpoints exact future Jupiter/Saturn sign ingresses and builds a strictly chronological 18-month Forward Timeline', async () => {
       const { ws, engineSession } = setupGoldenChart();
       try {
-        expect(PROMPT_VERSION).toBe('v6.2-lean-agentic');
+        expect(PROMPT_VERSION).toBe('v8.0-career-sources');
 
         // 1. Real future slow-mover ingresses between 2026-12-01 and 2028-06-01
         const ingresses = await engineSession.getSlowTransitIngresses('2026-12-01', '2028-06-01');
@@ -2212,7 +2212,7 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
                 responseType: 'conceptual',
                 headline: 'Kemadruma Yoga often cancels through Kendra support',
                 answer:
-                  'Kemadruma Yoga happens when the Moon has no planets beside it, yet Dr. K.S. Charak notes it frequently cancels when planets occupy Kendras from Lagna or Moon.',
+                  'Kemadruma Yoga happens when the Moon has no planets beside it, and some interpretations allow cancellation when planets occupy Kendras from Lagna or Moon.',
                 because: [],
                 timing: [],
                 uncertainty: '',
@@ -2240,7 +2240,7 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
         });
         expect(conceptRes.mode).toBe('conceptual');
         expect(conceptualStatic).not.toContain('charak.yoga.chandra_kemadruma_bhanga');
-        expect(conceptualDynamic).toContain('Classical Treatise Reference (Knowledge Layer)');
+        expect(conceptualDynamic).toContain('Editorial background (Knowledge Layer)');
         expect(conceptualDynamic).toContain('charak.yoga.chandra_kemadruma_bhanga');
         expect(conceptualDynamic).toContain('Writing Layer Voice (Guided Mode)');
 
@@ -2290,7 +2290,7 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
         });
         expect(deepRes.mode).toBe('level3_verified');
         expect(deepStatic).not.toContain('Method Blueprint Only');
-        expect(deepDynamic).toContain('Classical Treatise Rules & Cancellations');
+        expect(deepDynamic).toContain('Editorial rules & cancellations');
         expect(deepDynamic).toContain('Master Case Reasoning Pattern');
         expect(deepDynamic).toContain('Writing Layer Voice (Quant / Deep Jyotish Mode)');
       } finally {
@@ -2417,7 +2417,7 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
         expect(leadDynamic).toContain('Subordinate Specialist Reports (Arbitrate & Synthesize as Lead Astrologer)');
         expect(leadDynamic).toContain('Build Momentum');
         expect(leadDynamic).toContain('Steady Dialogue');
-        expect(leadDynamic).toContain('Classical Treatise Rules & Cancellations');
+        expect(leadDynamic).toContain('Editorial rules & cancellations');
         expect(res.metrics?.criticTriggered).toBe(true);
         expect(criticUserPrompt).toContain('Chart-Triggered Classical Exceptions & Cancellations');
       } finally {

@@ -419,7 +419,7 @@ export const DEEP_AGENT_TOOLS: ToolDefinition[] = [
   {
     name: 'search_knowledge',
     description:
-      'Precision FTS5 + Sanskrit/English synonym search over 440+ vetted classical Jyotish rules, cancellations (Bhanga), K.N. Rao empirical patterns, PVR synthesis, Charak medical/matching/Prashna, M.S. Mehta Tajaka, and master case exemplars.',
+      'Search editorial Jyotish explanations and examples. Only explicitly approved reference links can be cited.',
     parameters: {
       type: 'object',
       properties: {
@@ -1504,7 +1504,7 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
     report: server.getConvergenceReports().find((r) => r.skillId === routeDecision.primarySkill.id),
     requestedRange,
   });
-  const present = (answer: ComposedAnswer) => presentReading(answer, fallbackContext().report);
+  const present = (answer: ComposedAnswer) => presentReading(answer, fallbackContext().report, server.getObservedEvidence().references);
   const skillBriefing = isNoChartLane || missingAscendant
     ? ''
     : renderActiveSkillBriefing(
@@ -1734,12 +1734,12 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
         })
       : null;
 
+  const referenceBlock = server.referenceContext(shastraReport?.ruleIds, [...server.getObservedEvidence().ids]);
+  if (referenceBlock) dynamicBlocks.push('## Approved reference links\n' + referenceBlock);
+
   if (shastraReport) {
     chartSignaturesMatched = shastraReport.matchedSignatures;
-    if (shastraReport.ruleIds.length > 0 && routeDecision.lane !== 'conceptual') {
-      // Seed ONLY classical rule IDs (never prose corpus) so book citations verify cleanly without contaminating chart facts
-      server.seedObservedEvidence(shastraReport.ruleIds, []);
-    }
+
     if (shastraReport.rules.length > 0) {
       prefetchedTools.push(
         routeDecision.lane === 'conceptual'
@@ -1756,7 +1756,7 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
       dynamicBlocks.push(shastraReport.formattedBlock);
       emitTrace(
         'trace',
-        `Shastra Librarian matched ${shastraReport.rules.length} classical rule(s)${
+        `Shastra Librarian matched ${shastraReport.rules.length} editorial item(s)${
           shastraReport.matchedSignatures.length ? ` (${shastraReport.matchedSignatures.slice(0, 2).join(', ')})` : ''
         }`,
         0,

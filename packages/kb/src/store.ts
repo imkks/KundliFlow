@@ -570,6 +570,8 @@ export function createKnowledgeBase(dbPath: string = ':memory:'): KnowledgeBase 
       }
     }
 
+    // Empty queries can browse by filter. A failed search must not return unrelated sources.
+    if (query.trim()) return [];
     const sql = `SELECT k.* FROM kb_item k WHERE ${whereSql} LIMIT ?`;
     return db.prepare(sql).all(...params, k) as KbItem[];
   };

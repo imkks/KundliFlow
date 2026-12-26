@@ -12,7 +12,10 @@ export const StructuredClaimFactSchema = z.object({
 
 export type StructuredClaimFact = z.infer<typeof StructuredClaimFactSchema>;
 
+const referenceIds = z.array(z.string().min(1)).max(3).optional();
+
 export const ComposedAnswerSchema = z.object({
+  referenceIds,
   responseType: z.enum(['conversational', 'conceptual', 'chart_reading']).default('chart_reading'),
   synthesis_plan: z.string().optional(),
   headline: z.string().optional(),
@@ -37,6 +40,7 @@ export const ComposedAnswerSchema = z.object({
         claim: z.string().min(3),
         facts: z.array(StructuredClaimFactSchema).optional(),
         evidenceIds: z.array(z.string()),
+        referenceIds,
       }),
     )
     .default([]),
@@ -207,6 +211,7 @@ export function normalizeComposedAnswerCandidate(raw: unknown): unknown {
           claim,
           ...(facts ? { facts } : {}),
           evidenceIds,
+          ...(item.referenceIds !== undefined ? { referenceIds: item.referenceIds } : {}),
         };
       })
       .filter((item) => item.claim.length >= 3);
@@ -351,7 +356,11 @@ export type ReadingExplanation = Pick<import('@astro/tools').CareerAssessment,
 
 export interface AskResult {
   mode: 'level3_verified' | 'level2_fallback' | 'conversational' | 'conceptual' | 'declined';
-  response: ComposedAnswer & { reasoning?: ReadingExplanation[] };
+  response: ComposedAnswer & {
+    reasoning?: ReadingExplanation[];
+    references?: import('@astro/kb').PublishedReference[];
+    referencesWithdrawn?: boolean;
+  };
   trace: string[];
   observedEvidenceIds: string[];
   activeSkills?: string[];

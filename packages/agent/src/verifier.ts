@@ -38,6 +38,15 @@ function confidenceCeiling(answer: ComposedAnswer, options: VerifierOptions) {
   return 'High';
 }
 
+// Free text is not a channel for bibliographic metadata. The server supplies that
+// from the reviewed catalog. Educational questions can still name a work.
+const CITATION_MARKERS = [
+  /\b(?:chapter|verse|śloka|shloka|adhyaya|page|ch\.|p\.)\s*#?\s*(?:\d+|[ivxlcdm]+\b)/i,
+  /\b(?:BPHS|Brihat Parashara Hora Shastra|K\.?\s*S\.?\s*Charak|Phaladeepika|Saravali|Brihat Jataka)\b.{0,40}\b(?:notes?|states?|says?|teaches?|confirms?|describes?|predicts?|explains?)\b/i,
+  /\b(?:according to|as per|quoted (?:in|from)|source:)\s+(?:the |Dr\.? )?(?:BPHS|Brihat|Charak|K\.?\s*S\.?|Phaladeepika|Saravali|Jaimini Sutras)/i,
+  /https?:\/\/|\bverified (?:passage|citation)\b/i,
+];
+
 const PERSONAL_CHART_REF_RE =
   /\b(your\s+(?:birth\s+)?(?:chart|kundli|lagna|ascendant|rashi|moon|sun|dasha|mahadasha|antardasha|navamsha|d9|d10|yogakaraka|\d+(?:st|nd|rd|th)\s+(?:house|lord))|in\s+your\s+chart|for\s+your\s+lagna)\b/i;
 
@@ -246,7 +255,12 @@ function buildRelationalGroundTruth(
 
 export function verifyComposedAnswer(
   answer: ComposedAnswer,
-  observed: { ids: Set<string>; corpus: string },
+  observed: {
+    ids: Set<string>;
+    corpus: string;
+    knowledgeIds?: Set<string>;
+    references?: import('@astro/kb').PublishedReference[];
+  },
   scannedWindows: TimingWindow[],
   ws: ChartWorkspace,
   options: VerifierOptions = {},
@@ -271,6 +285,29 @@ export function verifyComposedAnswer(
     ...answer.timing.map((t) => t.summary), ...answer.because.map((b) => b.claim),
   ].filter(Boolean).join('\n');
 
+  const attributionText = [narrativeText, ...answer.followUps].join('\n');
+  if (CITATION_MARKERS.some((pattern) => pattern.test(attributionText))) {
+    errors.push('Remove textual citations, URLs and locators. Use only observed referenceIds for attribution.');
+  }
+  const links = new Map(observed.references?.map((r) => [r.id, r]));
+  for (const id of answer.referenceIds ?? []) {
+    const ref = links.get(id);
+    if (answer.responseType !== 'conceptual' || !ref || !observed.knowledgeIds?.has(ref.target)) {
+      errors.push('Educational reference must match a displayed knowledge item.');
+    }
+  }
+  for (const claim of answer.because) {
+    for (const id of claim.referenceIds ?? []) {
+      const ref = links.get(id);
+      if (!ref?.target.startsWith('finding.') || !observed.ids.has(ref.target) || !claim.evidenceIds.includes(ref.target)) {
+        errors.push('Reference does not match the observed finding cited for this claim.');
+      }
+    }
+    if (claim.evidenceIds.length && claim.evidenceIds.every((id) => observed.knowledgeIds?.has(id) || links.has(id))) {
+      errors.push('A personal claim needs chart evidence. Knowledge items and books explain principles only.');
+    }
+  }
+
   const lowerAnswer = narrativeText.toLowerCase();
   for (const banned of BANNED_ANSWER_PHRASES) {
     if (lowerAnswer.includes(banned)) {
@@ -287,8 +324,10 @@ export function verifyComposedAnswer(
   }
 
   if (answer.responseType === 'conceptual') {
+    const invitation = /^(would you like|shall (?:we|i)|do you want) (?:me to |to )?(?:check|explore|look at) [^.!?]+\?$/i.test(answer.reflect.trim());
+    const statements = invitation ? narrativeText.slice(0, -answer.reflect.length) : narrativeText;
     if (options.originalLane === 'conceptual' &&
-        (answer.because.length || answer.timing.length || PERSONAL_CHART_REF_RE.test(narrativeText))) {
+        (answer.because.length || answer.timing.length || PERSONAL_CHART_REF_RE.test(statements))) {
       errors.push('Conceptual answers cannot assert personal chart details or dates.');
     }
     if (options.originalLane && options.originalLane !== 'conceptual') {
