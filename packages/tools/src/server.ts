@@ -3095,6 +3095,7 @@ export class ToolServer {
     horizon?: TimelineHorizon,
     horizonMonths?: number,
     horizonDays?: number,
+    timeframe?: { from: string; to: string },
   ): Promise<ToolResult> {
     if (!this.engineSession) return this.paginate([], 8);
     const report = await computeDomainConvergenceMatrix(this.ws, this.engineSession, domainSkillId, {
@@ -3105,6 +3106,7 @@ export class ToolServer {
       horizon,
       horizonMonths,
       horizonDays,
+      timeframe,
     });
     this.convergenceReports.push(report);
 

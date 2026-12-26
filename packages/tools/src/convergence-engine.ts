@@ -766,6 +766,7 @@ export async function buildForwardTimeline(
     horizonMonths?: number;
     horizonDays?: number;
     natalPromiseScore?: number;
+    timeframe?: { from: string; to: string };
   } = {},
 ): Promise<ForwardTimelineReport> {
   const contract = SKILL_DOMAIN_CONTRACTS[domainSkillId] ?? SKILL_DOMAIN_CONTRACTS.personality_strengths!;
@@ -780,7 +781,10 @@ export async function buildForwardTimeline(
       ? addDaysIso(refIso, spec.spanDays)
       : addMonthsIso(refIso, spec.spanMonths);
 
-  if (opts.targetYear && spec.horizon !== 'micro') {
+  if (opts.timeframe) {
+    fromIso = opts.timeframe.from;
+    toIso = opts.timeframe.to;
+  } else if (opts.targetYear && spec.horizon !== 'micro') {
     const yrStart = `${opts.targetYear}-01-01`;
     const yrEnd = `${opts.targetYear}-12-31`;
     if (spec.horizon === 'multi_year') {
@@ -831,7 +835,7 @@ export async function buildForwardTimeline(
   }
   try {
     const precRep = await engineSession.getPrecisionTransitEvents(fromIso, toIso);
-    precisionHits = precRep.exactHits;
+    precisionHits = precRep.exactHits.filter((hit) => hit.exactDateIso >= fromIso && hit.exactDateIso <= toIso);
   } catch {
     precisionHits = [];
   }
@@ -916,15 +920,15 @@ export async function buildForwardTimeline(
   const slices: RawSlice[] = [];
 
   if (spec.granularity === 'micro_days') {
-    // Partition [fromIso, toIso] (7..45 days) into 3–4 short-term chronological arcs
+    // Single-day questions get one slice. Never extend into another day to fill a bucket.
     const startMs = Date.parse(`${fromIso}T12:00:00Z`);
     const endMs = Date.parse(`${toIso}T12:00:00Z`);
-    const totalDays = Math.max(7, Math.round((endMs - startMs) / 86400000));
-    const bucketCount = totalDays <= 14 ? 3 : 4;
+    const totalDays = Math.round((endMs - startMs) / 86400000) + 1;
+    const bucketCount = Math.min(totalDays, totalDays <= 15 ? 3 : 4);
     let prevAdKey = '';
     for (let i = 0; i < bucketCount; i++) {
       const wStartOffset = Math.floor((i * totalDays) / bucketCount);
-      const wEndOffset = i === bucketCount - 1 ? totalDays : Math.max(wStartOffset + 1, Math.floor(((i + 1) * totalDays) / bucketCount) - 1);
+      const wEndOffset = Math.floor(((i + 1) * totalDays) / bucketCount) - 1;
       const wStart = addDaysIso(fromIso, wStartOffset);
       const wEnd = i === bucketCount - 1 ? toIso : addDaysIso(fromIso, wEndOffset);
       const mid = midpointIso(wStart, wEnd);
@@ -1337,7 +1341,7 @@ export async function buildForwardTimeline(
   if (spec.granularity === 'micro_days') {
     const parts: string[] = [];
     try {
-      const masaphala = await engineSession.getTajakaEntryChart('monthly', refIso);
+      const masaphala = await engineSession.getTajakaEntryChart('monthly', fromIso);
       const munthaHitsDomain = targetHouseSet.has(masaphala.munthaHouseInChart);
       parts.push(
         `Masaphala (${masaphala.entryUtc.slice(0, 10)}..${masaphala.endUtc.slice(0, 10)}): Lagna ${masaphala.entryLagnaSign}, Muntha H${masaphala.munthaHouseInChart} (${masaphala.munthaSign}${munthaHitsDomain ? ', hits domain' : ''}), Period Lord ${masaphala.periodLord}`,
@@ -1346,12 +1350,12 @@ export async function buildForwardTimeline(
       // Ephemeris fallback
     }
     try {
-      const dayView = await engineSession.getMuhurta(refIso);
+      const dayView = await engineSession.getMuhurta(fromIso);
       const bestFlow = dayView.flowingWindows[0]
         ? `flow ${dayView.flowingWindows[0].startHour}-${dayView.flowingWindows[0].endHour}`
         : 'steady day';
       parts.push(
-        `Anchor Day ${refIso}: ${dayView.dayBandLabel} (score ${Math.round(dayView.wakingMeanScore)}), ${dayView.panchang.tithi.name} / ${dayView.panchang.yoga.name} (${dayView.panchang.wara.name}), Rahu Kalam ${dayView.rahuKalam.start}-${dayView.rahuKalam.end}, ${bestFlow}`,
+        `Anchor Day ${fromIso} (${natal.time.tzId}): ${dayView.dayBandLabel} (score ${Math.round(dayView.wakingMeanScore)}), ${dayView.panchang.tithi.name} / ${dayView.panchang.yoga.name} (${dayView.panchang.wara.name}), Rahu Kalam ${dayView.rahuKalam.start}-${dayView.rahuKalam.end}, ${bestFlow}`,
       );
     } catch {
       // Muhurta fallback
@@ -1435,6 +1439,7 @@ export async function computeDomainConvergenceMatrix(
     targetYear?: number;
     includeAnnual?: boolean;
     referenceDateIso?: string;
+    timeframe?: { from: string; to: string };
     mode?: ConvergenceMode;
     horizon?: TimelineHorizon;
     horizonMonths?: number;
@@ -1947,6 +1952,7 @@ export async function computeDomainConvergenceMatrix(
       horizonMonths: opts.horizonMonths,
       horizonDays: opts.horizonDays,
       natalPromiseScore: promiseScore,
+      timeframe: opts.timeframe,
     });
   } catch {
     forwardTimeline = undefined;

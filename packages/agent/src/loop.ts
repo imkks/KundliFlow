@@ -643,6 +643,8 @@ function describeToolForUser(tc: NativeToolCall): string {
 async function executeToolCall(
   server: ToolServer,
   tc: NativeToolCall,
+  referenceDateIso: string,
+  timeframe?: Layer0RouteDecision['timeframe'],
   memoryRecallFn?: RunDeepAgentOptions['memoryRecallFn'],
 ): Promise<ToolResult> {
   const effective = unwrapGatewayToolCall(tc);
@@ -660,6 +662,7 @@ async function executeToolCall(
     };
   }
   const a = effective.args ?? {};
+  const range = a.from || a.to || a.fromIso || a.toIso ? undefined : timeframe;
   switch (effective.name) {
     case 'ls':
       return server.ls(String(a.path ?? '/'));
@@ -686,7 +689,7 @@ async function executeToolCall(
     case 'inspect_karakas':
       return server.inspect_karakas(a.target ? String(a.target) : undefined);
     case 'inspect_dashas':
-      return server.inspect_dashas(a.system ?? 'vimshottari', a.from, a.to, a.varga ? String(a.varga) : undefined);
+      return server.inspect_dashas(a.system ?? 'vimshottari', a.from ?? range?.from, a.to ?? range?.to, a.varga ? String(a.varga) : undefined);
     case 'inspect_transits':
       return server.inspect_transits();
     case 'inspect_panchang':
@@ -704,7 +707,7 @@ async function executeToolCall(
     case 'inspect_ashtakoota':
       return server.inspect_ashtakoota(Number(a.partnerMoonSignIndex ?? 0), Number(a.partnerMoonNakshatraIndex ?? 0));
     case 'inspect_muhurta':
-      return await server.inspect_muhurta(a.date ? String(a.date) : undefined);
+      return await server.inspect_muhurta(a.date ? String(a.date) : range?.from ?? referenceDateIso);
     case 'inspect_journal_insights':
       return server.inspect_journal_insights(a.limit ? Number(a.limit) : 8);
     case 'compare_perspectives':
@@ -727,8 +730,8 @@ async function executeToolCall(
       return server.inspect_micro_conditions();
     case 'inspect_precision_transits':
       return await server.inspect_precision_transits(
-        a.fromIso ? String(a.fromIso) : undefined,
-        a.toIso ? String(a.toIso) : undefined,
+        a.fromIso ? String(a.fromIso) : range?.from,
+        a.toIso ? String(a.toIso) : range?.to,
       );
     case 'inspect_family_vargas':
       return server.inspect_family_vargas(a.member ? String(a.member) : undefined);
@@ -739,7 +742,7 @@ async function executeToolCall(
         String(a.domainSkillId ?? 'personality_strengths'),
         a.targetYear ? Number(a.targetYear) : undefined,
         typeof a.includeAnnual === 'boolean' ? a.includeAnnual : undefined,
-        undefined,
+        referenceDateIso,
         'full',
         a.horizon === 'micro' ||
           a.horizon === 'quarter' ||
@@ -777,7 +780,7 @@ async function executeToolCall(
     case 'trace_dispositor_chain':
       return server.trace_dispositor_chain(String(a.planetOrHouse ?? 'sun'));
     case 'window_scan':
-      return server.window_scan(String(a.theme ?? 'self'), a.from, a.to);
+      return server.window_scan(String(a.theme ?? 'self'), a.from ?? range?.from ?? referenceDateIso, a.to ?? range?.to);
     case 'search_knowledge':
       return server.search_knowledge(
         String(a.query ?? ''),
@@ -1414,12 +1417,17 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
     !routeDecision.declineMessage
   ) {
     emitTrace('trace', `Running LLM query router (fallback lane=${routeDecision.lane})`, 0);
-    const refined = await refineRouteWithLlmPlanner(question, routeDecision, strongLlm ?? llm, signal);
+    const refined = await refineRouteWithLlmPlanner(question, routeDecision, strongLlm ?? llm, signal, {
+      referenceDateIso, threadMemory: derivedThreadMemory,
+    });
     routeDecision = refined.decision;
     accumulateUsage(refined.usage);
   }
 
   const isNoChartLane = routeDecision.lane === 'conceptual' || routeDecision.lane === 'conversational';
+  const requestedRange = routeDecision.horizon || routeDecision.intent === 'timing_prediction' || routeDecision.intent === 'decision'
+    ? routeDecision.timeframe
+    : undefined;
   const maxTurns = routeDecision.lane === 'conversational' ? 2 : deep ? 10 : 7;
   const server = new ToolServer(ws, kb, { maxSteps: maxTurns * 4 + 4, maxTokens: 20000 }, engineSession);
 
@@ -1550,6 +1558,7 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
           routeDecision.horizon,
           routeDecision.horizonMonths,
           routeDecision.horizonDays,
+          requestedRange,
         ),
         secondarySkill
           ? server.inspect_convergence(
@@ -1561,6 +1570,7 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
               routeDecision.horizon,
               routeDecision.horizonMonths,
               routeDecision.horizonDays,
+              requestedRange,
             )
           : Promise.resolve(null),
       ]);
@@ -2111,7 +2121,7 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
               return `[Loop Guard] You already called ${p.tc.name} with identical arguments on turn ${p.prevTurn}. Reuse that earlier output instead of repeating the call, or output your final JSON answer.`;
             }
             try {
-              const toolOut = await executeToolCall(server, p.tc, memoryRecallFn);
+              const toolOut = await executeToolCall(server, p.tc, referenceDateIso, requestedRange, memoryRecallFn);
               let compactText =
                 toolOut.items.map((i) => `[${i.id}] ${i.text}`).join('\n') || '(no matching records)';
               if (toolOut.more) {
