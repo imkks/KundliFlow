@@ -197,7 +197,7 @@ export function extractActiveChartSignatures(opts: {
     for (const p of PLANET_IDS) {
       const g = engineSession.natal.grahas[p];
       if (!g) continue;
-      if (String(g.dignity ?? '').toLowerCase() === 'debilitated') {
+      if (String(ws?.getFact(`dignity.${p}`)?.value ?? g.dignity ?? '').toLowerCase() === 'debilitated') {
         const h = g.houses.houseFromLagna;
         if (h === 3 || h === 6 || h === 8) {
           pushSig({
@@ -502,6 +502,8 @@ export async function runParallelSpecialistAnalysts(opts: {
           matchedReport.natalPromise.summary,
           matchedReport.dashaConvergence.summary,
           matchedReport.transitGate.summary,
+          ...(matchedReport.forwardTimeline?.phases.map((p) =>
+            `${p.startUtc}..${p.endUtc} ${p.dashaLabel} ${p.phaseTag} (${p.conviction}). ${p.engineNote}. ${p.brakeNote}.`) ?? []),
           matchedReport.annualConfirmation?.summary ?? '',
           ...matchedReport.mustDisclose.slice(0, 2).map((m) => `MUST_DISCLOSE [${m.code}]: ${m.summary}`),
         ]
@@ -525,8 +527,8 @@ export async function runParallelSpecialistAnalysts(opts: {
       const userPrompt = [
         `Domain: ${t.skill.title} (${t.skill.id})`,
         `Sub-Question: ${t.focusQ}`,
-        `Chart Snapshot:\n${orientationSnippet.slice(0, 520)}`,
-        `Computed Domain Convergence:\n${t.reportSummary.slice(0, 950)}`,
+        `Chart Snapshot:\n${orientationSnippet.slice(0, 1200)}`,
+        `Computed Domain Convergence:\n${t.reportSummary}`,
         t.kbSummary ? `Relevant Classical Book Rules:\n${t.kbSummary.slice(0, 750)}` : '',
       ]
         .filter(Boolean)

@@ -3064,25 +3064,19 @@ export class ToolServer {
     return this.paginate(items, 10);
   }
 
-  inspect_life_events(): ToolResult {
-    if (!this.engineSession) return this.paginate([], 8);
-    const report = evaluateLifeEventsCalibration(this.engineSession);
-    const items: ToolItem[] = [
-      {
-        id: 'life_events.calibration_summary',
-        kind: 'life_events',
-        text: capWords(report.summary, 60),
-        evidence: ['life_events.calibration_summary'],
-        tokens: 42,
-      },
-      ...report.items.map((ev) => ({
-        id: ev.id,
-        kind: 'life_events',
-        text: capWords(ev.note, 48),
-        evidence: [ev.id],
-        tokens: estimateTokens(ev.note),
-      })),
-    ];
+  inspect_life_events(referenceDateIso?: string, skillIds?: string[]): ToolResult {
+    if (!this.engineSession) return this.paginate([]);
+    const report = evaluateLifeEventsCalibration(this.engineSession, referenceDateIso, skillIds);
+    const items: ToolItem[] = [{
+      id: 'life_events.calibration_summary', kind: 'life_events', text: report.summary,
+      evidence: ['life_events.calibration_summary'], tokens: estimateTokens(report.summary),
+    }];
+    for (const event of report.items) {
+      items.push({
+        id: event.id, kind: 'life_events', text: event.note,
+        evidence: [event.id], tokens: estimateTokens(event.note),
+      });
+    }
     return this.paginate(items, 12);
   }
 

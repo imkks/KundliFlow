@@ -32,6 +32,7 @@ import {
   renderSkillPlaybook,
   type SkillId,
 } from './skills/index.js';
+import { buildTopicEvidence, selectTopicFindings } from './reading-context.js';
 import { autoRepairComposedAnswer, verifyComposedAnswer } from './verifier.js';
 import {
   extractActiveChartSignatures,
@@ -755,7 +756,7 @@ async function executeToolCall(
         a.horizonDays ? Number(a.horizonDays) : undefined,
       );
     case 'inspect_life_events':
-      return server.inspect_life_events();
+      return server.inspect_life_events(referenceDateIso);
     case 'load_skill': {
       const skill = getAgentSkill(String(a.skillId ?? ''));
       if (!skill) {
@@ -1199,7 +1200,7 @@ Audit against 4 principles:
 1. Accuracy & Omissions: Flag missed critical disclosures, Bhanga cancellations, functional-role errors, rule-unsafe remedies, or overclaiming beyond the Convergence Matrix.
 2. Strict Grounding: Keep every planet, sign, date, and evidenceId strictly within observed evidence.
 3. Plain-English Simplicity: Keep "answer" concise, warm, and easy to read in plain everyday English (2–3 short paragraphs, ~80–140 words, no ### header walls or jargon dumps). Place all technical astrological proof cleanly inside "because[]".
-4. Modern Constructive Voice: Replace any generic clichés or fatalistic phrasing with specific, grounded insight.
+4. Check that the answer addresses the user's actual alternatives and dates. Correct invented personal details, certainty, or unsupported odds. Distinguish present indicators from those computed for a future window. Preserve the useful specifics and the user's language.
 
 Respond ONLY with JSON:
 {"approved": true|false, "flaws": ["..."], "revisedAnswer": <only include full ComposedAnswer JSON if approved=false>}`;
@@ -1512,6 +1513,14 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
       dynamicBlocks.push(`## Resolved Intent Query (Follow-Up Clarification)\n${routeDecision.rewrittenQuery}`);
     }
     if (skillBriefing) dynamicBlocks.push(skillBriefing);
+    if (requestedRange) {
+      dynamicBlocks.push([
+        `## Requested period ${requestedRange.from} to ${requestedRange.to}`,
+        'Use the period and transit evidence for these dates. Today’s conditions are context only. For past dates distinguish the recorded event from its interpretation. For forecasts compare the strongest relevant phase with a quieter or more difficult phase if available.',
+        'Describe what each phase favors in real life, its limiting factor, and a sign the user can watch for. A shift in emphasis can also mean more responsibility or friction. A transit day alone cannot date a life event.',
+        'For a timing prediction, copy the matching window IDs and dates into timing. Explain the difference in the summaries. If evidence is missing or contradictory, say what remains unclear and avoid narrowing the dates.',
+      ].join('\n'));
+    }
 
     // Two-Stage Guard + Skill preflightMode: skip heavy timing engines for fast_lookup & pure natal_portrait queries!
     const skillPreflight = routeDecision.primarySkill.preflightMode ?? 'adaptive';
@@ -1541,7 +1550,7 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
           routeDecision.entities.years.length > 0 ||
           routeDecision.secondarySkills.some((s) => s.id === 'year_ahead_timing'));
       const targetYr = isTimingOrDecision
-        ? routeDecision.entities.years[0] ?? routeDecision.subLenses[0]?.targetYear
+        ? routeDecision.subLenses[0]?.targetYear ?? routeDecision.entities.years[0]
         : undefined;
 
       // Compound multi-lens parallel prefetch (primary convergence + optional secondary domain convergence)
@@ -1586,8 +1595,8 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
       if (secConvOut && secondarySkill) {
         prefetchedTools.push(`inspect_convergence(${secondarySkill.id}:${convMode})`);
         const secLines = secConvOut.items
-          .filter((i) => i.id.endsWith('.summary') || i.id.includes('.promise') || i.id.includes('.must_disclose'))
-          .slice(0, 4)
+          .filter((i) => i.id.endsWith('.verdict') || i.id.endsWith('.natal_promise') ||
+            i.id.includes('.must_disclose') || i.kind === 'timing_window')
           .map((i) => `[${i.id}] ${i.text}`)
           .join('\n');
         if (secLines) {
@@ -1603,35 +1612,27 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
         profileBlocks.push(`## Chart Micro-Conditions (Graha Yuddha, Yogi/Avayogi, Mrityu Bhaga, 64th D9)\n${microLines}`);
       }
 
-      const ruleFilters =
-        routeDecision.topicId && routeDecision.topicId !== 'general'
-          ? { theme: routeDecision.topicId }
-          : {};
-      let ruleOut = server.find('', 'findings', ruleFilters);
-      if (ruleOut.items.length === 0 && routeDecision.topicId && routeDecision.topicId !== 'general') {
-        ruleOut = server.find('', 'findings', {});
-      }
-      const topRuleLines = ruleOut.items.slice(0, 5).map((i) => `[${i.id}] ${i.text}`).join('\n');
-      if (topRuleLines) {
-        prefetchedTools.push(`find(findings:${routeDecision.topicId || 'all'})`);
-        dynamicBlocks.push(`## Top Fired Classical YAML Rules (Already Grounded)\n${topRuleLines}`);
+      const reports = server.getConvergenceReports();
+      for (const report of reports) {
+        const primary = report.skillId === routeDecision.primarySkill.id;
+        const skill = primary ? routeDecision.primarySkill : secondarySkill;
+        if (!skill) continue;
+        const topic = primary ? routeDecision.topicId : skill.topicIds[0];
+        const relevant = selectTopicFindings(kb, findings, topic, skill.primaryHouses, primary ? 4 : 2);
+        const evidence = buildTopicEvidence(ws, engineSession, report, relevant);
+        if (evidence.lines.length) {
+          server.seedObservedEvidence(evidence.ids, evidence.lines);
+          prefetchedTools.push(`find(findings:${topic})`);
+          dynamicBlocks.push(`## ${report.label} chart links and fired rules\n${evidence.lines.join('\n')}`);
+        }
       }
 
-      // Conditionally pre-fetch retrospective life_events calibration ONLY on timing/career/marriage/birthtime/longevity queries
-      const calibrationSkills = new Set([
-        'career_vocation',
-        'marriage_relationships',
-        'year_ahead_timing',
-        'birthtime_sensitivity',
-        'longevity_vulnerability',
-        'political_public_life',
-      ]);
-      if (engineSession.lifeEvents.length > 0 && calibrationSkills.has(routeDecision.primarySkill.id)) {
-        const leOut = server.inspect_life_events();
+      if (engineSession.lifeEvents.length) {
+        const events = server.inspect_life_events(referenceDateIso, reports.map((report) => report.skillId));
         prefetchedTools.push('inspect_life_events()');
-        const leLines = leOut.items.slice(0, 6).map((i) => `[${i.id}] ${i.text}`).join('\n');
-        if (leLines) {
-          dynamicBlocks.push(`## Retrospective Life-Events Calibration (User History)\n${leLines}`);
+        if (events.items.length > 1) {
+          const lines = events.items.slice(0, 5).map((i) => `[${i.id}] ${i.text}`);
+          dynamicBlocks.push(`## Confirmed history (user data only)\n${lines.join('\n')}\nCompare relevant MD/AD lords and house links with the requested window. Distinguish the same ongoing period from a later recurrence. Include mismatches. Never infer an unreported outcome.`);
         }
       }
     }
@@ -1755,7 +1756,7 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
   }
   if (analyticalConclusions.length > 0) {
     dynamicBlocks.push(
-      `## Previously Verified Chart Conclusions (Stay Consistent)\n${analyticalConclusions
+      `## Earlier interpretations (context only, recheck against the current chart and date)\n${analyticalConclusions
         .slice(0, 5)
         .map((c) => `- ${c}`)
         .join('\n')}`,

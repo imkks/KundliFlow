@@ -116,10 +116,16 @@ export function buildChartOrientationCard(
     if (!pSign || !pHouse) continue;
     const tags: string[] = [];
     if (p === 'moon' && moonNakName) tags.push(moonNakName);
-    const dig = String(g?.dignity ?? '').toLowerCase();
-    if (dig && dig !== 'neutral') tags.push(dig);
+    const dig = String(ws.getFact(`dignity.${p}`)?.value ?? g?.dignity ?? '').toLowerCase();
+    if (dig && dig !== 'neutral') {
+      tags.push(`[dignity.${p}] ${dig}`);
+      seededFactIds.push(`dignity.${p}`);
+    }
     if (g?.retrograde && p !== 'rahu' && p !== 'ketu') tags.push('Rx');
-    if (g?.isCombust || g?.combust) tags.push('combust');
+    if (ws.getFact(`combust.${p}`)?.value ?? (g?.isCombust || g?.combust)) {
+      tags.push(`[combust.${p}] combust`);
+      seededFactIds.push(`combust.${p}`);
+    }
     const tagStr = tags.length > 0 ? ` (${tags.join(', ')})` : '';
     grahaSnippets.push(`[placement.${p}] ${p}: ${pSign} H${pHouse}${tagStr}`);
     seededFactIds.push(`placement.${p}`);
@@ -200,7 +206,8 @@ export function buildChartOrientationCard(
   const satTr = ws.getFact('transit.saturn');
   const sadeSati = ws.getFact('transit.sade_sati');
 
-  const liveParts: string[] = [`Today: ${referenceDateIso}`];
+  const liveParts: string[] = [`Today: ${referenceDateIso} (${engineSession?.natal.time.tzId ?? 'UTC'})`];
+  seededCorpusLines.push(liveParts[0]!);
   if (maha) {
     const mLine = `[dasha.current.maha] Active MD: ${maha.value} (${String(maha.args.startUtc ?? '').slice(0, 10)}..${String(maha.args.endUtc ?? '').slice(0, 10)})`;
     liveParts.push(mLine);
@@ -252,22 +259,23 @@ export function buildChartOrientationCard(
 
 // --- 2. Retrospective Life-Events Calibration (K.N. Rao Intensive Verification / PVR Pyramid Check) ---
 
-const CATEGORY_TO_HOUSES: Record<string, number[]> = {
-  career: [10, 6, 2, 11],
-  job: [10, 6, 2, 11],
-  work: [10, 6, 2, 11],
-  marriage: [7, 2, 11, 5],
-  relationship: [7, 2, 11, 5],
-  relocation: [9, 12, 4, 3],
-  travel: [9, 12, 3],
-  home: [4, 2, 11],
-  property: [4, 2, 11],
-  health: [6, 8, 1, 12],
-  education: [5, 4, 9],
-  children: [5, 9, 11],
-  finance: [2, 11, 5, 9],
-  wealth: [2, 11, 5, 9],
-};
+const EVENT_DOMAINS = new Map<string, string[]>(Object.entries({
+  career: ['career_vocation', 'political_public_life'],
+  job: ['career_vocation'],
+  work: ['career_vocation'],
+  marriage: ['marriage_relationships'],
+  relationship: ['marriage_relationships'],
+  relocation: ['travel_relocation', 'home_family_property'],
+  move: ['travel_relocation', 'home_family_property'],
+  travel: ['travel_relocation'],
+  home: ['home_family_property'],
+  property: ['home_family_property'],
+  health: ['health_vitality'],
+  education: ['education_intellect'],
+  children: ['children_progeny'],
+  finance: ['wealth_finances'],
+  wealth: ['wealth_finances'],
+}));
 
 export interface LifeEventCalibrationItem {
   id: string;
@@ -277,6 +285,7 @@ export interface LifeEventCalibrationItem {
   mahaLord: string | null;
   antarLord: string | null;
   expectedHouses: number[];
+  matchedHouses: number[];
   aligned: boolean;
   note: string;
 }
@@ -284,79 +293,68 @@ export interface LifeEventCalibrationItem {
 export interface LifeEventsCalibrationReport {
   totalEvents: number;
   alignedCount: number;
-  calibrationVerdict: 'no_events' | 'strong_calibration' | 'partial_calibration' | 'weak_calibration';
+  calibrationVerdict: 'no_events' | 'insufficient_history' | 'strong_calibration' | 'partial_calibration' | 'weak_calibration';
   items: LifeEventCalibrationItem[];
   summary: string;
 }
 
-export function evaluateLifeEventsCalibration(engineSession: EngineSession): LifeEventsCalibrationReport {
-  const events: LifeEventContextEntry[] = engineSession.lifeEvents ?? [];
-  if (events.length === 0) {
+export function evaluateLifeEventsCalibration(
+  engineSession: EngineSession,
+  referenceDateIso = new Date().toISOString().slice(0, 10),
+  skillIds: string[] = [],
+): LifeEventsCalibrationReport {
+  const { natal } = engineSession;
+  const allTopics = !skillIds.length || skillIds.every((id) =>
+    ['year_ahead_timing', 'birthtime_sensitivity', 'personality_strengths'].includes(id));
+  const events: LifeEventContextEntry[] = engineSession.lifeEvents.filter((ev) => {
+    const date = ev.eventDate.slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) ||
+        !new Date(date).toISOString().startsWith(date) || date > referenceDateIso ||
+        date < natal.time.birthLocal.slice(0, 10)) return false;
+    const domains = EVENT_DOMAINS.get(ev.category.toLowerCase().trim()) ?? [];
+    return allTopics || domains.some((id) => skillIds.includes(id));
+  }).slice(0, 10);
+  if (!events.length) {
     return {
-      totalEvents: 0,
-      alignedCount: 0,
-      calibrationVerdict: 'no_events',
-      items: [],
-      summary: 'No past dated life events logged yet. Ask 1-2 past milestone dates if birthtime calibration is needed.',
+      totalEvents: 0, alignedCount: 0, calibrationVerdict: 'no_events', items: [],
+      summary: 'No matching confirmed past events. Ask for a dated example if useful.',
     };
   }
 
   const vim = engineSession.getVimshottari();
-  const natal = engineSession.natal;
-  const lagnaIdx = natal.lagna?.signIndex ?? 0;
-
-  const kpChart = engineSession.getKpChart();
-  const planetHouses = (p: PlanetId): number[] => resolveEffectivePlanetHouses(natal, p, kpChart).primaryHouses;
-  const planetStarHouses = (p: PlanetId): number[] => resolveEffectivePlanetHouses(natal, p, kpChart).secondaryNakshatraHouses;
-
+  const kp = natal.lagna ? engineSession.getKpChart() : null;
   const items: LifeEventCalibrationItem[] = [];
+  let assessed = 0;
   let alignedCount = 0;
-
-  for (const ev of events.slice(0, 10)) {
+  for (const ev of events) {
     const dt = ev.eventDate.slice(0, 10);
-    const md = vim.periods.find((m) => m.startDateIso.slice(0, 10) <= dt && m.endDateIso.slice(0, 10) >= dt);
-    const ad = md?.subPeriods?.find((a) => a.startDateIso.slice(0, 10) <= dt && a.endDateIso.slice(0, 10) >= dt);
-    const mdLord = md?.lord ? (md.lord.toLowerCase() as PlanetId) : null;
-    const adLord = ad?.lord ? (ad.lord.toLowerCase() as PlanetId) : null;
-
-    const catKey = ev.category.toLowerCase().trim();
-    const expectedHouses = CATEGORY_TO_HOUSES[catKey] ?? [1, 9, 10];
-    const activeHouses = new Set<number>([
-      ...(mdLord ? planetHouses(mdLord) : []),
-      ...(adLord ? planetHouses(adLord) : []),
-    ]);
-    const hits = expectedHouses.filter((h) => activeHouses.has(h));
-    const aligned = hits.length > 0;
+    const md = vim.periods.find((m) => m.startDateIso <= dt && dt < m.endDateIso);
+    const ad = md?.subPeriods?.find((a) => a.startDateIso <= dt && dt < a.endDateIso);
+    const domains = EVENT_DOMAINS.get(ev.category.toLowerCase().trim()) ?? [];
+    const domain = domains.find((id) => skillIds.includes(id)) ?? domains[0];
+    const expectedHouses = domain ? SKILL_DOMAIN_CONTRACTS[domain]?.primaryHouses ?? [] : [];
+    const assessable = !!(md && ad && natal.lagna && expectedHouses.length);
+    const activeHouses = new Set(assessable ? [md!.lord, ad!.lord].flatMap((lord) =>
+      resolveEffectivePlanetHouses(natal, lord, kp).primaryHouses) : []);
+    const matchedHouses = expectedHouses.filter((h) => activeHouses.has(h));
+    const aligned = matchedHouses.length > 0;
+    if (assessable) assessed++;
     if (aligned) alignedCount++;
-
+    const link = !assessable ? 'house comparison unavailable'
+      : aligned ? `shared houses H[${matchedHouses.join(',')}]` : 'no direct house overlap';
+    const title = ev.title.replace(/\s+/g, ' ').slice(0, 105);
     items.push({
-      id: `life_event.${ev.id}`,
-      title: ev.title,
-      eventDate: dt,
-      category: ev.category,
-      mahaLord: mdLord,
-      antarLord: adLord,
-      expectedHouses,
-      aligned,
-      note: `${dt} "${ev.title}" (${ev.category}): ran ${mdLord ?? '?'}-${adLord ?? '?'} Dasha -> ${
-        aligned ? `ALIGNED with H[${hits.join(',')}]` : `weak direct D1 house match (expected H[${expectedHouses.join(',')}])`
-      }.`,
+      id: `life_event.${ev.id}`, title, eventDate: dt, category: ev.category,
+      mahaLord: md?.lord ?? null, antarLord: ad?.lord ?? null, expectedHouses, matchedHouses, aligned,
+      note: `${dt} MD/AD ${md?.lord ?? '?'}/${ad?.lord ?? '?'}, ${link}. User record: ${JSON.stringify(title)}`,
     });
   }
-
-  const ratio = alignedCount / items.length;
-  const calibrationVerdict: LifeEventsCalibrationReport['calibrationVerdict'] =
-    ratio >= 0.7 ? 'strong_calibration' : ratio >= 0.4 ? 'partial_calibration' : 'weak_calibration';
-
+  const ratio = assessed ? alignedCount / assessed : 0;
   return {
-    totalEvents: items.length,
-    alignedCount,
-    calibrationVerdict,
-    items,
-    summary: `Retrospective Calibration (${alignedCount}/${items.length} events aligned with Vimshottari MD-AD, ${calibrationVerdict}): ${items
-      .slice(0, 3)
-      .map((i) => `${i.eventDate} ${i.title} [${i.mahaLord}-${i.antarLord} ${i.aligned ? 'OK' : 'CHECK'}]`)
-      .join('; ')}.`,
+    totalEvents: items.length, alignedCount, items,
+    calibrationVerdict: assessed < 3 ? 'insufficient_history'
+      : ratio >= 0.7 ? 'strong_calibration' : ratio >= 0.4 ? 'partial_calibration' : 'weak_calibration',
+    summary: `${alignedCount} of ${assessed} comparable past records overlap a relevant house. This describes past entries only. Do not infer predictive accuracy or raise confidence.`,
   };
 }
 
@@ -574,11 +572,11 @@ const SKILL_TO_KP_DOMAIN: Partial<Record<string, KpDomain>> = {
   career_vocation: 'career',
   wealth_finances: 'wealth',
   marriage_relationships: 'marriage',
-  health_wellbeing: 'health',
+  health_vitality: 'health',
   education_intellect: 'education',
-  home_property: 'property',
+  home_family_property: 'property',
   children_progeny: 'children',
-  foreign_travel: 'foreign',
+  travel_relocation: 'foreign',
   spirituality_dharma: 'spirituality',
 };
 
@@ -586,11 +584,11 @@ const SKILL_TO_BNN_KARAKA: Partial<Record<string, PlanetId>> = {
   career_vocation: 'saturn',
   wealth_finances: 'jupiter',
   marriage_relationships: 'venus',
-  health_wellbeing: 'sun',
+  health_vitality: 'sun',
   education_intellect: 'mercury',
-  home_property: 'mars',
+  home_family_property: 'mars',
   children_progeny: 'jupiter',
-  foreign_travel: 'moon',
+  travel_relocation: 'moon',
   spirituality_dharma: 'jupiter',
 };
 
