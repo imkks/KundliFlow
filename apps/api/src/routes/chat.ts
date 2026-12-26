@@ -532,10 +532,9 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
             ? body.depth
             : undefined;
         const effectiveDepthKey = requestedDepth ?? (Boolean(body.deep ?? body.deepMode) ? 'detailed' : 'standard');
+        const revision = kb.contentRevision;
         const hashConceptualForDepth = (text: string) =>
-          effectiveDepthKey === 'standard'
-            ? hashConceptualQuery(text)
-            : hashConceptualQuery(`${effectiveDepthKey}:${text}`);
+          hashConceptualQuery(`${revision}:${effectiveDepthKey}:${text}`);
 
         // Fast-path 0: Exact SQLite Conceptual Cache Check BEFORE spending tokens on Flash router!
         const earlyConceptualHash = hashConceptualForDepth(question);

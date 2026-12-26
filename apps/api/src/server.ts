@@ -1,5 +1,6 @@
 import http from 'node:http';
 import path from 'node:path';
+import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
   calculateVargaSign,
@@ -78,7 +79,9 @@ export function createApiRequestHandler(opts?: { dbPath?: string; kbDbPath?: str
   const { rules, version } = loadAllRulesFromDir(RULES_DIR);
 
   const kb = createKnowledgeBase(kbDbPath);
-  const kbSync = kb.syncContentDirectory(KB_DIR, TOPICS_PATH);
+  const catalogFile = path.join(ROOT_DIR, 'packages/content/references/catalog.yaml');
+  const kbSync = kb.syncContentDirectory(KB_DIR, TOPICS_PATH,
+    fs.existsSync(catalogFile) ? { catalogFile, rulesDir: RULES_DIR } : undefined);
   console.log(
     `[API KB] Knowledge Layer ready (${kbSync.itemCount} vetted items, ${kbSync.topicCount} topics, ${
       kbSync.rebuilt ? 'rebuilt index' : 'cached SQLite FTS5'
