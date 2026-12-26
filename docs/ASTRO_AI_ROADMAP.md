@@ -4,6 +4,8 @@
 
 This is a design and delivery plan. The code references describe the starting point at `98f9929`. Proposed features and commit titles are future work. See the [Astra repo map](ASTRA_REPO_MAP.md) for the calculation path and the [engine roadmap](ACCURACY_AND_ENGINES_ROADMAP.md) for individual Jyotish systems.
 
+**Start here** — [Multi-system reasoning](#5-p0-multi-system-reasoning) · [Classical library](#6-verified-classical-astrology-library) · [Checkpoint order](#7-delivery-order-and-release-checks)
+
 ## 1. Product direction
 
 Build a Vedic astrology companion that remembers the user's circumstances with permission, explains its reasoning and keeps a record of both successful and unsuccessful forecasts.
@@ -141,3 +143,111 @@ Use the fictional Q2 career question from section 3. The D1 lord and a fired YAM
 | R3 · Compare topic activity with outcome support | Add the policy above to timeline phases. Compare old and new results on the same fixtures without changing user-visible answers. Record disagreements for review. |
 | R4 · Enforce claim-specific evidence in AI answers | Update tool output, agent context, verifier and fallback together. Reject cross-topic dates, mismatched evidence and overstated confidence. Keep old stored messages readable. |
 | R5 · Show support and limitations in the reading card | Add an expandable explanation in [AiReadingCard](../apps/web/src/components/AiReadingCard.tsx). Roll out career first. Repeat the evaluation before enabling marriage, finances and property. |
+
+## 6. Verified classical astrology library
+
+**What “verified” means here.** A reviewer located a passage in an identified edition and checked that it supports the displayed interpretation under the stated conditions. This label applies to that attribution alone. The chart engine checks whether the conditions hold for this person. Forecast outcomes are evaluated separately under section 4.
+
+### Audit the current path
+
+Inventory of the tracked YAML at `98f9929`, counted by distinct ID using the production file selection. The rule loader skips `sample_*`. The source counts use the literal text of each nonempty source field.
+
+| Content | Files | Distinct IDs | Marked reviewed | Distinct source strings |
+| --- | ---: | ---: | ---: | ---: |
+| [Production rules](../packages/content/rules/) | 7 | 555 | 479 | 26 |
+| [KB entries](../packages/content/kb/) | 16 | 443 | 443 | 343 |
+
+**First audit target** — 432 of 555 rules use four labels that each name both BPHS and K. S. Charak. The four groups cover house lords (144), planets in houses (108), planets in signs (108) and aspects on the Moon (72). Resolve the bibliographic identity of each work once, then review each distinct proposition. Never bulk-approve a group. Five KB entries use the type `classical_ref`. Neither that type nor the review counts establish how many passages have been verified.
+
+- [Rule schema](../packages/rules/src/schema.ts) requires a free-text `source` and a boolean `reviewed`. The [evaluator](../packages/rules/src/evaluator.ts) produces a finding with a rule ID, facts and school. Its numeric `confidence` currently depends on the review flag. Keep that legacy field out of event likelihood and bibliographic verification.
+- [KB schema](../packages/kb/src/schema.ts) permits a source string and a numeric review flag. The [SQLite store](../packages/kb/src/store.ts) already filters search results to `reviewed = 1`. Preserve that editorial filter. Add a separate check for edition, passage and interpretation.
+- [runShastraLibrarian](../packages/agent/src/subordinates.ts) retrieves material for the question and matching chart conditions. [ToolServer.search_knowledge](../packages/tools/src/server.ts) provides another retrieval path. Both need the same source rules. A relevant search result alone cannot establish an attribution.
+
+### Start with a real rule
+
+Open [lord_in_house.yaml](../packages/content/rules/lord_in_house.yaml) and find `lord.10.in.10`. Its current source field names BPHS and a work by K. S. Charak together. It also makes a strong claim about professional success. Audit each source independently before attributing that specific claim to either work.
+
+| What the user opens | What the app may show | How to check it |
+| --- | --- | --- |
+| Chart detail | “The 10th lord occupies the 10th house in D1.” | Resolve `lord.house10` and check `placedHouseLagna === 10` for this chart. |
+| Rule application | “The app's career rule fired.” | Resolve `finding.lord.10.in.10`, its recorded evidence and the active rule version. |
+| Interpretation | “Professional responsibility is a theme worth exploring.” | Label as an editorial interpretation until the exact proposition has a reviewed source link. |
+| Classical source | Show edition, locator, school and approved paraphrase only if a reviewer confirmed each link. | A chapter label copied from the legacy string remains a research lead. |
+| Event prediction | “Will I receive a promotion by June?” | Return to section 5 for dated chart evidence. A text citation cannot establish a personal outcome. |
+
+**Candidate reading list.** Begin with *Brihat Parashara Hora Shastra*, *Brihat Jataka*, *Phaladeepika* and *Saravali*. Then consider *Jataka Parijata*, *Uttara Kalamrita*, *Jaimini Sutras* and *Prashna Marga*. Track each edition and translation separately. Identify modern commentaries and internal summaries explicitly. This list proposes research targets. No new passage has been authenticated by this document.
+
+### Records and review workflow
+
+Keep a versioned catalog under a proposed `packages/content/references/` directory. The current KB loader expects concept-shaped YAML in `packages/content/kb/`. Use a separate parser for the catalog and link it to existing rules and KB items by ID.
+
+| Record | Essential fields |
+| --- | --- |
+| Work and edition | Stable IDs, title variants, attributed author, school, language, editor or translator, publisher, year, edition identifier, access location and permitted uses. |
+| Passage | Edition ID, chapter or section, verse range where available, page or scan locator, locator scheme, reviewer-accessible evidence and content revision. |
+| Interpretation | One proposition, editorial paraphrase, school, required conditions, exceptions, conflicting interpretations and supported scope. |
+| Link | Rule ID or KB item ID, interpretation ID, passage ID and relationship such as supports, qualifies or disagrees. Keep distinct links for separate works. |
+| Review | State, reviewer, date, reviewed revision, decision notes, allowed display mode and any superseding review. |
+
+Example migration record for one **unverified candidate**. The nulls are intentional. This record must never produce a verified citation.
+
+```yaml
+id: candidate.career.lord10.bphs
+ruleId: lord.10.in.10
+workHint: BPHS
+editionId: null
+passageId: null
+proposition: Career responsibility is emphasized.
+relationship: supports
+state: candidate
+display: internal_only
+```
+
+1. **Inventory.** Split legacy source strings into candidate links. Flag missing locators, duplicate IDs and bundled claims. Preserve the existing text and its review status for comparison.
+2. **Locate.** Identify the exact edition and passage. Record any differences in numbering. Keep the item pending if no reviewer can inspect the edition. Record permission for indexing, excerpts and display separately.
+3. **Review.** A human reviewer checks the passage in context, the translation, the scope of the claim and exceptions. Approve only the supported wording. Record disagreements between editions or schools. An AI-suggested citation stays pending until reviewed.
+4. **Publish.** Require a complete link, matching reviewed revision and permitted display mode. Give a user-facing label such as **Verified passage**, **Modern commentary** or **Editorial explanation**. Keep pending material out of the published reference list.
+5. **Revise or withdraw.** A material change to the passage, interpretation, rule condition or link invalidates its prior approval. Keep the audit trail, rebuild the index and remove outdated badges from cached answers. Show a withdrawal notice on saved readings when appropriate.
+
+### Retrieval and answer contract
+
+- Prefer approved links for the exact fired rule. Then search for applicable exceptions and disagreements in the same school. Use FTS for discovery and general explanations. Consider embeddings only after measuring missed relevant items on a fixed query set.
+- Return at most three short reference summaries initially. Reserve space for an applicable exception. Pass stable source IDs to the AI and resolve display text on the server. Never let model-generated chapter numbers, quotations or URLs become citation metadata.
+- Keep the existing `because[].evidenceIds` for chart facts, findings and windows. Propose separate optional `referenceIds` on a claim plus a server-resolved `references` collection. General educational answers may cite sources without implying anything about the user's chart.
+- Validate each link against the observed sources, the claim, the current review revision and the applicable conditions. If a personal claim has only a book citation, request a correction or use the grounded fallback. If the chart fact holds but the passage cannot be verified, keep the fact and omit the attribution.
+- In **Why this reading?**, show the computed observation, the interpretation, its source and the strongest exception in separate rows. Preserve old answer payloads that lack references. Do not expose internal notes, private scans or reviewer contact details.
+
+### Proposed Git checkpoints for the library
+
+| ID and proposed commit | Scope and completion check |
+| --- | --- |
+| L1 · Inventory rule and knowledge sources | Turn the inventory above into a repeatable read-only report of missing, combined and incomplete attributions. Include `lord.10.in.10` and `concept.house10`. No automatic approvals. |
+| L2 · Add edition, passage and review records | Add schemas, migration and linting. Reject dangling IDs, duplicate IDs, incomplete approvals and reviews tied to an earlier revision. Legacy YAML still loads. |
+| L3 · Index approved references and exceptions | Extend `KB_SCHEMA_VERSION`, `computeContentFingerprint` and `syncContentDirectory` to include the new catalog and linked rule revisions. Pass the catalog location from [API startup](../apps/api/src/server.ts). A changed review must refresh the SQLite index and [conceptual cache](../apps/api/src/routes/chat.ts). |
+| L4 · Review the first career references | Review `lord.10.in.10` and `lord.10.in.6` separately. Include one qualifying or conflicting interpretation if supported. Record unresolved cases explicitly. A source remains unpublished when an inspectable edition is unavailable. |
+| L5 · Separate text references from chart evidence | Apply one publication policy in the librarian, search tool, answer schema and verifier. Reject a book-only personal claim, a fabricated locator and a valid passage linked to the wrong rule. |
+| L6 · Show sources and corrections in saved readings | Add the reference detail view, permission checks and withdrawal handling. Verify that old responses still render, withdrawn entries lose their badges and private material never reaches the client. |
+
+## 7. Delivery order and release checks
+
+**Start with R1 and L1.** They can be committed independently and preserve today's reading behavior. Follow with R2–R3 and L2–L3. Review the career sources in L4 while developing R4 and L5 against clearly fictional fixtures. Connect R5 and L6 only after both contracts are stable. A missing source must leave the chart calculation usable.
+
+Each checkpoint should be one independently reviewable commit. Record the starting revision, affected files, checks run, sample output changes and unresolved assumptions. Keep the previous scoring path selectable until the comparison is reviewed. Roll back the presentation or scoring change separately from saved histories and review records.
+
+| Release check | Evidence to collect |
+| --- | --- |
+| Calculation and reasoning | Fixed career cases, duplicates, opposing indications, unknown birth times, period boundaries, a transit outage and a follow-up that changes topic. |
+| Source integrity | Test entries with incomplete editions, conflicting translations, unsupported claims, a withdrawn review, changed rule text and a stale cache. |
+| AI and fallback parity | Compare the answer, headline, dates and source IDs for normal generation, critic revision and an unavailable model. No invented dates, chart facts or verified badges in these cases. |
+| Product impact | Compare unsupported-claim count, user-rated usefulness, fallback frequency, latency and token usage against the same questions on the baseline revision. Record trade-offs before rollout. |
+
+Suggested commands for implementation checkpoints, from the repository root.
+
+```sh
+corepack pnpm exec vitest run packages/tools/test packages/agent/test
+corepack pnpm exec vitest run packages/kb/test packages/rules/test
+corepack pnpm --filter @astro/api build
+corepack pnpm --filter @astro/web build
+```
+
+Run the relevant subset for each commit. For a web release, check the existing zero-WASM requirement in [AGENTS.md](../AGENTS.md). No benchmark results or completed software checkpoints are implied by this plan.
