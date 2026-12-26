@@ -4,6 +4,7 @@ import { renderHouse, type Finding } from '@astro/rules';
 import {
   EngineSession,
   ToolServer,
+  careerOutcomeLimit,
   buildChartOrientationCard,
   type DomainConvergenceReport,
   type TimingWindow,
@@ -34,6 +35,7 @@ import {
 } from './skills/index.js';
 import { buildTopicEvidence, selectTopicFindings } from './reading-context.js';
 import { autoRepairComposedAnswer, verifyComposedAnswer } from './verifier.js';
+import { presentReading } from './presentation.js';
 import {
   extractActiveChartSignatures,
   runParallelSpecialistAnalysts,
@@ -1099,7 +1101,7 @@ function buildLevel2Fallback(
     .filter((f): f is typeof allRendered[number] => !!f);
   const { report, requestedRange } = context ?? {};
   const phases = (report?.forwardTimeline?.phases ?? [])
-    .filter((p) => requestedRange && p.startUtc >= requestedRange.from && p.endUtc <= requestedRange.to)
+    .filter((p) => !p.assessment?.withholdTiming && requestedRange && p.startUtc >= requestedRange.from && p.endUtc <= requestedRange.to)
     .sort((a, b) => b.score - a.score);
   const best = phases[0];
   const contrast = [...phases].reverse().find((p) => p.phaseTag !== best?.phaseTag);
@@ -1113,7 +1115,8 @@ function buildLevel2Fallback(
         : p.doubleTransitActive ? ' Jupiter and Saturn both activate this area.' : '';
       return {
         windowId: p.id, startUtc: p.startUtc, endUtc: p.endUtc,
-        summary: `${p.dashaLabel} (${p.phaseTag}). ${link}${qualification}`,
+        summary: p.assessment ? `${p.dashaLabel}. ${link} ${p.assessment.limitation}`
+          : `${p.dashaLabel} (${p.phaseTag}). ${link}${qualification}`,
       };
     });
   const limits = [note];
@@ -1123,6 +1126,21 @@ function buildLevel2Fallback(
     : 'I could not verify a timing window for the requested dates.');
   for (const item of report?.mustDisclose ?? []) {
     if (item.severity === 'critical') limits.push(item.summary);
+  }
+  if (report?.assessment) {
+    const a = best?.assessment ?? report.assessment;
+    const lord = a.signals.find((row) => row.method === 'houseLord')!;
+    const lead = best ? 'The periods below point to possible changes in responsibilities.'
+      : requestedRange ? 'I can’t narrow down a career change for the requested dates.'
+      : 'Your career reading starts with the tenth house, which describes work and responsibilities.';
+    return {
+      responseType: 'chart_reading', headline: 'Career and responsibilities',
+      verdict: { label: 'Career themes', tone: 'neutral', confidence: 'Conditional' },
+      answer: [lead, lord.reason, careerOutcomeLimit, 'Compare the scope of any new role with your current responsibilities.'].join(' '),
+      because: [{ claim: lord.reason, evidenceIds: lord.factIds }],
+      timing, uncertainty: [...new Set([...limits, ...(a.limitation === careerOutcomeLimit ? [] : [a.limitation])])].join(' '),
+      reflect: 'Are you exploring a new employer or a change within your team?', followUps: [],
+    };
   }
   const mixed = posFinding && negFinding;
   return {
@@ -1177,6 +1195,7 @@ export interface MemoryRecallItem {
 }
 
 export interface RunDeepAgentOptions {
+  careerReasoning?: boolean;
   question: string;
   history?: HistoryMessageInput[];
   threadMemory?: ThreadWorkingMemory;
@@ -1471,7 +1490,7 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
     ? routeDecision.timeframe
     : undefined;
   const maxTurns = routeDecision.lane === 'conversational' ? 2 : deep ? 10 : 7;
-  const server = new ToolServer(ws, kb, { maxSteps: maxTurns * 4 + 4, maxTokens: 20000 }, engineSession);
+  const server = new ToolServer(ws, kb, { careerReasoning: opts.careerReasoning, maxSteps: maxTurns * 4 + 4, maxTokens: 20000 }, engineSession);
 
   const activeSkillIds = new Set<string>([
     routeDecision.primarySkill.id,
@@ -1485,6 +1504,7 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
     report: server.getConvergenceReports().find((r) => r.skillId === routeDecision.primarySkill.id),
     requestedRange,
   });
+  const present = (answer: ComposedAnswer) => presentReading(answer, fallbackContext().report);
   const skillBriefing = isNoChartLane || missingAscendant
     ? ''
     : renderActiveSkillBriefing(
@@ -1965,6 +1985,7 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
       userQuestion: question,
       convergenceReports: server.getConvergenceReports(),
       originalLane: routeDecision.lane,
+      primarySkillId: routeDecision.primarySkill.id,
       requestedRange,
     };
 
@@ -2335,6 +2356,7 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
           userQuestion: question,
           convergenceReports: convReports,
           originalLane: routeDecision.lane,
+          primarySkillId: routeDecision.primarySkill.id,
           requestedRange,
         };
         let recheck = verifyComposedAnswer(
@@ -2383,7 +2405,7 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
       const { synthesis_plan: _sp, ...publicComposed } = finalComposed;
       return {
         mode,
-        response: publicComposed,
+        response: present(publicComposed),
         trace,
         observedEvidenceIds: Array.from(server.getObservedEvidence().ids),
         activeSkills: Array.from(activeSkillIds),
@@ -2399,14 +2421,14 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
       activeSkills: Array.from(activeSkillIds),
       verifierErrors: lastVerifierErrors,
       metrics: buildMetrics(),
-      response: buildLevel2Fallback(
+      response: present(buildLevel2Fallback(
         isNoChartLane ? undefined : ws,
         findings,
         'I used the chart rules because I couldn’t verify the AI explanation.',
         routeDecision.topicId,
         routeDecision.primarySkill.primaryHouses,
         fallbackContext(),
-      ),
+      )),
     };
   } catch (err: any) {
     const errMsg = err?.message ? String(err.message) : 'LLM error';
@@ -2418,14 +2440,14 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
       activeSkills: Array.from(activeSkillIds),
       verifierErrors: [errMsg],
       metrics: buildMetrics(),
-      response: buildLevel2Fallback(
+      response: present(buildLevel2Fallback(
         isNoChartLane ? undefined : ws,
         findings,
         'I used the chart rules while the AI service was unavailable.',
         routeDecision.topicId,
         routeDecision.primarySkill.primaryHouses,
         fallbackContext(),
-      ),
+      )),
     };
   }
 }

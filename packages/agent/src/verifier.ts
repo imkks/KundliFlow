@@ -18,6 +18,7 @@ export interface VerifyResult {
 export interface VerifierOptions {
   engineSession?: EngineSession;
   userQuestion?: string;
+  primarySkillId?: string;
   convergenceReports?: DomainConvergenceReport[];
   originalLane?: string;
   requestedRange?: { from: string; to: string };
@@ -27,10 +28,11 @@ function confidenceCeiling(answer: ComposedAnswer, options: VerifierOptions) {
   const time = options.engineSession?.natal.time.timeCertainty;
   const reports = options.convergenceReports ?? [];
   const selected = new Set(answer.timing.map((window) => window.windowId));
-  const grades = reports.flatMap((report) => [
-    report.confidenceGrade,
-    ...(report.forwardTimeline?.phases.filter((p) => selected.has(p.id)).map((p) => p.conviction) ?? []),
-  ]);
+  const grades = reports.flatMap((report) => {
+    const phases = report.forwardTimeline?.phases.filter((p) => selected.has(p.id)) ?? [];
+    if (report.assessment && phases.length) return phases.map((p) => p.conviction);
+    return [report.confidenceGrade, ...phases.map((p) => p.conviction)];
+  });
   if (time === 'unknown' || (options.engineSession && !options.engineSession.natal.lagna) || grades.includes('Conditional')) return 'Conditional';
   if (time === 'approx' || grades.includes('Moderate')) return 'Moderate';
   return 'High';
@@ -332,6 +334,36 @@ export function verifyComposedAnswer(
   const fullCorpus = `${observed.corpus} ${windowCorpus}`;
   const lowerQuestion = (options.userQuestion ?? '').toLowerCase();
 
+  const skill = options.primarySkillId;
+  const career = options.convergenceReports?.find((r) => r.assessment && r.skillId === skill);
+  const selected = new Set(answer.timing.map((t) => t.windowId));
+  if (career) {
+    if (answer.timing.length > 2) errors.push('Choose at most two career windows.');
+    if (/\b(?:you(?:['’]ll| will)|you (?:are|seem) (?:certain|guaranteed|likely) to|expect to)\s+(?:definitely\s+)?(?:switch (?:jobs|companies)|change (?:jobs|employers)|(?:get|be) promoted|(?:get|receive|secure|land) (?:a |an |the )?(?:promotion|(?:job )?offer|new job))\b|\b(?:promotion|job (?:change|offer|switch)) (?:is (?:certain|guaranteed|likely|assured)|will happen)\b|\b\d+(?:\.\d+)?\s*%\s*(?:chance|probability)/i.test(narrativeText)) {
+      errors.push('Career activity cannot predict a specific promotion, employer change or probability. Explain alternatives.');
+    }
+    for (const tw of answer.timing) {
+      const phase = career.forwardTimeline?.phases.find((p) => p.id === tw.windowId);
+      const carried = scannedWindows.some((w) => w.id === tw.windowId && w.reason === 'Previously computed window');
+      if ((!phase && !carried) || phase?.assessment?.withholdTiming) errors.push('Use only eligible career phases for timing.');
+      if (phase?.conviction !== 'High' && /\b(peak|guaranteed|certain success)\b/i.test(narrativeText)) {
+        errors.push('This window does not support a peak label.');
+      }
+    }
+    if (options.requestedRange) {
+      for (const { ym } of namedMonths(narrativeText)) {
+        if (!answer.timing.some((t) => t.startUtc.slice(0, 7) <= ym && ym <= t.endUtc.slice(0, 7))) {
+          errors.push('Ground the forecast month in a selected career window.');
+        }
+      }
+      for (const date of explicitDates(narrativeText)) {
+        if (!answer.timing.some((t) => t.startUtc <= date && date <= t.endUtc)) {
+          errors.push('A career forecast date must belong to a selected career window.');
+        }
+      }
+    }
+  }
+
   // 1. Check evidence IDs (with safe stray-ID pruning ONLY if every claim still retains >=1 valid observed ID)
   let hadPrunableStrayId = false;
   const repairedBecause = answer.because.map((b) => ({
@@ -348,6 +380,12 @@ export function verifyComposedAnswer(
     const validIds: string[] = [];
     const invalidIds: string[] = [];
     for (const eid of b.evidenceIds) {
+      if (skill && /^(timeline|convergence)\./.test(eid) && eid.split('.')[1] !== skill) {
+        errors.push('Claim cites evidence for another topic.');
+      }
+      if (career && eid.startsWith('timeline.') && !selected.has(eid)) {
+        errors.push('Claim cites a different career window.');
+      }
       if (observed.ids.has(eid)) {
         validIds.push(eid);
         continue;
@@ -373,6 +411,9 @@ export function verifyComposedAnswer(
 
   // 2. Check timing windows come strictly from window_scan
   for (const tw of answer.timing) {
+    if (skill && tw.windowId.startsWith('timeline.') && tw.windowId.split('.')[1] !== skill) {
+      errors.push('Timing window belongs to another topic.');
+    }
     const match = scannedWindows.find((w) => w.id === tw.windowId);
     if (!match) {
       errors.push(`Timing window "${tw.windowId}" did not come from window_scan.`);

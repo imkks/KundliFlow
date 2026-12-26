@@ -951,6 +951,7 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
         }
 
         const result: AskResult = await runAgentQuery({
+          careerReasoning: process.env.ASTRO_CAREER_REASONING !== 'legacy',
             question,
             referenceDateIso,
             history,

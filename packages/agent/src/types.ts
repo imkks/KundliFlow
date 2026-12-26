@@ -340,9 +340,18 @@ export interface RouterResult {
   declineMessage?: string;
 }
 
+/** Derived after verification. These fields are never accepted from the model. */
+export type ReadingExplanation = Pick<import('@astro/tools').CareerAssessment,
+  'scope' | 'asOf' | 'windowId' | 'policyVersion' | 'periods' | 'activity' | 'balance' | 'grade' | 'limitation'> & {
+  observation: string;
+  support?: string;
+  cancellation?: string;
+  alternative: string;
+};
+
 export interface AskResult {
   mode: 'level3_verified' | 'level2_fallback' | 'conversational' | 'conceptual' | 'declined';
-  response: ComposedAnswer;
+  response: ComposedAnswer & { reasoning?: ReadingExplanation[] };
   trace: string[];
   observedEvidenceIds: string[];
   activeSkills?: string[];

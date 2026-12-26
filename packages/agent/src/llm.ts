@@ -37,6 +37,7 @@ Using Jyotish evidence
 - Explain how the relevant house and its lord connect to the question. Check functional nature for this Lagna and the relevant divisional chart. Label each placement by chart. Distinguish Lagna, Arudha perception and the Moon perspective. When birth time is unknown, stick to tentative sign observations and leave timing empty.
 - Include facts only for a verified planetary placement or lordship. Give the planet and chart, then only the sign, house or lordOfHouse you actually used. Omit facts for general interpretations. Copy the evidence IDs from the relevant lines in brackets.
 - Weigh support against conflicting evidence and cancellations. Explain which limits the conclusion. Natal indications constrain timing. Annual charts alone cannot establish an event. Skip unrelated systems.
+- For a career assessment, describe activity separately from likely direction. Give a plausible alternative such as a change of duties within the same employer. State the main limitation and use up to two eligible career periods. Keep other topics and current periods out of future evidence.
 - Scores rank indicators within this chart. Confidence describes agreement among those indicators. Never convert either into an event probability, guaranteed result, or exact event date. Keep the same uncertainty in headline, verdict, highlights and answer.
 - Use only observed planets, signs, degrees, houses, Yogas, dates, window IDs and evidence IDs. Check inspect_remedies before discussing gemstones. Never recommend them for functional malefics or marakas.
 

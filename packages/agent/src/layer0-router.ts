@@ -524,9 +524,11 @@ export function routeLayer0(
         ));
 
   const defaultSkill = AGENT_SKILL_MAP.get('personality_strengths')!;
-  const isShortFollowUp = Boolean(threadMemory?.lastActiveSkills?.length) && q.split(/\s+/).length <= 5;
-  // Lightweight offline topic lookup via KB (used ONLY when LLM router is offline/timed out)
-  const kbTopic = !isShortFollowUp ? kb?.matchTopic?.(q)?.id : undefined;
+  // An explicit new topic (even "Marriage?") takes precedence over a carried skill.
+  const matched = kb?.matchTopic?.(q)?.id;
+  const continuing = Boolean(threadMemory?.lastActiveSkills?.length);
+  const kbTopic = continuing && matched === 'year_ahead' && !/\b(?:annual outlook|year ahead|varshaphal)\b/i.test(q)
+    ? undefined : matched;
   const kbSkillId =
     /\b(longevity|ayurdaya|shoola|rudra)\b/i.test(q)
       ? 'longevity_vulnerability'
@@ -539,7 +541,7 @@ export function routeLayer0(
     : threadMemory?.lastActiveSkills?.[0]
     ? AGENT_SKILL_MAP.get(threadMemory.lastActiveSkills[0]) ?? defaultSkill
     : defaultSkill;
-  const carriedSecondary = (threadMemory?.lastActiveSkills ?? [])
+  const carriedSecondary = (kbSkillId ? [] : threadMemory?.lastActiveSkills ?? [])
     .slice(1, 3)
     .map((id) => AGENT_SKILL_MAP.get(id))
     .filter((s): s is AgentSkill => Boolean(s && s.id !== carriedPrimary.id));
@@ -554,7 +556,7 @@ export function routeLayer0(
   const intent: QueryIntent = hasTimingCue ? 'timing_prediction' : 'natal_portrait';
 
   return {
-    lane: kbSkillId ? 'skill_prefetched' : 'ambiguous_llm_route',
+    lane: kbSkillId || continuing ? 'skill_prefetched' : 'ambiguous_llm_route',
     intent,
     topicId: SKILL_TO_TOPIC[carriedPrimary.id] ?? threadMemory?.lastTopicId ?? 'self_personality',
     riskClass: hasTimingCue ? 'timing' : 'reflective',

@@ -107,7 +107,7 @@ export class ToolServer {
   constructor(
     private readonly ws: ChartWorkspace,
     private readonly kb: KnowledgeBase,
-    options: ToolServerOptions = {},
+    private readonly options: ToolServerOptions = {},
     private readonly engineSession?: EngineSession,
   ) {
     this.stepsLeft = options.maxSteps ?? 12;
@@ -3080,6 +3080,7 @@ export class ToolServer {
     const report = await computeDomainConvergenceMatrix(this.ws, this.engineSession, domainSkillId, {
       targetYear,
       includeAnnual,
+      careerReasoning: this.options.careerReasoning,
       referenceDateIso,
       mode,
       horizon,
@@ -3146,6 +3147,20 @@ export class ToolServer {
             },
           ]
         : []),
+      ...(report.assessment ? [{
+        id: `${prefix}.assessment`,
+        kind: 'convergence' as const,
+        text: [
+          'Career activity only. Distinguish an internal assignment from changing employers. No specific outcome follows.',
+          report.assessment.signals.find((r) => r.method === 'houseLord')?.reason,
+          report.assessment.signals.find((r) => r.cancelledBy)?.reason,
+          `${report.assessment.scope} balance ${report.assessment.balance}. ${report.assessment.limitation}`,
+          tl?.phases.some((p) => p.assessment?.withholdTiming)
+            ? 'Only listed eligible phases may be used for career timing.' : '',
+        ].filter(Boolean).join(' '),
+        evidence: ['lord.house10'],
+        tokens: 90,
+      }] : []),
       ...(tl?.pastCalibrationAnchor
         ? [
             {
@@ -3195,7 +3210,7 @@ export class ToolServer {
             },
           ]
         : []),
-      ...(tl?.phases ?? []).map((p) => ({
+      ...(tl?.phases ?? []).filter((p) => !p.assessment?.withholdTiming).map((p) => ({
         id: p.id,
         kind: 'timing_window' as const,
         text: capWords(`TIMELINE PHASE [${p.id}] ${p.summary}`, 64),

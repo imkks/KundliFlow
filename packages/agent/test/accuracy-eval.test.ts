@@ -345,6 +345,36 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
       }
     });
 
+    it('rejects borrowed dates, wrong-topic evidence and unsupported career outcomes, including the headline', async () => {
+      const { ws, findings, engineSession } = setupGoldenChart();
+      try {
+        const report = await computeDomainConvergenceMatrix(ws, engineSession, 'career_vocation', { referenceDateIso: '2026-11-18' });
+        const id = 'timeline.marriage_relationships.2026-11-18';
+        const wrong = { ...report.forwardTimeline!.seededWindows[0]!, id };
+        const draft = ComposedAnswerSchema.parse({
+          headline: 'You will be promoted', answer: 'Career activity is possible.',
+          because: [{ claim: 'Activity', evidenceIds: [id] }],
+          timing: [{ windowId: id, startUtc: wrong.startUtc, endUtc: wrong.endUtc, summary: 'Possible change.' }],
+        });
+        const check = verifyComposedAnswer(draft, { ids: new Set([id]), corpus: '' }, [wrong], ws,
+          { primarySkillId: report.skillId, convergenceReports: [report] });
+        expect(check.errors.join(' ')).toMatch(/cannot predict.*another topic.*another topic/);
+        const switched = routeLayer0('Marriage?', sharedKb, { lastActiveSkills: ['career_vocation'] });
+        expect(switched.primarySkill.id).toBe('marriage_relationships');
+        expect(switched.isFollowUp).toBe(false);
+
+        const result = await runAgentQuery({
+          question: 'How is my career foundation?', ws, findings, engineSession, kb: sharedKb,
+          llm: { async runAgentTurn() { throw new Error('offline'); } },
+          referenceDateIso: '2026-11-18', enablePrefetch: true,
+        });
+        expect(result.mode).toBe('level2_fallback');
+        expect(result.response.reasoning?.[0]).toMatchObject({ scope: 'natal', grade: 'Conditional' });
+        expect(result.response.because[0]?.evidenceIds).toContain('lord.house10');
+        expect(result.response.answer).toContain('cannot distinguish');
+      } finally { ws.close(); }
+    });
+
     it('retrospectively calibrates user life_events against exact historical Vimshottari MD/AD', () => {
       const events = [
         { id: 'ev1', title: 'Started first engineering job', eventDate: '2021-07-15', category: 'career' },
@@ -1343,6 +1373,7 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
         // 1. Natal portrait -> natal_only prefetch (no TIMELINE PHASE / dasha convergence) & skips Critic on High/no-critical!
         const natalRes = await runAgentQuery({
           question: 'How is my career foundation?',
+          careerReasoning: false, // Preserve the legacy no-critical-disclosure case for comparison.
           ws,
           kb: sharedKb,
           findings,
@@ -1356,6 +1387,7 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
         expect(natalRes.metrics?.intent).toBe('natal_portrait');
         expect(natalRes.metrics?.prefetchedTools).toContain('inspect_convergence(career_vocation:natal_only)');
         expect(natalRes.metrics?.criticTriggered).toBe(false);
+        expect(natalRes.response.reasoning).toBeUndefined();
 
         // 2. Timing prediction -> full convergence prefetch
         const timingRes = await runAgentQuery({
@@ -1370,6 +1402,9 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
           referenceDateIso: '2026-11-18',
         });
         expect(timingRes.mode).toBe('level3_verified');
+        expect(timingRes.response.reasoning?.[0]?.policyVersion).toBe('career-1');
+        expect(timingRes.response.reasoning?.[0]?.cancellation).toContain('Neecha Bhanga');
+        expect(timingRes.response.uncertainty).toContain('Neecha Bhanga');
         expect(timingRes.metrics?.intent).toBe('timing_prediction');
         expect(timingRes.metrics?.prefetchedTools).toContain('inspect_convergence(career_vocation:full)');
 

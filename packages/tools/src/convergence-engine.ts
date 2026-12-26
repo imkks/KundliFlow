@@ -1162,8 +1162,16 @@ export async function buildForwardTimeline(
     );
 
     let score = 35;
-    score += adHits.length * 14 + pdHits.length * 16 + mdHits.length * 6;
-    score += adStarHits.length * 8 + pdStarHits.length * 9 + mdStarHits.length * 4;
+    if (opts.careerBasis) {
+      // Rank each house by its closest link, even if several periods repeat it.
+      for (const h of activatedHouses) {
+        score += pdHits.includes(h) ? 16 : adHits.includes(h) ? 14 : pdStarHits.includes(h) ? 9
+          : adStarHits.includes(h) ? 8 : mdHits.includes(h) ? 6 : 4;
+      }
+    } else {
+      score += adHits.length * 14 + pdHits.length * 16 + mdHits.length * 6;
+      score += adStarHits.length * 8 + pdStarHits.length * 9 + mdStarHits.length * 4;
+    }
     if (doubleTransitActive) score += 20;
     else if ((jupHits || satHits) && !savGateBlocked) score += 8;
     if (jupBav >= 5 && jupHits) score += 4;
@@ -1173,9 +1181,14 @@ export async function buildForwardTimeline(
     if (axis.harmony === 'harmonious') score += 8;
     if (axis.harmony === 'challenging') score -= 10;
     if (roles.yogakaraka && (s.antarLord === roles.yogakaraka || s.pratyantarLord === roles.yogakaraka)) score += 10;
-    if (yogMatch) score += 7;
-    if (charaMatch) score += 7;
-    if (rasiMatch) score += 9;
+    if (opts.careerBasis) {
+      const stable = !opts.careerBasis.some((r) => r.family === 'division' && r.status === 'unstable');
+      score += rasiMatch && stable ? 9 : charaMatch ? 7 : 0;
+    } else {
+      if (yogMatch) score += 7;
+      if (charaMatch) score += 7;
+      if (rasiMatch) score += 9;
+    }
     if (quirks.d1AndD9Both68) score -= 12;
     score = Math.max(5, Math.min(98, score));
     if (promiseCeilingApplied) {
@@ -1233,7 +1246,7 @@ export async function buildForwardTimeline(
       : '';
     const engineNote = engines.slice(0, 3).join(' + ') || 'Steady baseline';
     const brakeNote = brakes.slice(0, 2).join(' + ') || 'No major friction';
-    const summary = `${s.startUtc}..${s.endUtc} [${phaseTag} | ${conviction}]: ${dashaLabel}. Engine: ${engineNote}. Brake: ${brakeNote}. ${transitNote}${ingressExtra}.`;
+
 
     let assessment: CareerAssessment | undefined;
     if (opts.careerBasis && domainSkillId === CAREER.id) {
@@ -1260,7 +1273,13 @@ export async function buildForwardTimeline(
         'A sign change falls inside this window. The transit sample describes only its midpoint.', ids, 'unstable'));
       assessment = assessCareer(careerEvidence(mid, 'window', signals, s.id), conviction,
         natal.time.timeCertainty, promiseCeilingApplied);
+      conviction = assessment.grade;
+      if (conviction === 'Conditional') phaseTag = 'Consolidation / Caution';
+      else if (conviction !== 'High' && phaseTag === 'Peak Window') phaseTag = 'Build & Leverage';
     }
+    const summary = assessment
+      ? `${s.startUtc}..${s.endUtc} [${phaseTag} | ${conviction}] ${assessment.activity}, ${assessment.balance}. Sample ${mid}. ${assessment.limitation} ${dashaLabel}. ${engineNote}. ${brakeNote}.`
+      : `${s.startUtc}..${s.endUtc} [${phaseTag} | ${conviction}]: ${dashaLabel}. Engine: ${engineNote}. Brake: ${brakeNote}. ${transitNote}${ingressExtra}.`;
     scoredPhases.push({
       assessment,
       id: s.id,
@@ -1328,7 +1347,7 @@ export async function buildForwardTimeline(
       for (const idx of idxs) {
         const p = scoredPhases[idx]!;
         const rank =
-          p.score +
+          (p.assessment?.withholdTiming ? -200 : 0) + p.score +
           (p.isMdTransition ? 16 : 0) +
           (p.hasIngress ? 8 : 0) +
           (p.isAdTransition ? 6 : 0) +
@@ -1437,7 +1456,7 @@ export async function buildForwardTimeline(
     }
   }
 
-  const seededWindows = orderedSelected.map((p) => ({
+  const seededWindows = orderedSelected.filter((p) => !p.assessment?.withholdTiming).map((p) => ({
     id: p.id,
     startUtc: p.startUtc,
     endUtc: p.endUtc,
@@ -1477,6 +1496,7 @@ export async function computeDomainConvergenceMatrix(
     referenceDateIso?: string;
     timeframe?: { from: string; to: string };
     mode?: ConvergenceMode;
+    careerReasoning?: boolean;
     horizon?: TimelineHorizon;
     horizonMonths?: number;
     horizonDays?: number;
@@ -1513,6 +1533,9 @@ export async function computeDomainConvergenceMatrix(
   const hLordHouseD1 = hLordG.houses.houseFromLagna;
   const hLordRole = roles.byPlanet[hLord]?.role ?? 'functional_neutral';
 
+  const career = opts.careerReasoning !== false && domainSkillId === CAREER.id && natal.lagna && natal.time.timeCertainty !== 'unknown';
+  const cancelled = career && engineSession.getYogas().find((y) => y.id === 'neecha_bhanga' &&
+    y.presence && y.cancelledDebilitations?.includes(hLord));
   let promiseScore = 50;
   if (hLordRole === 'yogakaraka' || hLordRole === 'functional_benefic') {
     promiseScore += 14;
@@ -1525,7 +1548,7 @@ export async function computeDomainConvergenceMatrix(
   if (EXALT_SIGN[hLord] === hLordG.signIndex || SIGN_LORDS[hLordG.signIndex] === hLord) {
     promiseScore += 14;
     supporting.push(`${hLord} has strong D1 dignity (${EXALT_SIGN[hLord] === hLordG.signIndex ? 'exalted' : 'own sign'} in ${hLordG.sign})`);
-  } else if (DEBIL_SIGN[hLord] === hLordG.signIndex) {
+  } else if (!cancelled && DEBIL_SIGN[hLord] === hLordG.signIndex) {
     promiseScore -= 14;
     opposing.push(`${hLord} is debilitated in D1 (${hLordG.sign})`);
   }
@@ -1761,7 +1784,7 @@ export async function computeDomainConvergenceMatrix(
   const moonTargetSign = SIGN_IDS[(moonSignIdx + primaryHouse - 1) % 12]!;
   const threePlaneSummary = `Lagna H${primaryHouse} (${SIGN_IDS[hSignIdx]}, lord ${hLord}) [objective] vs ${contract.keyArudha} in ${keyArudhaItem?.arudhaSign ?? alSign} (AL=${alSign}) [external perception] vs Moon H${primaryHouse} (${moonTargetSign}) [emotional experience].`;
 
-  const career = domainSkillId === CAREER.id && natal.lagna && natal.time.timeCertainty !== 'unknown';
+
   const d10 = career ? engineSession.getVargaChart(CAREER.varga).placements.find((p) => p.planet === hLord) : undefined;
   const careerSignals = career ? [
     signal('houseLord', 'natal', 'D1', `The 10th lord ${hLord} occupies house ${hLordHouseD1}.`,
@@ -1776,19 +1799,23 @@ export async function computeDomainConvergenceMatrix(
       : `In D10, ${hLord} occupies ${d10.sign} in house ${d10.house}.`,
       d10 ? [`varga.d10.${hLord}`] : [], !d10 ? 'unavailable' : cuspFlagged ? 'unstable'
         : vargaStrong ? 'support' : vargaWeak ? 'limit' : 'neutral'),
-    signal('kp', 'kp', 'KP', kpEval ? `Career cusp sub-lord ${kpEval.csl} gives ${kpEval.promiseLevel} support.`
+    signal('kp', 'kp', 'KP', kpEval ? `The KP career cusp sub-lord ${kpEval.csl} ${kpEval.promiseLevel === 'denied' ? 'does not support this theme' : 'gives ' + kpEval.promiseLevel + ' support'}.`
       : 'No KP evaluation.', ['convergence.career_vocation.natal_promise'], !kpEval ? 'unavailable'
       : kpEval.promiseLevel === 'denied' ? 'limit' : kpEval.promiseLevel === 'mixed' ? 'neutral' : 'support'),
   ] : [];
 
-  const careerBasis = career ? careerSignals.slice() : undefined;
-  const cancelled = career && engineSession.getYogas().find((y) => y.id === 'neecha_bhanga' &&
-    y.presence && y.cancelledDebilitations?.includes(hLord));
   const dignity = careerSignals.find((s) => s.method === 'dignity');
   if (cancelled && dignity?.direction === 'limit') {
+    mustDisclose.push({
+      code: 'career_neecha_bhanga', severity: 'critical',
+      keywords: ['bhanga', 'offset', 'cancell', 'mitigat'],
+      summary: `Neecha Bhanga offsets the D1 debilitation of ${hLord}. Other limitations still apply.`,
+    });
     dignity.cancelledBy = 'yoga.' + cancelled.id;
     dignity.reason = `Neecha Bhanga offsets the D1 debilitation of ${hLord}. Other limitations still apply.`;
   }
+
+  const careerBasis = career ? careerSignals.slice() : undefined;
 
   // --- Fast Return in natal_only mode (skips Multi-Dasha, Double Transit, Varshaphal & Forward Timeline) ---
   if (mode === 'natal_only') {
@@ -1798,6 +1825,8 @@ export async function computeDomainConvergenceMatrix(
       if (natalConf === 'High') natalConf = 'Moderate';
       if (promiseVerdict === 'Weak') natalConf = 'Conditional';
     }
+    const assessment = career ? assessCareer(careerEvidence(refIso, 'natal', careerSignals), natalConf,
+      natal.time.timeCertainty, promiseVerdict === 'Weak') : undefined;
     return {
       skillId: domainSkillId,
       label: contract.label,
@@ -1827,9 +1856,8 @@ export async function computeDomainConvergenceMatrix(
       },
       threePlaneSummary,
       mustDisclose,
-      assessment: career ? assessCareer(careerEvidence(refIso, 'natal', careerSignals), natalConf,
-        natal.time.timeCertainty, promiseVerdict === 'Weak') : undefined,
-      confidenceGrade: natalConf,
+      assessment,
+      confidenceGrade: assessment?.grade ?? natalConf,
       confidenceReason: `Natal-Only Promise=${promiseVerdict}(${promiseScore}/100)${
         cuspFlagged ? ', borderline Varga cusp' : ''
       }${mustDisclose.length ? `, ${mustDisclose.length} mandatory caveat(s)` : ''}.`,
@@ -1857,7 +1885,7 @@ export async function computeDomainConvergenceMatrix(
   };
 
   const vimAligned = planetActivates(mdLord) || planetActivates(adLord);
-  if (vimAligned) alignedSystems++;
+  if (vimAligned && (!career || (mdLord && adLord))) alignedSystems++;
   if (mdLord && adLord) {
     const axis = analyzeDashaAngularRelation(
       natal.grahas[mdLord].houses.houseFromLagna,
@@ -1887,7 +1915,7 @@ export async function computeDomainConvergenceMatrix(
     const vLagnaIdx = targetVarga === 'D1' ? lagnaIdx : calculateVargaSign(natal.lagna?.lon ?? 0, targetVarga);
     const rasiHouse = houseFromSign(activeRasiPeriod.signIndex, vLagnaIdx);
     rasiHit = targetHouseSet.has(rasiHouse) || activeRasiPeriod.sign === keyArudhaItem?.arudhaSign;
-    if (rasiHit) alignedSystems++;
+    if (rasiHit && !(career && cuspFlagged)) alignedSystems++;
     dashaDetails.push(
       `${rasiRes.system}(${rasiRes.varga}) active sign=${activeRasiPeriod.sign} (H${rasiHouse}, ${activeRasiPeriod.startIso}..${activeRasiPeriod.endIso}) -> ${rasiHit ? 'aligned' : 'neutral'}`,
     );
@@ -2019,7 +2047,10 @@ export async function computeDomainConvergenceMatrix(
   if (promiseVerdict === 'Weak') {
     confidenceGrade = 'Conditional';
   }
-  const confidenceReason = `Promise=${promiseVerdict}(${promiseScore}/100), Dashas=${alignedSystems}/3(${dashaVerdict}), Transit=${transitVerdict}${
+  const assessment = career ? assessCareer(careerEvidence(refIso, 'current', careerSignals), confidenceGrade,
+    natal.time.timeCertainty, promiseVerdict === 'Weak') : undefined;
+  const coverage = assessment?.periods;
+  const confidenceReason = assessment ? assessment.limitation : `Promise=${promiseVerdict}(${promiseScore}/100), Dashas=${alignedSystems}/3(${dashaVerdict}), Transit=${transitVerdict}${
     cuspFlagged ? ', borderline Varga cusp' : ''
   }${mustDisclose.length ? `, ${mustDisclose.length} mandatory caveat(s)` : ''}.`;
 
@@ -2056,10 +2087,12 @@ export async function computeDomainConvergenceMatrix(
     },
     dashaConvergence: {
       verdict: dashaVerdict,
-      alignedSystems,
-      totalSystems: 3,
+      alignedSystems: coverage?.aligned ?? alignedSystems,
+      totalSystems: coverage?.evaluated ?? 3,
       details: dashaDetails,
-      summary: `Current Multi-Dasha Convergence (${refIso}): ${dashaVerdict} (${alignedSystems}/3 systems aligned). ${dashaDetails.join(' | ')}.`,
+      summary: coverage
+        ? `Current (${refIso}) ${coverage.aligned} of ${coverage.evaluated} periods aligned, ${coverage.missing} unavailable. ${dashaDetails.join(' | ')}.`
+        : `Current Multi-Dasha Convergence (${refIso}): ${dashaVerdict} (${alignedSystems}/3 systems aligned). ${dashaDetails.join(' | ')}.`,
     },
     transitGate: {
       verdict: transitVerdict,
@@ -2072,9 +2105,8 @@ export async function computeDomainConvergenceMatrix(
     annualConfirmation,
     threePlaneSummary,
     mustDisclose,
-    assessment: career ? assessCareer(careerEvidence(refIso, 'current', careerSignals), confidenceGrade,
-      natal.time.timeCertainty, promiseVerdict === 'Weak') : undefined,
-    confidenceGrade,
+    assessment,
+    confidenceGrade: assessment?.grade ?? confidenceGrade,
     confidenceReason,
     forbiddenGemstonePlanets,
     forwardTimeline,

@@ -33,6 +33,7 @@ export interface TimingWindow {
 }
 
 export interface ToolServerOptions {
+  careerReasoning?: boolean;
   maxSteps?: number; // 10 normal, 16 deep
   maxTokens?: number; // 6000 default
 }
