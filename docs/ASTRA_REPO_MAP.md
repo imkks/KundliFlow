@@ -2,6 +2,8 @@
 
 Start with the row for the symptom. Paths are relative to the repository root. Read the closest `AGENTS.md` for subsystem conventions.
 
+For planned work on multi-system reasoning and classical citations, start with the [Astro AI roadmap](ASTRO_AI_ROADMAP.md).
+
 ## Trace a personal AI answer
 
 | Symptom | First files and functions to inspect |
