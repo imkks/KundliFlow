@@ -34,6 +34,7 @@ import {
 } from './kn-rao-analysis.js';
 import { computeTajakaExtended } from './tajaka-analysis.js';
 import { computeAdvancedTajakaAudit } from './tajaka-advanced.js';
+import { CAREER, careerEvidence, signal, transitSignal, type CareerEvidence } from './career-assessment.js';
 import { computeVargaArudhaReport } from './arudha-extended.js';
 
 const EXALT_SIGN: Record<PlanetId, number> = {
@@ -378,9 +379,9 @@ interface DomainContract {
 }
 
 const SKILL_DOMAIN_CONTRACTS: Record<string, DomainContract> = {
-  career_vocation: {
-    primaryHouses: [10, 6, 11],
-    targetVarga: 'D10',
+  [CAREER.id]: {
+    primaryHouses: [...CAREER.scoredHouses],
+    targetVarga: CAREER.varga,
     keyArudha: 'A10',
     sahamId: 'karma',
     rasiDasha: 'narayana',
@@ -649,6 +650,7 @@ export function resolveEffectivePlanetHouses(
 }
 
 export interface DomainConvergenceReport {
+  evidence?: CareerEvidence;
   skillId: string;
   label: string;
   targetVarga: VargaType;
@@ -1647,8 +1649,8 @@ export async function computeDomainConvergenceMatrix(
   // --- Layer 1b: KP CSL Promise + BNN Karaka Chain + Micro-Conditions / Ishta-Kashta ---
   const kpChart = engineSession.getKpChart();
   const kpDom = SKILL_TO_KP_DOMAIN[domainSkillId];
-  if (kpDom) {
-    const kpEval = evaluateKpDomainPromise(kpChart, kpDom);
+  const kpEval = kpDom ? evaluateKpDomainPromise(kpChart, kpDom) : undefined;
+  if (kpEval) {
     if (kpEval.promiseLevel === 'strong') {
       promiseScore += 12;
       supporting.push(`KP ${kpEval.primaryCusp}th CSL ${kpEval.csl} (Star ${kpEval.cslStarLord}) confirms H[${kpEval.positiveHits.join(',')}]`);
@@ -1730,6 +1732,26 @@ export async function computeDomainConvergenceMatrix(
   const moonTargetSign = SIGN_IDS[(moonSignIdx + primaryHouse - 1) % 12]!;
   const threePlaneSummary = `Lagna H${primaryHouse} (${SIGN_IDS[hSignIdx]}, lord ${hLord}) [objective] vs ${contract.keyArudha} in ${keyArudhaItem?.arudhaSign ?? alSign} (AL=${alSign}) [external perception] vs Moon H${primaryHouse} (${moonTargetSign}) [emotional experience].`;
 
+  const career = domainSkillId === CAREER.id && natal.lagna && natal.time.timeCertainty !== 'unknown';
+  const d10 = career ? engineSession.getVargaChart(CAREER.varga).placements.find((p) => p.planet === hLord) : undefined;
+  const careerSignals = career ? [
+    signal('houseLord', 'natal', 'D1', `The 10th lord ${hLord} occupies house ${hLordHouseD1}.`,
+      ['lord.house10', `placement.${hLord}`], [6, 8, 12].includes(hLordHouseD1) ? 'limit'
+        : [1, 4, 5, 7, 9, 10, 11].includes(hLordHouseD1) ? 'support' : 'neutral'),
+    signal('dignity', 'natal', 'D1', `${hLord} in ${hLordG.sign} has ${ws.getFact('dignity.' + hLord)?.value ?? 'unrated'} dignity.`,
+      [`dignity.${hLord}`], DEBIL_SIGN[hLord] === hLordG.signIndex ? 'limit'
+        : EXALT_SIGN[hLord] === hLordG.signIndex || SIGN_LORDS[hLordG.signIndex] === hLord ? 'support' : 'neutral',
+      [`placement.${hLord}`]),
+    signal('division', 'division', 'D10', !d10 ? 'The professional chart is unavailable.'
+      : cuspFlagged ? 'The D10 ascendant may change with a small birth-time shift.'
+      : `In D10, ${hLord} occupies ${d10.sign} in house ${d10.house}.`,
+      d10 ? [`varga.d10.${hLord}`] : [], !d10 ? 'unavailable' : cuspFlagged ? 'unstable'
+        : vargaStrong ? 'support' : vargaWeak ? 'limit' : 'neutral'),
+    signal('kp', 'kp', 'KP', kpEval ? `Career cusp sub-lord ${kpEval.csl} gives ${kpEval.promiseLevel} support.`
+      : 'No KP evaluation.', ['convergence.career_vocation.natal_promise'], !kpEval ? 'unavailable'
+      : kpEval.promiseLevel === 'denied' ? 'limit' : kpEval.promiseLevel === 'mixed' ? 'neutral' : 'support'),
+  ] : [];
+
   // --- Fast Return in natal_only mode (skips Multi-Dasha, Double Transit, Varshaphal & Forward Timeline) ---
   if (mode === 'natal_only') {
     let natalConf: DomainConvergenceReport['confidenceGrade'] =
@@ -1767,6 +1789,7 @@ export async function computeDomainConvergenceMatrix(
       },
       threePlaneSummary,
       mustDisclose,
+      evidence: career ? careerEvidence(refIso, 'natal', careerSignals) : undefined,
       confidenceGrade: natalConf,
       confidenceReason: `Natal-Only Promise=${promiseVerdict}(${promiseScore}/100)${
         cuspFlagged ? ', borderline Varga cusp' : ''
@@ -1820,10 +1843,11 @@ export async function computeDomainConvergenceMatrix(
       ? computeLongevityAndShoola(natal, engineSession.getArudhaPadas(), engineSession.getKarakas()).shoolaDasa
       : computeNarayanaDasa(natal, targetVarga);
   const activeRasiPeriod = rasiRes.periods.find((p) => p.startIso <= refIso && p.endIso >= refIso);
+  let rasiHit = false;
   if (activeRasiPeriod) {
     const vLagnaIdx = targetVarga === 'D1' ? lagnaIdx : calculateVargaSign(natal.lagna?.lon ?? 0, targetVarga);
     const rasiHouse = houseFromSign(activeRasiPeriod.signIndex, vLagnaIdx);
-    const rasiHit = targetHouseSet.has(rasiHouse) || activeRasiPeriod.sign === keyArudhaItem?.arudhaSign;
+    rasiHit = targetHouseSet.has(rasiHouse) || activeRasiPeriod.sign === keyArudhaItem?.arudhaSign;
     if (rasiHit) alignedSystems++;
     dashaDetails.push(
       `${rasiRes.system}(${rasiRes.varga}) active sign=${activeRasiPeriod.sign} (H${rasiHouse}, ${activeRasiPeriod.startIso}..${activeRasiPeriod.endIso}) -> ${rasiHit ? 'aligned' : 'neutral'}`,
@@ -1928,6 +1952,19 @@ export async function computeDomainConvergenceMatrix(
     }
   }
 
+  if (career) {
+    const periods = ['convergence.career_vocation.dasha_convergence'];
+    careerSignals.push(
+      signal('vimshottari', 'planetPeriod', 'D1', mdLord && adLord ? `Current period lords are ${mdLord} and ${adLord}.` : 'Current period unavailable.',
+        ['dasha.current.maha', 'dasha.current.antar'], !mdLord || !adLord ? 'unavailable' : vimAligned ? 'active' : 'neutral'),
+      signal('narayana', 'signPeriod', 'D10', activeRasiPeriod ? `The active D10 sign is ${activeRasiPeriod.sign}.` : 'No matching D10 period.',
+        periods, !activeRasiPeriod ? 'unavailable' : cuspFlagged ? 'unstable' : rasiHit ? 'active' : 'neutral'),
+      signal('sudarshana', 'sudarshana', 'D1', `Sudarshana activates houses ${scMdHouse} and ${scAdHouse}.`,
+        periods, scHit ? 'active' : 'neutral'),
+      transitSignal(!!sky, jupHits, satHits, savGateBlocked, ['transit.jupiter', 'transit.saturn']),
+    );
+  }
+
   // --- Deterministic Confidence Grade ---
   let confPoints = 0;
   if (promiseVerdict === 'Strong' || promiseVerdict === 'Moderate') confPoints += 2;
@@ -1995,6 +2032,7 @@ export async function computeDomainConvergenceMatrix(
     annualConfirmation,
     threePlaneSummary,
     mustDisclose,
+    evidence: career ? careerEvidence(refIso, 'current', careerSignals) : undefined,
     confidenceGrade,
     confidenceReason,
     forbiddenGemstonePlanets,

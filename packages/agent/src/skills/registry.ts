@@ -1,4 +1,5 @@
 import type { AgentSkill, SkillId } from './types.js';
+import { CAREER } from '@astro/tools';
 
 /**
  * Code-native Deep Agent Jyotish Skills Registry.
@@ -7,14 +8,14 @@ import type { AgentSkill, SkillId } from './types.js';
  */
 export const AGENT_SKILLS: readonly AgentSkill[] = [
   {
-    id: 'career_vocation',
+    id: CAREER.id,
     title: 'Career, Vocation & Public Status',
     catalogSummary: 'D1+D10 career path, promotions, job changes, authority (A10, AL, GL, AmK, Argala on Saturn).',
     topicIds: ['career'],
     triggerPatterns: [/\b(career|job|work|profession|promotion|boss|business|office|vocation|company|resign|switch job|appraisal|role)\b/i],
     timescale: 'adaptive',
-    primaryVargas: ['D1', 'D10'],
-    primaryHouses: [10, 6, 2, 11, 7],
+    primaryVargas: ['D1', CAREER.varga],
+    primaryHouses: [...CAREER.scoredHouses, ...CAREER.contextHouses],
     keyArudhas: ['AL', 'A10'],
     keyKarakas: ['AmK', 'saturn', 'sun', 'mercury'],
     recommendedTools: [
