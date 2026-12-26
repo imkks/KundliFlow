@@ -22,6 +22,51 @@ export interface CareerSignal {
   cancelledBy?: string;
 }
 
+export type Agreement = 'High' | 'Moderate' | 'Conditional';
+
+export interface CareerAssessment extends CareerEvidence {
+  policyVersion: 'career-1';
+  legacyGrade: Agreement;
+  grade: Agreement;
+  activity: 'unavailable' | 'indirect' | 'active' | 'reinforced';
+  balance: 'mixed' | 'supportive' | 'limited' | 'neutral';
+  withholdTiming: boolean;
+  limitation: string;
+  periods: { evaluated: number; aligned: number; missing: number };
+}
+
+const periodFamilies = new Set<Family>(['planetPeriod', 'signPeriod', 'sudarshana']);
+export const careerOutcomeLimit = 'Career activity alone cannot distinguish a promotion, a new assignment or a change of employer.';
+
+export function assessCareer(evidence: CareerEvidence, legacyGrade: Agreement, time: string, weak: boolean): CareerAssessment {
+  const { rows, supporting, limiting, active, unstable } = groupSignals(evidence);
+  const periods = rows.filter((row) => periodFamilies.has(row.family));
+  const available = periods.filter((r) => r.status === 'evaluated');
+  const timed = evidence.scope !== 'natal';
+  const activeFamilies = active.filter((family) => periodFamilies.has(family));
+  const activity = !available.length ? 'unavailable' : activeFamilies.length >= 2 ? 'reinforced'
+    : activeFamilies.length ? 'active' : 'indirect';
+  const missingTransit = timed && !rows.some((s) => s.family === 'transit' && s.status === 'evaluated');
+  const missingNatal = !rows.some((s) => s.family === 'natal' && s.status === 'evaluated');
+  const withholdTiming = timed && (time === 'unknown' || missingNatal || !activeFamilies.length || missingTransit);
+  const balance = supporting.length && limiting.length ? 'mixed' : supporting.length ? 'supportive'
+    : limiting.length ? 'limited' : 'neutral';
+  const high = supporting.includes('natal') && supporting.includes('division') &&
+    (!timed || supporting.includes('transit')) && time === 'exact' && available.length === periods.length;
+  const grade = legacyGrade === 'Conditional' || weak || withholdTiming || unstable || limiting.length || time === 'unknown'
+    ? 'Conditional' : high && legacyGrade === 'High' ? 'High' : 'Moderate';
+  const limitation = time === 'unknown' || missingNatal ? 'The birth chart cannot establish career houses.'
+    : missingTransit ? 'Transit data is missing, so this period cannot be narrowed down.'
+    : timed && !activeFamilies.length ? 'The periods evaluated do not establish a career window.'
+    : unstable ? rows.find((row) => row.status === 'unstable')!.reason
+    : weak ? 'The birth chart gives limited support for this theme.'
+    : limiting.length ? rows.find((row) => row.direction === 'limit' && !row.cancelledBy)!.reason
+    : time === 'approx' ? 'Approximate birth time limits precision.' : careerOutcomeLimit;
+  return { ...evidence, policyVersion: 'career-1', signals: rows, grade, legacyGrade, activity, balance,
+    withholdTiming, limitation, periods: { evaluated: available.length,
+      aligned: available.filter((r) => r.direction === 'active').length, missing: periods.length - available.length } };
+}
+
 export interface GroupedEvidence {
   rows: CareerSignal[];
   supporting: Family[];

@@ -34,7 +34,7 @@ import {
 } from './kn-rao-analysis.js';
 import { computeTajakaExtended } from './tajaka-analysis.js';
 import { computeAdvancedTajakaAudit } from './tajaka-advanced.js';
-import { CAREER, careerEvidence, signal, transitSignal, type CareerEvidence } from './career-assessment.js';
+import { CAREER, assessCareer, careerEvidence, signal, transitSignal, type CareerAssessment, type CareerSignal } from './career-assessment.js';
 import { computeVargaArudhaReport } from './arudha-extended.js';
 
 const EXALT_SIGN: Record<PlanetId, number> = {
@@ -530,6 +530,7 @@ export interface MustDiscloseItem {
 }
 
 export interface ForwardTimelinePhase {
+  assessment?: CareerAssessment;
   id: string;
   startUtc: string;
   endUtc: string;
@@ -650,7 +651,7 @@ export function resolveEffectivePlanetHouses(
 }
 
 export interface DomainConvergenceReport {
-  evidence?: CareerEvidence;
+  assessment?: CareerAssessment;
   skillId: string;
   label: string;
   targetVarga: VargaType;
@@ -774,6 +775,7 @@ export async function buildForwardTimeline(
     horizonMonths?: number;
     horizonDays?: number;
     natalPromiseScore?: number;
+    careerBasis?: CareerSignal[];
     timeframe?: { from: string; to: string };
   } = {},
 ): Promise<ForwardTimelineReport> {
@@ -1233,7 +1235,34 @@ export async function buildForwardTimeline(
     const brakeNote = brakes.slice(0, 2).join(' + ') || 'No major friction';
     const summary = `${s.startUtc}..${s.endUtc} [${phaseTag} | ${conviction}]: ${dashaLabel}. Engine: ${engineNote}. Brake: ${brakeNote}. ${transitNote}${ingressExtra}.`;
 
+    let assessment: CareerAssessment | undefined;
+    if (opts.careerBasis && domainSkillId === CAREER.id) {
+      const ids = [s.id];
+      const unstable = opts.careerBasis.some((r) => r.family === 'division' && r.status === 'unstable');
+      const inPeriod = (periods: { startDateIso: string; endDateIso: string }[]) =>
+        periods.some((p) => p.startDateIso <= mid && p.endDateIso > mid);
+      const signals = [
+        ...opts.careerBasis,
+        signal('vimshottari', 'planetPeriod', 'D1', activatedHouses.length
+          ? `${dashaLabel} links to career houses ${activatedHouses.join(', ')}.`
+          : `${dashaLabel} has no direct career link.`, ids, activatedHouses.length ? 'active' : 'neutral',
+          [...new Set([s.mahaLord, s.antarLord, activeLord])].map((lord) => 'placement.' + lord)),
+        signal('yogini', 'planetPeriod', 'D1', yogMatch ? 'Yogini repeats a period lord.' : 'No matching Yogini lord.',
+          ids, !inPeriod(yoginiPeriods) ? 'unavailable' : yogMatch && activatedHouses.length ? 'active' : 'neutral'),
+        signal('chara', 'signPeriod', 'D1', charaMatch ? 'Chara activates a career house.' : 'No Chara link.',
+          ids, !inPeriod(charaPeriods) ? 'unavailable' : charaMatch ? 'active' : 'neutral'),
+        signal('narayana', 'signPeriod', 'D10', rasiMatch ? 'D10 Narayana activates a career house.' : 'No D10 period link.',
+          ids, unstable ? 'unstable' : !rasiPeriods.some((r) => r.startIso <= mid && mid <= r.endIso)
+            ? 'unavailable' : rasiMatch ? 'active' : 'neutral'),
+        transitSignal(!!snap, jupHits, satHits, savGateBlocked, ids),
+      ];
+      if (s.hasIngress) signals.push(signal('ingress', 'transit', 'D1',
+        'A sign change falls inside this window. The transit sample describes only its midpoint.', ids, 'unstable'));
+      assessment = assessCareer(careerEvidence(mid, 'window', signals, s.id), conviction,
+        natal.time.timeCertainty, promiseCeilingApplied);
+    }
     scoredPhases.push({
+      assessment,
       id: s.id,
       startUtc: s.startUtc,
       endUtc: s.endUtc,
@@ -1752,6 +1781,7 @@ export async function computeDomainConvergenceMatrix(
       : kpEval.promiseLevel === 'denied' ? 'limit' : kpEval.promiseLevel === 'mixed' ? 'neutral' : 'support'),
   ] : [];
 
+  const careerBasis = career ? careerSignals.slice() : undefined;
   const cancelled = career && engineSession.getYogas().find((y) => y.id === 'neecha_bhanga' &&
     y.presence && y.cancelledDebilitations?.includes(hLord));
   const dignity = careerSignals.find((s) => s.method === 'dignity');
@@ -1797,7 +1827,8 @@ export async function computeDomainConvergenceMatrix(
       },
       threePlaneSummary,
       mustDisclose,
-      evidence: career ? careerEvidence(refIso, 'natal', careerSignals) : undefined,
+      assessment: career ? assessCareer(careerEvidence(refIso, 'natal', careerSignals), natalConf,
+        natal.time.timeCertainty, promiseVerdict === 'Weak') : undefined,
       confidenceGrade: natalConf,
       confidenceReason: `Natal-Only Promise=${promiseVerdict}(${promiseScore}/100)${
         cuspFlagged ? ', borderline Varga cusp' : ''
@@ -2002,6 +2033,7 @@ export async function computeDomainConvergenceMatrix(
       horizonMonths: opts.horizonMonths,
       horizonDays: opts.horizonDays,
       natalPromiseScore: promiseScore,
+      careerBasis,
       timeframe: opts.timeframe,
     });
   } catch {
@@ -2040,7 +2072,8 @@ export async function computeDomainConvergenceMatrix(
     annualConfirmation,
     threePlaneSummary,
     mustDisclose,
-    evidence: career ? careerEvidence(refIso, 'current', careerSignals) : undefined,
+    assessment: career ? assessCareer(careerEvidence(refIso, 'current', careerSignals), confidenceGrade,
+      natal.time.timeCertainty, promiseVerdict === 'Weak') : undefined,
     confidenceGrade,
     confidenceReason,
     forbiddenGemstonePlanets,

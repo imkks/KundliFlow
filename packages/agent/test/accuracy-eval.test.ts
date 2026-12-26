@@ -316,6 +316,14 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
           referenceDateIso: '2026-11-18',
         });
         expect(career.skillId).toBe('career_vocation');
+        expect(career.assessment?.claimId).toBe('career.activity');
+        expect(career.assessment?.asOf).toBe('2026-11-18');
+        expect(career.forwardTimeline?.phases.length).toBeGreaterThan(0);
+        for (const phase of career.forwardTimeline!.phases) {
+          expect(phase.assessment?.windowId).toBe(phase.id);
+          expect(phase.assessment!.asOf >= phase.startUtc && phase.assessment!.asOf <= phase.endUtc).toBe(true);
+          expect(phase.assessment!.signals.some((r) => r.factIds.some((id) => id.startsWith('dasha.current')))).toBe(false);
+        }
         expect(career.targetVarga).toBe('D10');
         expect(career.natalPromise.score).toBeGreaterThanOrEqual(5);
         expect(career.natalPromise.score).toBeLessThanOrEqual(98);

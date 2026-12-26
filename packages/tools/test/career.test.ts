@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { careerEvidence, groupSignals, signal, transitSignal } from '../src/career-assessment.js';
+import { assessCareer, careerEvidence, groupSignals, signal, transitSignal } from '../src/career-assessment.js';
 
 const date = '2027-04-01';
 const natal = signal('lord', 'natal', 'D1', 'Lord', ['lord.house10'], 'support');
@@ -7,6 +7,21 @@ const period = signal('vim', 'planetPeriod', 'D1', 'Direct activation', ['vim.a'
 const transit = transitSignal(true, true, true, false, ['sky']);
 
 describe('Career evidence', () => {
+  it('caps confidence on unstable or conflicting inputs and withholds unsupported timing', () => {
+    const division = signal('division', 'division', 'D10', 'D10 support', ['varga.d10.saturn'], 'support');
+    const decide = (rows: typeof natal[], time = 'exact') =>
+      assessCareer(careerEvidence(date, 'window', rows, 'timeline.career_vocation.a'), 'High', time, false);
+    const complete = [natal, division, period, transit];
+    expect(decide(complete).grade).toBe('High');
+    expect(decide(complete, 'approx').grade).toBe('Moderate');
+    expect(decide(complete, 'unknown').withholdTiming).toBe(true);
+    expect(decide([natal, period, division]).withholdTiming).toBe(true);
+    expect(decide([natal, division, transit]).withholdTiming).toBe(true);
+    const unstable = signal('division', 'division', 'D10', 'Borderline ascendant', [], 'unstable');
+    expect(decide([natal, unstable, period, transit]).grade).toBe('Conditional');
+    const blocked = transitSignal(true, true, true, true, ['sky']);
+    expect(decide([natal, division, period, blocked])).toMatchObject({ grade: 'Conditional', balance: 'mixed' });
+  });
   it('keeps the same votes after reordering or repeating an underlying placement', () => {
     const copy = { ...natal, factIds: ['finding.lord.10.in.10'] };
     const extra = { ...period, method: 'yogini', dependsOn: ['yog.a'] };
