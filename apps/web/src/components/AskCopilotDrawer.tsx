@@ -17,6 +17,7 @@ import {
   buildAssistantMessageFromResult,
   clearServerConversation,
   normalizeAssistantMessage,
+  messageFromHistory,
   streamAskCopilot,
   type StreamingPreviewPayload,
 } from '../services/askStream.ts';
@@ -131,25 +132,7 @@ export const AskCopilotDrawer: React.FC<AskCopilotDrawerProps> = ({
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {
           if (cancelled || !data || !Array.isArray(data.messages) || data.messages.length === 0) return;
-          const serverMsgs: ChatMessage[] = data.messages.map((m: any, idx: number) => {
-            const resp = m.structured?.response;
-            return normalizeAssistantMessage({
-              id: m.id ?? `srv-${idx}`,
-              role: m.role === 'user' ? 'user' : 'assistant',
-              text: m.content ?? '',
-              timestamp: m.createdAt ? new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
-              mode: m.structured?.mode,
-              headline: typeof resp?.headline === 'string' && resp.headline.trim() ? resp.headline : undefined,
-              verdict: resp?.verdict,
-              highlights: resp?.highlights,
-              because: Array.isArray(resp?.because) ? resp.because : undefined,
-              timing: Array.isArray(resp?.timing) ? resp.timing : undefined,
-              uncertainty: typeof resp?.uncertainty === 'string' && resp.uncertainty.trim() ? resp.uncertainty : undefined,
-              reflect: typeof resp?.reflect === 'string' && resp.reflect.trim() ? resp.reflect : undefined,
-              followUps: Array.isArray(resp?.followUps) ? resp.followUps : undefined,
-            });
-          });
-          setMessages(serverMsgs);
+          setMessages(data.messages.map(messageFromHistory));
         })
         .catch(() => {});
     }

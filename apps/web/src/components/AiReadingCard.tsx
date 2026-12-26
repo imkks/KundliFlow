@@ -24,7 +24,23 @@ export interface AiHighlights {
   nextMove?: string;
 }
 
+interface CareerExplanation {
+  scope: 'natal' | 'current' | 'window';
+  asOf: string;
+  windowId?: string;
+  periods: { aligned: number; evaluated: number; missing: number };
+  activity: 'unavailable' | 'indirect' | 'active' | 'reinforced';
+  balance: 'mixed' | 'supportive' | 'limited' | 'neutral';
+  grade: 'High' | 'Moderate' | 'Conditional';
+  observation: string;
+  support?: string;
+  cancellation?: string;
+  limitation: string;
+  alternative: string;
+}
+
 export interface AiChatMessage {
+  reasoning?: CareerExplanation[];
   id: string;
   role: 'user' | 'assistant';
   text: string;
@@ -195,6 +211,44 @@ function getVerdictToneStyle(tone?: AiVerdictBadge['tone']): { color: string; bg
   return { color: 'var(--periwinkle)', bg: 'rgba(148, 163, 255, 0.12)', border: 'rgba(148, 163, 255, 0.28)' };
 }
 
+function CareerDetails({ msg }: { msg: AiChatMessage }) {
+  const first = msg.reasoning?.[0];
+  if (!first) return null;
+  return (
+    <section style={{ display: 'grid', gap: 7, fontSize: 12.5, lineHeight: 1.5, color: 'var(--text-secondary)' }}>
+      <strong style={{ color: 'var(--text-main)' }}>Career and responsibilities</strong>
+      <div>{first.observation}</div>
+      {first.cancellation && <div>{first.cancellation}</div>}
+      {msg.reasoning!.map((a) => {
+        const timing = msg.timing?.find((t) => t.windowId === a.windowId);
+        const { aligned, evaluated, missing } = a.periods;
+        return (
+          <div key={a.windowId ?? a.scope} style={{ display: 'grid', gap: 3, borderLeft: '2px solid var(--gold)', paddingLeft: 9 }}>
+            <strong>{timing ? formatCompactDateRange(timing.startUtc, timing.endUtc)
+              : a.scope === 'natal' ? 'Birth chart' : 'As of ' + a.asOf} · {a.grade} agreement</strong>
+            <div>
+              {a.scope !== 'natal' && (a.activity === 'reinforced' ? 'Multiple period families point to career activity. '
+                : a.activity === 'active' ? 'One period family points to career activity. '
+                : a.activity === 'indirect' ? 'The timing link is indirect. ' : '')}
+              Overall support is {a.balance}.
+            </div>
+            {a.scope !== 'natal' && (
+              <div style={{ color: 'var(--text-muted)' }}>
+                {timing && <>Sampled {a.asOf} · </>}
+                {evaluated ? <>{aligned} of {evaluated} period methods align</> : 'Period data unavailable'}
+                {missing > 0 && evaluated > 0 ? `, ${missing} unavailable` : ''}
+              </div>
+            )}
+            {a.support && <div>{a.support}</div>}
+            {a.limitation !== a.alternative && <div style={{ color: 'var(--amber)' }}>{a.limitation}</div>}
+          </div>
+        );
+      })}
+      <div>{first.alternative}</div>
+    </section>
+  );
+}
+
 export const AiReadingCard: React.FC<AiReadingCardProps> = ({
   msg,
   isQuant = false,
@@ -212,7 +266,8 @@ export const AiReadingCard: React.FC<AiReadingCardProps> = ({
   const hasEngine = Boolean(msg.highlights?.engine?.trim());
   const hasBrake = Boolean(msg.highlights?.brake?.trim());
   const hasNextMove = Boolean(msg.highlights?.nextMove?.trim());
-  const hasProof = Boolean((msg.because && msg.because.length > 0) || msg.uncertainty);
+  const hasProof = Boolean(msg.reasoning?.length || msg.because?.length || msg.uncertainty);
+  const limit = msg.reasoning?.[0]?.limitation;
 
   return (
     <article style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: compact ? 9 : 11 }}>
@@ -509,12 +564,16 @@ export const AiReadingCard: React.FC<AiReadingCardProps> = ({
         </div>
       )}
 
-      {/* 8. Progressive Disclosure: Compact Caveat + "Why your chart says this" Receipt Drawer */}
+      {/* Keep the main limitation in view even with the details closed. */}
+      {limit && !msg.error && !msg.uncertainty?.includes(limit) && !msg.text.includes(limit) && (
+        <div style={{ fontSize: 12, color: 'var(--amber)', lineHeight: 1.5 }}>{limit}</div>
+      )}
       {hasProof && !msg.error && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
             <button
               type="button"
+              aria-expanded={showProof}
               onClick={() => setShowProof((v) => !v)}
               style={{
                 display: 'inline-flex',
@@ -526,7 +585,7 @@ export const AiReadingCard: React.FC<AiReadingCardProps> = ({
               }}
             >
               <Sparkles size={12} />
-              Why your chart says this ({msg.because?.length ?? 0} receipt{msg.because?.length === 1 ? '' : 's'})
+              Why this reading?
               {showProof ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
             </button>
 
@@ -559,6 +618,7 @@ export const AiReadingCard: React.FC<AiReadingCardProps> = ({
                 gap: 7,
               }}
             >
+              <CareerDetails msg={msg} />
               {msg.because?.slice(0, isQuant ? 6 : 5).map((b, i) => (
                 <div key={i} style={{ fontSize: 12.5, lineHeight: 1.5, color: 'var(--text-secondary)' }}>
                   <span>• {b.claim}</span>
