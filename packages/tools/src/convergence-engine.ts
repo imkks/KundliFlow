@@ -75,6 +75,23 @@ export function buildChartOrientationCard(
   const seededFactIds: string[] = [];
   const seededCorpusLines: string[] = [];
 
+  if (engineSession && (!engineSession.natal.lagna || engineSession.natal.time.timeCertainty === 'unknown')) {
+    // The engine uses a placeholder house for unknown birth times. Expose sign samples only.
+    const lines = PLANET_IDS.map((p) => `[placement.${p}] ${p} in ${engineSession.natal.grahas[p].sign}`);
+    const immutableNatalText = [
+      'Birth time unknown. These are sample sign positions at the entered time. The Moon and signs near boundaries can change during the day.',
+      'Use only tentative sign interpretations. Explain that the ascendant, houses, divisional placements and event timing cannot be determined reliably. Leave timing empty.',
+      ...lines,
+    ].join('\n');
+    const liveDynamicText = `Today: ${referenceDateIso}`;
+    return {
+      referenceDateIso, immutableNatalText, liveDynamicText,
+      fullText: `${immutableNatalText}\n${liveDynamicText}`,
+      seededFactIds: PLANET_IDS.map((p) => `placement.${p}`),
+      seededCorpusLines: [...lines, liveDynamicText],
+    };
+  }
+
   const lagnaFact = ws.getFact('lagna.sign');
   const moonPl = ws.getFact('placement.moon');
   const moonNak = ws.getFact('nakshatra.moon');
@@ -208,23 +225,14 @@ export function buildChartOrientationCard(
 
   const liveParts: string[] = [`Today: ${referenceDateIso} (${engineSession?.natal.time.tzId ?? 'UTC'})`];
   seededCorpusLines.push(liveParts[0]!);
-  if (maha) {
-    const mLine = `[dasha.current.maha] Active MD: ${maha.value} (${String(maha.args.startUtc ?? '').slice(0, 10)}..${String(maha.args.endUtc ?? '').slice(0, 10)})`;
-    liveParts.push(mLine);
-    seededFactIds.push('dasha.current.maha');
-    seededCorpusLines.push(mLine);
-  }
-  if (antar) {
-    const aLine = `[dasha.current.antar] Active AD: ${antar.value} (${String(antar.args.startUtc ?? '').slice(0, 10)}..${String(antar.args.endUtc ?? '').slice(0, 10)})`;
-    liveParts.push(aLine);
-    seededFactIds.push('dasha.current.antar');
-    seededCorpusLines.push(aLine);
-  }
-  if (praty) {
-    const pLine = `[dasha.current.pratyantar] Active PD: ${praty.value} (${String(praty.args.startUtc ?? '').slice(0, 10)}..${String(praty.args.endUtc ?? '').slice(0, 10)})`;
-    liveParts.push(pLine);
-    seededFactIds.push('dasha.current.pratyantar');
-    seededCorpusLines.push(pLine);
+  for (const [period, level] of [[maha, 'MD'], [antar, 'AD'], [praty, 'PD']] as const) {
+    if (!period) continue;
+    const start = String(period.args.startUtc).slice(0, 10);
+    const end = addDaysIso(String(period.args.endUtc), -1);
+    const line = `[${period.id}] Active ${level}: ${period.value} (${start}..${end})`;
+    liveParts.push(line);
+    seededFactIds.push(period.id);
+    seededCorpusLines.push(line);
   }
   if (jupTr) {
     const jLine = `[transit.jupiter] Live Jupiter transit: ${jupTr.args.sign} H${jupTr.args.houseFromLagna}`;
@@ -856,8 +864,8 @@ export async function buildForwardTimeline(
       const activePd = activeAd?.subPeriods?.find(
         (p) => p.startDateIso.slice(0, 10) <= refIso && p.endDateIso.slice(0, 10) > refIso,
       );
-      currentAnchor = `Active ${mdLord}${activeAd ? `-${activeAd.lord}` : ''}${activePd ? `-${activePd.lord}` : ''} (MD peak ${tripod.mdDrekkanaTiming}; AD ${adStart}..${adEnd}${
-        activePd ? `; PD ends ${activePd.endDateIso.slice(0, 10)}` : ''
+      currentAnchor = `Active ${mdLord}${activeAd ? `-${activeAd.lord}` : ''}${activePd ? `-${activePd.lord}` : ''} (MD peak ${tripod.mdDrekkanaTiming}; AD ${adStart}..${addDaysIso(adEnd, -1)}${
+        activePd ? `; PD through ${addDaysIso(activePd.endDateIso, -1)}` : ''
       })`;
 
       // Pick the most meaningful past AD transition within the last 4 years for blind user verification

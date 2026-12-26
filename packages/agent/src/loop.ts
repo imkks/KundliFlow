@@ -1048,16 +1048,37 @@ function buildLevel2Fallback(
   note: string,
   topicId: string = 'self_personality',
   primaryHouses?: number[],
+  context?: {
+    missingAscendant: boolean;
+    approximateTime: boolean;
+    report?: DomainConvergenceReport;
+    requestedRange?: { from: string; to: string };
+  },
 ): ComposedAnswer {
   if (!ws) {
     return {
       responseType: 'conceptual',
-      answer: `I couldn't reach the AI explainer right now. (${note})`,
+      answer: 'I couldn’t provide a verified explanation right now. Please try again.',
       because: [],
+      timing: [],
+      uncertainty: '',
+      reflect: '',
+      followUps: ['What is Ashtakavarga?', 'How do Mahadashas work?'],
+    };
+  }
+  if (context?.missingAscendant || !ws.getFact('lord.house1')) {
+    const sun = ws.getFact('placement.sun')?.args.sign;
+    const claim = sun ? `At the sample time, the Sun is in ${sun}.` : '';
+    return {
+      responseType: claim ? 'chart_reading' : 'conceptual',
+      headline: 'Birth time limits this reading',
+      verdict: { label: 'Sign positions only', tone: 'neutral', confidence: 'Conditional' },
+      answer: [claim, 'Without a reliable birth time I can’t establish your rising sign, interpret houses or narrow down event dates. Even a sign can change during the day.'].filter(Boolean).join(' '),
+      because: claim ? [{ claim, evidenceIds: ['placement.sun'] }] : [],
       timing: [],
       uncertainty: note,
       reflect: '',
-      followUps: ['What is Ashtakavarga?', 'How do Mahadashas work?'],
+      followUps: ['Which placements are sensitive to birth time?', 'How does a rising sign change a reading?'],
     };
   }
   const houses = Array.from(
@@ -1072,40 +1093,60 @@ function buildLevel2Fallback(
   const readings = houses.map((h) => renderHouse(h, ws, findings, 'standard'));
   const primaryReading = readings[0]!;
   const allRendered = readings.flatMap((r) => r.findings);
-  const topStatements = allRendered.slice(0, 2).map((f) => f.text).join(' ');
-  const primaryLordId = `lord.house${houses[0]}`;
-  const fallbackIds = Array.from(
-    new Set([primaryLordId, ...readings.flatMap((r) => r.evidenceChips.slice(0, 2).map((c) => c.id))]),
-  );
-
-  const posFinding = allRendered.find((f) => /benefic|strong|exalt|yogakaraka|gain|rise|support/i.test(f.text));
-  const negFinding = allRendered.find((f) => /challenge|delay|caution|debilit|dusthana|pressure|tension/i.test(f.text));
-
+  const posFinding = allRendered.find((f) => f.polarity === 'supportive');
+  const negFinding = allRendered.find((f) => f.polarity === 'challenging');
+  const selected = Array.from(new Set([primaryReading.findings[0]!, posFinding, negFinding]))
+    .filter((f): f is typeof allRendered[number] => !!f);
+  const { report, requestedRange } = context ?? {};
+  const phases = (report?.forwardTimeline?.phases ?? [])
+    .filter((p) => requestedRange && p.startUtc >= requestedRange.from && p.endUtc <= requestedRange.to)
+    .sort((a, b) => b.score - a.score);
+  const best = phases[0];
+  const contrast = [...phases].reverse().find((p) => p.phaseTag !== best?.phaseTag);
+  const timing = (best ? (contrast ? [best, contrast] : [best]) : [])
+    .sort((a, b) => a.startUtc.localeCompare(b.startUtc))
+    .map((p) => {
+      const link = p.activatedHouses.length
+        ? `The period connects to ${p.activatedHouses.map((h) => 'house ' + h).join(' and ')}.`
+        : 'The link to this topic is indirect.';
+      const qualification = p.savGateBlocked ? ' Transit support is weak.'
+        : p.doubleTransitActive ? ' Jupiter and Saturn both activate this area.' : '';
+      return {
+        windowId: p.id, startUtc: p.startUtc, endUtc: p.endUtc,
+        summary: `${p.dashaLabel} (${p.phaseTag}). ${link}${qualification}`,
+      };
+    });
+  const limits = [note];
+  if (context?.approximateTime) limits.push('Approximate birth time makes house placements and dates sensitive to small shifts.');
+  if (requestedRange) limits.push(timing.length
+    ? 'These periods describe changes in emphasis. An outcome or exact event date cannot be inferred.'
+    : 'I could not verify a timing window for the requested dates.');
+  for (const item of report?.mustDisclose ?? []) {
+    if (item.severity === 'critical') limits.push(item.summary);
+  }
+  const mixed = posFinding && negFinding;
   return {
     responseType: 'chart_reading',
-    headline: primaryReading.bottomLine.slice(0, 90),
+    headline: primaryReading.lifeArea,
     verdict: {
-      label: posFinding ? 'Steady Foundation' : 'Measured Progress',
-      tone: negFinding && !posFinding ? 'caution' : posFinding ? 'positive' : 'neutral',
-      confidence: 'Moderate',
+      label: mixed ? 'Mixed indicators' : primaryReading.tone,
+      tone: mixed ? 'mixed' : negFinding ? 'caution' : posFinding ? 'positive' : 'neutral',
+      confidence: 'Conditional',
     },
     highlights: {
-      engine: posFinding ? posFinding.text.slice(0, 85) : primaryReading.bottomLine.slice(0, 85),
-      ...(negFinding ? { brake: negFinding.text.slice(0, 85) } : {}),
-      nextMove: 'Focus on one high-leverage priority while keeping daily pacing steady.',
+      engine: posFinding?.text ?? primaryReading.bottomLine,
+      ...(negFinding ? { brake: negFinding.text } : {}),
     },
-    answer: `${primaryReading.bottomLine}${topStatements ? ` ${topStatements}` : ''} (${note})`,
-    because: allRendered.slice(0, 3).map((f, idx) => ({
-      claim: f.text,
-      evidenceIds: Array.from(
-        new Set([
-          ...(idx === 0 ? [primaryLordId] : []),
-          ...(f.evidenceChips.length > 0 ? f.evidenceChips.map((c) => c.id) : fallbackIds),
-        ]),
-      ),
-    })),
-    timing: [],
-    uncertainty: note,
+    answer: [primaryReading.bottomLine, ...selected.slice(1).map((f) => f.text)].join(' '),
+    because: selected.map((f) => {
+      const source = readings.find((r) => r.findings.includes(f))!;
+      return {
+        claim: f.text,
+        evidenceIds: Array.from(new Set([`lord.house${source.house}`, ...f.evidenceChips.map((c) => c.id)])),
+      };
+    }),
+    timing,
+    uncertainty: limits.join(' '),
     reflect: primaryReading.reflectionPrompt,
     followUps: [
       'What unlocks next in my Dasha timeline?',
@@ -1437,7 +1478,14 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
     ...routeDecision.secondarySkills.map((s) => s.id),
   ]);
 
-  const skillBriefing = isNoChartLane
+  const missingAscendant = !!engineSession && (!engineSession.natal.lagna || engineSession.natal.time.timeCertainty === 'unknown');
+  const fallbackContext = () => ({
+    missingAscendant,
+    approximateTime: engineSession?.natal.time.timeCertainty === 'approx',
+    report: server.getConvergenceReports().find((r) => r.skillId === routeDecision.primarySkill.id),
+    requestedRange,
+  });
+  const skillBriefing = isNoChartLane || missingAscendant
     ? ''
     : renderActiveSkillBriefing(
         {
@@ -1464,26 +1512,18 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
     },
   );
 
-  // Seed prior conversation evidence IDs AND re-seed prior timing windows into scannedWindows!
-  const priorIds = history.flatMap((h) => h.evidenceIds ?? []);
-  if (priorIds.length > 0) {
-    server.seedObservedEvidence(priorIds, history.map((h) => h.content));
-  }
-  const priorWindows: TimingWindow[] = history
-    .flatMap((h) => h.timing ?? [])
+  // Only structured windows from the last matching reading can carry forward.
+  // Free text from a user or an earlier assistant is never a source of chart evidence.
+  const previousReading = !isNoChartLane && !missingAscendant && routeDecision.isFollowUp
+    ? [...history].reverse().find((h) => h.role === 'assistant' && (!h.mode || h.mode === 'level3_verified') &&
+        h.timing?.length && h.activeSkills?.some((skill) => activeSkillIds.has(skill)))
+    : undefined;
+  const priorWindows: TimingWindow[] = (previousReading?.timing ?? [])
+    .filter((tw) => !requestedRange || (tw.startUtc <= requestedRange.to && tw.endUtc >= requestedRange.from))
     .map((tw) => ({
-      id: tw.windowId,
-      startUtc: tw.startUtc,
-      endUtc: tw.endUtc,
-      lord: '',
-      level: 2,
-      score: 60,
-      activatedHouses: [],
-      reason: tw.summary,
+      id: tw.windowId, startUtc: tw.startUtc, endUtc: tw.endUtc,
+      lord: '', level: 2, score: 0, activatedHouses: [], reason: 'Previously computed window',
     }));
-  if (priorWindows.length > 0) {
-    server.seedScannedWindows(priorWindows);
-  }
 
   // Stage 1: Split Immutable Profile Block (Cache BP2) vs Live/Turn Delta (dynamicSystemContext)
   const profileBlocks: string[] = [];
@@ -1513,7 +1553,7 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
       dynamicBlocks.push(`## Resolved Intent Query (Follow-Up Clarification)\n${routeDecision.rewrittenQuery}`);
     }
     if (skillBriefing) dynamicBlocks.push(skillBriefing);
-    if (requestedRange) {
+    if (requestedRange && !missingAscendant) {
       dynamicBlocks.push([
         `## Requested period ${requestedRange.from} to ${requestedRange.to}`,
         'Use the period and transit evidence for these dates. Today’s conditions are context only. For past dates distinguish the recorded event from its interpretation. For forecasts compare the strongest relevant phase with a quieter or more difficult phase if available.',
@@ -1537,6 +1577,7 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
 
     if (
       enablePrefetch &&
+      !missingAscendant &&
       engineSession &&
       skillPreflight !== 'none' &&
       routeDecision.lane !== 'fast_lookup' &&
@@ -1638,10 +1679,18 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
     }
   }
 
+  const currentIds = new Set(server.getScannedWindows().map((w) => w.id));
+  const carried = priorWindows.filter((w) => !currentIds.has(w.id));
+  if (carried.length) {
+    server.seedScannedWindows(carried);
+    dynamicBlocks.push('## Previously computed dates for this follow-up\n' +
+      carried.map((w) => `[${w.id}] ${w.startUtc}..${w.endUtc}`).join('\n'));
+  }
+
   // Stage 1b: Subordinate A (Chart-Signature Extractor) + Subordinate B (Shastra Librarian)
   // Cache-safe dynamic block (<= 550 tokens) — never mutates Tier-1/Tier-2 KV prefix
   const chartSignatures =
-    !isNoChartLane && enablePrefetch && routeDecision.lane !== 'fast_lookup'
+    !isNoChartLane && !missingAscendant && enablePrefetch && routeDecision.lane !== 'fast_lookup'
       ? extractActiveChartSignatures({
           ws,
           engineSession,
@@ -1698,6 +1747,7 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
   // Stage 1b-2: Subordinate C (Parallel Flash Domain Specialist Analysts — ONLY on deep / compound multi-domain queries)
   const shouldDelegateSpecialists =
     enableSpecialists &&
+    !missingAscendant &&
     !isNoChartLane &&
     routeDecision.lane !== 'fast_lookup' &&
     !signal?.aborted &&
@@ -1915,6 +1965,7 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
       userQuestion: question,
       convergenceReports: server.getConvergenceReports(),
       originalLane: routeDecision.lane,
+      requestedRange,
     };
 
     const verification = verifyComposedAnswer(
@@ -1956,7 +2007,9 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
   };
 
   // Freeze scoped tools ONCE per request so KV prefix cache never invalidates across turns
-  const frozenTools = selectToolsForTurn(activeSkillIds, deep, routeDecision.lane, Boolean(memoryRecallFn));
+  const frozenTools = missingAscendant && !isNoChartLane
+    ? DEEP_AGENT_TOOLS.filter((tool) => tool.name === 'search_knowledge')
+    : selectToolsForTurn(activeSkillIds, deep, routeDecision.lane, Boolean(memoryRecallFn));
   maxToolsExposed = frozenTools.length;
 
   // High-headroom, env-overridable max_tokens ceilings prevent thinking/reasoning models from truncating JSON
@@ -2122,6 +2175,9 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
               return `[Loop Guard] You already called ${p.tc.name} with identical arguments on turn ${p.prevTurn}. Reuse that earlier output instead of repeating the call, or output your final JSON answer.`;
             }
             try {
+              if (missingAscendant && p.tc.name !== 'search_knowledge') {
+                return 'No reliable birth time. Use only the supplied sign positions.';
+              }
               const toolOut = await executeToolCall(server, p.tc, referenceDateIso, requestedRange, memoryRecallFn);
               let compactText =
                 toolOut.items.map((i) => `[${i.id}] ${i.text}`).join('\n') || '(no matching records)';
@@ -2279,6 +2335,7 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
           userQuestion: question,
           convergenceReports: convReports,
           originalLane: routeDecision.lane,
+          requestedRange,
         };
         let recheck = verifyComposedAnswer(
           criticRes.revisedAnswer,
@@ -2343,11 +2400,12 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
       verifierErrors: lastVerifierErrors,
       metrics: buildMetrics(),
       response: buildLevel2Fallback(
-        ws,
+        isNoChartLane ? undefined : ws,
         findings,
-        'Showing deterministic Level 2 reading because verification could not confirm all citations.',
+        'I used the chart rules because I couldn’t verify the AI explanation.',
         routeDecision.topicId,
         routeDecision.primarySkill.primaryHouses,
+        fallbackContext(),
       ),
     };
   } catch (err: any) {
@@ -2361,11 +2419,12 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
       verifierErrors: [errMsg],
       metrics: buildMetrics(),
       response: buildLevel2Fallback(
-        ws,
+        isNoChartLane ? undefined : ws,
         findings,
-        'Showing deterministic Level 2 reading because the AI service was unavailable.',
+        'I used the chart rules while the AI service was unavailable.',
         routeDecision.topicId,
         routeDecision.primarySkill.primaryHouses,
+        fallbackContext(),
       ),
     };
   }

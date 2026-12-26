@@ -131,6 +131,14 @@ export class ToolServer {
     }
   }
 
+  // A model can only cite windows on the page the tool actually returned.
+  private returnWindows(items: ToolItem[], windows: TimingWindow[], limit: number): ToolResult {
+    const page = this.paginate(items, limit);
+    const visible = new Set(page.items.map((item) => item.id));
+    this.seedScannedWindows(windows.filter((w) => visible.has(w.id)));
+    return page;
+  }
+
   getConvergenceReports(): DomainConvergenceReport[] {
     return [...this.convergenceReports];
   }
@@ -490,14 +498,6 @@ export class ToolServer {
     }
 
     const topBatch = Array.from(pickedWin).sort((a, b) => a.startUtc.localeCompare(b.startUtc));
-    const existingIds = new Set(this.scannedWindows.map((w) => w.id));
-    for (const w of topBatch) {
-      if (!existingIds.has(w.id)) {
-        this.scannedWindows.push(w);
-        existingIds.add(w.id);
-      }
-    }
-
     const items: ToolItem[] = topBatch.map((w) => {
       const text = capWords(w.reason, 42);
       return {
@@ -510,7 +510,7 @@ export class ToolServer {
       };
     });
 
-    return this.paginate(items, 8);
+    return this.returnWindows(items, topBatch, 8);
   }
 
   ledger_add(claim: string, evidenceIds: string[], confidence: number = 0.85): ToolResult {
@@ -1158,10 +1158,12 @@ export class ToolServer {
 
     if (system === 'vimshottari') {
       const tree = this.engineSession.getVimshottari();
+      // Engine end dates are exclusive. Timing cards show the last active calendar day.
+      const lastDay = (end: string) => new Date(Date.parse(end) - 86400000).toISOString().slice(0, 10);
       const mdAdItems: ToolItem[] = [];
       const pdItems: ToolItem[] = [];
       for (const m of tree.periods) {
-        if (m.endDateIso < from || m.startDateIso > to) continue;
+        if (m.endDateIso <= from || m.startDateIso > to) continue;
         const mdLord = m.lord.toLowerCase() as PlanetId;
         const mdHouse = Number(this.ws.getFact(`placement.${mdLord}`)?.args.house ?? 0);
         const tripod = evaluateRathTripodAndDrekkana(this.engineSession.natal, mdLord);
@@ -1169,14 +1171,14 @@ export class ToolServer {
         const mdFlagNote = mdQuirks.isDifficultMdStar ? ' [Table 19A Difficult MD]' : '';
         const mId = `vim.l1.${m.lord}.${m.startDateIso.slice(0, 10)}`;
         const mText = capWords(
-          `Vimshottari MD ${m.lord} (H${mdHouse || '?'} Lagna, H${tripod.mdFromSun} Sun, peak ${tripod.mdDrekkanaTiming}): ${m.startDateIso.slice(0, 10)}..${m.endDateIso.slice(0, 10)}${mdFlagNote}.`,
+          `Vimshottari MD ${m.lord} (H${mdHouse || '?'} Lagna, H${tripod.mdFromSun} Sun, peak ${tripod.mdDrekkanaTiming}): ${m.startDateIso.slice(0, 10)}..${lastDay(m.endDateIso)}${mdFlagNote}.`,
           52,
         );
         mdAdItems.push({ id: mId, kind: 'dasha', text: mText, evidence: [mId], tokens: estimateTokens(mText) });
         discoveredWindows.push({
           id: mId,
           startUtc: m.startDateIso.slice(0, 10),
-          endUtc: m.endDateIso.slice(0, 10),
+          endUtc: lastDay(m.endDateIso),
           lord: m.lord,
           level: 1,
           score: 70,
@@ -1184,7 +1186,7 @@ export class ToolServer {
           reason: `Vimshottari ${m.lord} Mahadasha`,
         });
         for (const a of m.subPeriods ?? []) {
-          if (a.endDateIso < from || a.startDateIso > to) continue;
+          if (a.endDateIso <= from || a.startDateIso > to) continue;
           const adLord = a.lord.toLowerCase() as PlanetId;
           const adHouse = Number(this.ws.getFact(`placement.${adLord}`)?.args.house ?? 0);
           const axis =
@@ -1199,14 +1201,14 @@ export class ToolServer {
             : '';
           const aId = `vim.l2.${a.lord}.${a.startDateIso.slice(0, 10)}`;
           const aText = capWords(
-            `Vimshottari ${m.lord}-${a.lord} AD: ${a.startDateIso.slice(0, 10)}..${a.endDateIso.slice(0, 10)}${axisNote}.`,
+            `Vimshottari ${m.lord}-${a.lord} AD: ${a.startDateIso.slice(0, 10)}..${lastDay(a.endDateIso)}${axisNote}.`,
             56,
           );
           mdAdItems.push({ id: aId, kind: 'dasha', text: aText, evidence: [aId], tokens: estimateTokens(aText) });
           discoveredWindows.push({
             id: aId,
             startUtc: a.startDateIso.slice(0, 10),
-            endUtc: a.endDateIso.slice(0, 10),
+            endUtc: lastDay(a.endDateIso),
             lord: `${m.lord}-${a.lord}`,
             level: 2,
             score: 75,
@@ -1214,17 +1216,17 @@ export class ToolServer {
             reason: `Vimshottari ${m.lord}-${a.lord} Antardasha`,
           });
           for (const pr of a.subPeriods ?? []) {
-            if (pr.endDateIso < from || pr.startDateIso > pdCutoff) continue;
+            if (pr.endDateIso <= from || pr.startDateIso > pdCutoff) continue;
             const pId = `vim.l3.${pr.lord}.${pr.startDateIso.slice(0, 10)}`;
             const pText = capWords(
-              `Vimshottari ${m.lord}-${a.lord}-${pr.lord} PD: ${pr.startDateIso.slice(0, 10)}..${pr.endDateIso.slice(0, 10)}.`,
+              `Vimshottari ${m.lord}-${a.lord}-${pr.lord} PD: ${pr.startDateIso.slice(0, 10)}..${lastDay(pr.endDateIso)}.`,
               42,
             );
             pdItems.push({ id: pId, kind: 'dasha', text: pText, evidence: [pId], tokens: estimateTokens(pText) });
             discoveredWindows.push({
               id: pId,
               startUtc: pr.startDateIso.slice(0, 10),
-              endUtc: pr.endDateIso.slice(0, 10),
+              endUtc: lastDay(pr.endDateIso),
               lord: `${m.lord}-${a.lord}-${pr.lord}`,
               level: 3,
               score: 68,
@@ -1417,10 +1419,7 @@ export class ToolServer {
         });
       }
     }
-    if (discoveredWindows.length > 0) {
-      this.seedScannedWindows(discoveredWindows);
-    }
-    return this.paginate(items, 24);
+    return this.returnWindows(items, discoveredWindows, 24);
   }
 
   inspect_transits(): ToolResult {
@@ -2933,11 +2932,7 @@ export class ToolServer {
       });
     }
 
-    if (precisionWindows.length > 0) {
-      this.seedScannedWindows(precisionWindows);
-    }
-
-    return this.paginate(items, 24);
+    return this.returnWindows(items, precisionWindows, 24);
   }
 
   /**
@@ -3104,10 +3099,6 @@ export class ToolServer {
     });
     this.convergenceReports.push(report);
 
-    // Seed chronological forward-timeline phases directly into scannedWindows so response.timing[] is 100% grounded on Turn 1!
-    if (report.forwardTimeline?.seededWindows?.length) {
-      this.seedScannedWindows(report.forwardTimeline.seededWindows);
-    }
 
     const prefix = `convergence.${domainSkillId}`;
     const tl = report.forwardTimeline;
@@ -3230,6 +3221,6 @@ export class ToolServer {
         tokens: 40,
       })),
     ];
-    return this.paginate(items, 24);
+    return this.returnWindows(items, tl?.seededWindows ?? [], 24);
   }
 }

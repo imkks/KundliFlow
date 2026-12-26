@@ -19,13 +19,27 @@ export interface VerifierOptions {
   userQuestion?: string;
   convergenceReports?: DomainConvergenceReport[];
   originalLane?: string;
+  requestedRange?: { from: string; to: string };
+}
+
+function confidenceCeiling(answer: ComposedAnswer, options: VerifierOptions) {
+  const time = options.engineSession?.natal.time.timeCertainty;
+  const reports = options.convergenceReports ?? [];
+  const selected = new Set(answer.timing.map((window) => window.windowId));
+  const grades = reports.flatMap((report) => [
+    report.confidenceGrade,
+    ...(report.forwardTimeline?.phases.filter((p) => selected.has(p.id)).map((p) => p.conviction) ?? []),
+  ]);
+  if (time === 'unknown' || (options.engineSession && !options.engineSession.natal.lagna) || grades.includes('Conditional')) return 'Conditional';
+  if (time === 'approx' || grades.includes('Moderate')) return 'Moderate';
+  return 'High';
 }
 
 const PERSONAL_CHART_REF_RE =
   /\b(your\s+(?:birth\s+)?(?:chart|kundli|lagna|ascendant|rashi|moon|sun|dasha|mahadasha|antardasha|navamsha|d9|d10|yogakaraka|\d+(?:st|nd|rd|th)\s+(?:house|lord))|in\s+your\s+chart|for\s+your\s+lagna)\b/i;
 
 const EXPLICIT_PERSONAL_QUERY_RE =
-  /\b(my\s+(?:birth\s+)?(?:chart|kundli|lagna|ascendant|dasha|mahadasha|antardasha|marriage|career|job|horoscope|planets?|house)|in\s+my\s+chart|am\s+i\s+in)\b/i;
+  /\b(my\s+(?:birth\s+)?(?:chart|kundli|lagna|ascendant|dasha|mahadasha|antardasha|marriage|career|job|horoscope|planets?|house|finances|relationship|health|future)|in\s+my\s+chart|am\s+i\s+in|when\s+(?:will|can|should)\s+i)\b/i;
 
 // Keep strict evidence grounding while allowing candid, high-precision analytical phrasing
 // (block only abusive fatalistic language).
@@ -37,7 +51,7 @@ const BANNED_ANSWER_PHRASES = [
 ];
 
 const NEGATION_PREFIX_RE =
-  /\b(not|no|never|isn'?t|aren'?t|wasn'?t|without|absent|free of|neither|nor|rather than|instead of|avoid|don'?t|do not|contraindicated|skip|harmful|caution against)\b/i;
+  /\b(not|no|never|cannot|can['’]?t|isn'?t|aren'?t|wasn'?t|without|absent|free of|neither|nor|rather than|instead of|avoid|don'?t|do not|contraindicated|skip|harmful|caution against)\b/i;
 
 const GEMSTONE_TO_PLANET: Array<{ re: RegExp; planet: PlanetId; label: string }> = [
   { re: /\b(blue sapphire|neelam)\b/gi, planet: 'saturn', label: 'Blue Sapphire (Saturn)' },
@@ -54,8 +68,8 @@ const GEMSTONE_TO_PLANET: Array<{ re: RegExp; planet: PlanetId; label: string }>
 const GEM_RECOMMEND_RE = /\b(wear|try|consider wearing|recommend|beneficial|strengthen with|put on|suggest wearing)\b/i;
 
 function isNegatedContext(text: string, matchIndex: number, matchLen: number): boolean {
-  const before = text.slice(Math.max(0, matchIndex - 42), matchIndex);
-  const after = text.slice(matchIndex + matchLen, Math.min(text.length, matchIndex + matchLen + 28));
+  const before = text.slice(Math.max(0, matchIndex - 42), matchIndex).split(/[.!?;\n]|\b(?:but|while|whereas)\b/i).pop() ?? '';
+  const after = text.slice(matchIndex + matchLen, Math.min(text.length, matchIndex + matchLen + 28)).split(/[.!?;\n]/)[0] ?? '';
   return NEGATION_PREFIX_RE.test(before) || /\b(is not|are not|isn't|absent|avoided|contraindicated)\b/i.test(after);
 }
 
@@ -64,16 +78,37 @@ interface RelationalGroundTruth {
   validPlanetHouses: Map<PlanetId, Set<number>>;
   d1StrictPlanetSigns: Map<PlanetId, string>;
   d1StrictPlanetHouses: Map<PlanetId, number>;
-  validHouseLords: Map<number, Set<PlanetId>>;
   lagnaIndex: number;
 }
 
 const NON_D1_PERSPECTIVE_RE =
   /\b(d(?:2|3|4|5|6|7|8|9|10|11|12|16|20|24|27|30|40|45|60)|navamsha|navamsa|dashamsha|dasamsa|saptamsha|chaturthamsha|dwadasamsha|chalit|bhava\s+chalit|kp\s+cusp|cuspal|placidus|in\s+transit|transiting|gochar|from\s+moon|from\s+the\s+moon|chandra\s+lagna|from\s+arudha|arudha|paaka\s+lagna|surya\s+lagna|varshaphal|tajaka|muntha|annual\s+chart|solar\s+return|64th\s+navamsha|22nd\s+drekkana)\b/i;
 
+function placementContext(text: string, idx: number, length: number): string {
+  const before = text.slice(Math.max(0, idx - 70), idx).split(/[.!?;\n]|\b(?:but|while|whereas)\b/i).pop() ?? '';
+  const after = text.slice(idx + length, idx + length + 45).split(/[.!?;,\n]|\b(?:but|while|whereas|and)\b/i)[0] ?? '';
+  return before + text.slice(idx, idx + length) + after;
+}
+
 function hasNonD1PerspectiveQualifier(text: string, matchIndex: number, matchLen: number): boolean {
-  const ctx = text.slice(Math.max(0, matchIndex - 70), Math.min(text.length, matchIndex + matchLen + 45));
-  return NON_D1_PERSPECTIVE_RE.test(ctx);
+  return NON_D1_PERSPECTIVE_RE.test(placementContext(text, matchIndex, matchLen));
+}
+
+function explicitVarga(context: string): VargaType | undefined {
+  const labels = [...context.matchAll(/\b(d\d{1,2}|navamsha|navamsa|dashamsha|dasamsa)\b/gi)];
+  const label = labels.at(-1)?.[0]?.toUpperCase();
+  if (!label) return;
+  if (label.startsWith('NAV')) return 'D9';
+  if (label.startsWith('DAS')) return 'D10';
+  if ((VARGA_TYPES as readonly string[]).includes(label)) return label as VargaType;
+}
+
+function lordsOf(lagnaIndex: number, house: number): PlanetId[] {
+  const sign = (lagnaIndex + house - 1) % 12;
+  const result: PlanetId[] = [SIGN_LORDS[sign]!];
+  if (sign === 7) result.push('ketu');
+  if (sign === 10) result.push('rahu');
+  return result;
 }
 
 const EXALT_SIGN_MAP: Record<PlanetId, number> = {
@@ -92,29 +127,15 @@ function buildRelationalGroundTruth(
   const validPlanetHouses = new Map<PlanetId, Set<number>>();
   const d1StrictPlanetSigns = new Map<PlanetId, string>();
   const d1StrictPlanetHouses = new Map<PlanetId, number>();
-  const validHouseLords = new Map<number, Set<PlanetId>>();
-
   for (const p of PLANET_IDS) {
     validPlanetSigns.set(p, new Set());
     validPlanetHouses.set(p, new Set());
   }
-  for (let h = 1; h <= 12; h++) {
-    validHouseLords.set(h, new Set());
-  }
 
   const lagnaFact = ws?.getFact?.('lagna.sign');
-  const lagnaIndex = Number(lagnaFact?.args.signIndex ?? engineSession?.natal.lagna?.signIndex ?? 0);
-
-  // 1. D1 whole-sign house lords (including co-lords Ketu/Scorpio, Rahu/Aquarius)
-  const addLordsForLagna = (lIdx: number) => {
-    for (let h = 1; h <= 12; h++) {
-      const sIdx = (lIdx + h - 1) % 12;
-      validHouseLords.get(h)!.add(SIGN_LORDS[sIdx]!);
-      if (sIdx === 7) validHouseLords.get(h)!.add('ketu');
-      if (sIdx === 10) validHouseLords.get(h)!.add('rahu');
-    }
-  };
-  addLordsForLagna(lagnaIndex);
+  const firstSign = ws.getFact('lord.house1')?.args.sign;
+  const lagnaIndex = Number(lagnaFact?.args.signIndex ?? engineSession?.natal.lagna?.signIndex ??
+    Math.max(0, SIGN_IDS.findIndex((s) => s === firstSign)));
 
   // 2. D1 natal & transit placements from ws
   for (const p of PLANET_IDS) {
@@ -151,7 +172,7 @@ function buildRelationalGroundTruth(
   }
 
   // 3. EngineSession perspectives (Moon, Sun, AL, Paaka, Chalit) + observed Vargas
-  if (engineSession) {
+  if (engineSession?.natal.lagna) {
     const natal = engineSession.natal;
     const moonIdx = natal.grahas.moon.signIndex;
     const sunIdx = natal.grahas.sun.signIndex;
@@ -204,7 +225,6 @@ function buildRelationalGroundTruth(
 
     for (const vt of observedVargas) {
       const vc = engineSession.getVargaChart(vt);
-      addLordsForLagna(vc.lagnaSignIndex);
       for (const pl of vc.placements) {
         validPlanetSigns.get(pl.planet)?.add(pl.sign.toLowerCase());
         validPlanetHouses.get(pl.planet)?.add(pl.house);
@@ -217,7 +237,6 @@ function buildRelationalGroundTruth(
     validPlanetHouses,
     d1StrictPlanetSigns,
     d1StrictPlanetHouses,
-    validHouseLords,
     lagnaIndex,
   };
 }
@@ -243,15 +262,11 @@ export function verifyComposedAnswer(
     return { valid: false, errors };
   }
 
-  const cardExtras = [
-    answer.headline ?? '',
-    answer.highlights?.engine ?? '',
-    answer.highlights?.brake ?? '',
-    answer.highlights?.nextMove ?? '',
-  ]
-    .filter(Boolean)
-    .join(' ');
-  const narrativeText = `${answer.answer}${cardExtras ? ` ${cardExtras}` : ''}`;
+  const narrativeText = [
+    answer.answer, answer.headline, answer.verdict?.label, answer.highlights?.engine,
+    answer.highlights?.brake, answer.highlights?.nextMove, answer.uncertainty, answer.reflect,
+    ...answer.timing.map((t) => t.summary), ...answer.because.map((b) => b.claim),
+  ].filter(Boolean).join('\n');
 
   const lowerAnswer = narrativeText.toLowerCase();
   for (const banned of BANNED_ANSWER_PHRASES) {
@@ -261,10 +276,18 @@ export function verifyComposedAnswer(
   }
 
   if (answer.responseType === 'conversational') {
+    if (answer.because.length || answer.timing.length || PERSONAL_CHART_REF_RE.test(narrativeText) ||
+        (options.originalLane !== 'conversational' && EXPLICIT_PERSONAL_QUERY_RE.test(options.userQuestion ?? ''))) {
+      errors.push('Personal chart answers require chart_reading with current evidence.');
+    }
     return { valid: errors.length === 0, errors };
   }
 
   if (answer.responseType === 'conceptual') {
+    if (options.originalLane === 'conceptual' &&
+        (answer.because.length || answer.timing.length || PERSONAL_CHART_REF_RE.test(narrativeText))) {
+      errors.push('Conceptual answers cannot assert personal chart details or dates.');
+    }
     if (options.originalLane && options.originalLane !== 'conceptual') {
       if (answer.because.length > 0 || answer.timing.length > 0) {
         errors.push('Conceptual self-downgrade cannot include personal chart receipts (because) or timing windows.');
@@ -288,6 +311,19 @@ export function verifyComposedAnswer(
     errors.push('chart_reading must include at least one grounded claim in "because".');
   }
 
+  const missingAscendant = options.engineSession && (!options.engineSession.natal.lagna ||
+    options.engineSession.natal.time.timeCertainty === 'unknown');
+  if (missingAscendant && (answer.timing.length ||
+      /\b(?:H\d{1,2}|\d{1,2}(?:st|nd|rd|th)\s+(?:house|lord)|house\s+\d+|D(?:[2-9]|\d\d))\b/i.test(narrativeText))) {
+    errors.push('Birth time is unknown. Omit personal houses, divisional placements and timing windows.');
+  }
+  for (const m of narrativeText.matchAll(/\b(?:guarantee[ds]?|will (?:definitely|certainly)|certain to|destined to|inevitable)\b|\b\d{1,3}(?:\.\d+)?\s*(?:%|percent)\s*(?:chance|likely|probability|odds|certain|sure|confidence)/gi)) {
+    if (!isNegatedContext(narrativeText, m.index!, m[0].length)) {
+      errors.push('Avoid guarantees or unsupported event probabilities. Explain the conditions for the outcome.');
+      break;
+    }
+  }
+
   const windowCorpus = scannedWindows
     .map((w) => `${w.id} ${w.lord} ${w.startUtc.slice(0, 10)} ${w.endUtc.slice(0, 10)} ${w.reason}`)
     .join(' ')
@@ -298,7 +334,7 @@ export function verifyComposedAnswer(
   // 1. Check evidence IDs (with safe stray-ID pruning ONLY if every claim still retains >=1 valid observed ID)
   let hadPrunableStrayId = false;
   const repairedBecause = answer.because.map((b) => ({
-    claim: b.claim,
+    ...b,
     evidenceIds: [...b.evidenceIds],
   }));
 
@@ -315,16 +351,7 @@ export function verifyComposedAnswer(
         validIds.push(eid);
         continue;
       }
-      const inFacts = Boolean(ws.getFact(eid));
-      const inFindings = Boolean(
-        ws.db.prepare('SELECT id FROM finding WHERE id = ? OR rule_id = ?').get(eid, eid),
-      );
-      const inPeriods = Boolean(ws.db.prepare('SELECT id FROM period WHERE id = ?').get(eid));
-      if (inFacts || inFindings || inPeriods) {
-        validIds.push(eid);
-      } else {
-        invalidIds.push(eid);
-      }
+      invalidIds.push(eid);
     }
 
     if (invalidIds.length > 0) {
@@ -349,15 +376,17 @@ export function verifyComposedAnswer(
     if (!match) {
       errors.push(`Timing window "${tw.windowId}" did not come from window_scan.`);
     } else if (
-      tw.startUtc.slice(0, 10) !== match.startUtc.slice(0, 10) ||
-      tw.endUtc.slice(0, 10) !== match.endUtc.slice(0, 10)
+      tw.startUtc !== match.startUtc.slice(0, 10) ||
+      tw.endUtc !== match.endUtc.slice(0, 10)
     ) {
       errors.push(`Timing dates for "${tw.windowId}" were altered from window_scan output.`);
+    } else if (options.requestedRange && (tw.endUtc < options.requestedRange.from || tw.startUtc > options.requestedRange.to)) {
+      errors.push(`Timing window "${tw.windowId}" falls outside the requested period.`);
     }
   }
 
   // 3. Check any explicit YYYY-MM-DD dates in answer text
-  const datesInText = answer.answer.match(/\b\d{4}-\d{2}-\d{2}\b/g) ?? [];
+  const datesInText = narrativeText.match(/\b\d{4}-\d{2}-\d{2}\b/g) ?? [];
   for (const d of datesInText) {
     if (!fullCorpus.includes(d)) {
       errors.push(`Date "${d}" in answer does not appear in observed tool outputs or window_scan.`);
@@ -390,23 +419,14 @@ export function verifyComposedAnswer(
   for (const m of fullCorpus.matchAll(/\b(\d{4}-\d{2})-\d{2}\b/g)) {
     observedSingleYms.add(m[1]!);
   }
-  if (observedRanges.length > 0 || observedSingleYms.size > 0) {
+  {
     const monthYearRe =
       /\b(january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sept|sep|october|oct|november|nov|december|dec)\.?\s+(20\d{2}|19\d{2})\b/gi;
-    for (const m of answer.answer.matchAll(monthYearRe)) {
+    for (const m of narrativeText.matchAll(monthYearRe)) {
       const mKey = m[1]!.toLowerCase();
       const yr = m[2]!;
       const ym = `${yr}-${MONTH_NAME_TO_NUM[mKey]!}`;
-      if (lowerQuestion.includes(m[0].toLowerCase()) || lowerQuestion.includes(yr)) {
-        // If user explicitly asked about that year, only reject if NOT in any observed range/date AND we observed ranges for other years
-        const insideAny =
-          observedSingleYms.has(ym) ||
-          observedRanges.some((r) => ym >= r.startYm && ym <= r.endYm);
-        if (!insideAny && observedRanges.some((r) => r.startYm.slice(0, 4) === yr || r.endYm.slice(0, 4) === yr)) {
-          // Year was scanned, allow approximate narration within the asked year
-          continue;
-        }
-      }
+
       const grounded =
         observedSingleYms.has(ym) ||
         observedRanges.some((r) => ym >= r.startYm && ym <= r.endYm) ||
@@ -458,53 +478,35 @@ export function verifyComposedAnswer(
       const pLower = f.planet?.toLowerCase() as PlanetId | undefined;
       const sLower = f.sign?.toLowerCase();
 
-      if (f.lordOfHouse !== undefined && pLower && PLANET_IDS.includes(pLower)) {
-        if (vt === 'D1') {
-          const allowed = truth.validHouseLords.get(f.lordOfHouse);
-          if (allowed && allowed.size > 0 && !allowed.has(pLower)) {
-            errors.push(`Structured tuple error: D1 H${f.lordOfHouse} lord is not ${pLower}.`);
-          }
-        } else if (options.engineSession && (VARGA_TYPES as readonly string[]).includes(vt)) {
-          const vc = options.engineSession.getVargaChart(vt);
-          const sIdx = (vc.lagnaSignIndex + f.lordOfHouse - 1) % 12;
-          const expectedLord = SIGN_LORDS[sIdx]!;
-          const coLord = sIdx === 7 ? 'ketu' : sIdx === 10 ? 'rahu' : null;
-          if (pLower !== expectedLord && pLower !== coLord) {
-            errors.push(`Structured tuple error: ${vt} H${f.lordOfHouse} lord is ${expectedLord}, not ${pLower}.`);
-          }
-        }
+      if (!pLower || !PLANET_IDS.includes(pLower) || !(VARGA_TYPES as readonly string[]).includes(vt)) {
+        errors.push('Structured tuple error: use a known planet and supported Varga ID.');
+        continue;
       }
-
-      if (pLower && PLANET_IDS.includes(pLower) && (sLower || f.house !== undefined)) {
-        if (vt === 'D1') {
-          const actualSign = truth.d1StrictPlanetSigns.get(pLower);
-          const actualHouse = truth.d1StrictPlanetHouses.get(pLower);
-          if (sLower && actualSign && sLower !== actualSign) {
-            errors.push(`Structured tuple error: D1 ${pLower} is in ${actualSign}, not ${sLower}.`);
-          }
-          if (f.house !== undefined && actualHouse !== undefined && f.house !== actualHouse) {
-            const validH = truth.validPlanetHouses.get(pLower);
-            if (!validH?.has(f.house)) {
-              errors.push(`Structured tuple error: D1 ${pLower} is in H${actualHouse}, not H${f.house}.`);
-            }
-          }
-        } else if (options.engineSession && (VARGA_TYPES as readonly string[]).includes(vt)) {
-          const vc = options.engineSession.getVargaChart(vt);
-          const pos = vc.placements.find((pl) => pl.planet === pLower);
-          if (pos) {
-            if (sLower && pos.sign.toLowerCase() !== sLower) {
-              errors.push(`Structured tuple error: ${vt} ${pLower} is in ${pos.sign}, not ${sLower}.`);
-            }
-            if (f.house !== undefined && pos.house !== f.house) {
-              errors.push(`Structured tuple error: ${vt} ${pLower} is in H${pos.house}, not H${f.house}.`);
-            }
-          }
-        }
+      if (missingAscendant && (vt !== 'D1' || f.house !== undefined || f.lordOfHouse !== undefined)) {
+        errors.push('Structured tuple error: only sign placements are available without an ascendant.');
+        continue;
+      }
+      const chart = vt === 'D1' ? undefined : options.engineSession?.getVargaChart(vt);
+      if (vt !== 'D1' && !chart) {
+        errors.push(`Structured tuple error: cannot check ${vt} without a chart.`);
+        continue;
+      }
+      const pos = chart?.placements.find((pl) => pl.planet === pLower);
+      const sign = chart ? pos?.sign.toLowerCase() : truth.d1StrictPlanetSigns.get(pLower);
+      const house = chart ? pos?.house : truth.d1StrictPlanetHouses.get(pLower);
+      if (f.lordOfHouse !== undefined && !lordsOf(chart?.lagnaSignIndex ?? truth.lagnaIndex, f.lordOfHouse).includes(pLower)) {
+        errors.push(`Structured tuple error: ${pLower} does not rule ${vt} H${f.lordOfHouse}.`);
+      }
+      if (sLower && sLower !== sign) {
+        errors.push(`Structured tuple error: ${vt} ${pLower} sign is ${sign ?? 'unavailable'}.`);
+      }
+      if (f.house !== undefined && f.house !== house) {
+        errors.push(`Structured tuple error: ${vt} ${pLower} house is ${house ?? 'unavailable'}.`);
       }
     }
   }
 
-  const textToValidate = `${narrativeText} ${answer.because.map((b) => b.claim).join(' ')}`;
+  const textToValidate = narrativeText;
 
   // 5a. "<Planet> [is] [placed|sits|positioned|transiting] in <Sign>" (perspective-scoped D1 vs D9/Transit)
   const planetInSignRe =
@@ -515,7 +517,13 @@ export function verifyComposedAnswer(
     const p = m[1]!.toLowerCase() as PlanetId;
     const s = m[2]!.toLowerCase();
     const isNonD1 = hasNonD1PerspectiveQualifier(textToValidate, idx, m[0].length);
-    if (!isNonD1 && truth.d1StrictPlanetSigns.has(p)) {
+    const varga = explicitVarga(placementContext(textToValidate, idx, m[0].length));
+    if (varga && varga !== 'D1' && options.engineSession) {
+      const pos = options.engineSession.getVargaChart(varga).placements.find((pl) => pl.planet === p);
+      if (pos?.sign.toLowerCase() !== s) errors.push(`Relational placement error (${varga}): ${p} occupies ${pos?.sign}.`);
+      continue;
+    }
+    if ((!isNonD1 || varga === 'D1') && truth.d1StrictPlanetSigns.has(p)) {
       const actualD1 = truth.d1StrictPlanetSigns.get(p)!;
       if (s !== actualD1) {
         errors.push(
@@ -534,15 +542,21 @@ export function verifyComposedAnswer(
 
   // 5b. "<Planet> [is] [placed|sits|positioned|occupies] [in] [your|the] <N>th house" (perspective-scoped)
   const planetInHouseRe =
-    /\b(sun|moon|mars|mercury|jupiter|venus|saturn|rahu|ketu)\s+(?:is\s+)?(?:sits\s+|placed\s+|positioned\s+|located\s+|occupies\s+)?(?:in\s+)?(?:the\s+|your\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+house\b/gi;
+    /\b(sun|moon|mars|mercury|jupiter|venus|saturn|rahu|ketu)\s+(?:is\s+)?(?:sits\s+|placed\s+|positioned\s+|located\s+|occupies\s+)?(?:in\s+)?(?:the\s+|your\s+)?(?:(\d{1,2})(?:st|nd|rd|th)?\s+house|(?:house\s*|h)(\d{1,2}))\b/gi;
   for (const m of textToValidate.matchAll(planetInHouseRe)) {
     const idx = m.index ?? 0;
     if (isNegatedContext(textToValidate, idx, m[0].length)) continue;
     const p = m[1]!.toLowerCase() as PlanetId;
-    const h = Number(m[2]);
+    const h = Number(m[2] ?? m[3]);
     if (h < 1 || h > 12) continue;
     const isNonD1 = hasNonD1PerspectiveQualifier(textToValidate, idx, m[0].length);
-    if (!isNonD1 && truth.d1StrictPlanetHouses.has(p)) {
+    const varga = explicitVarga(placementContext(textToValidate, idx, m[0].length));
+    if (varga && varga !== 'D1' && options.engineSession) {
+      const pos = options.engineSession.getVargaChart(varga).placements.find((pl) => pl.planet === p);
+      if (pos?.house !== h) errors.push(`Relational house error (${varga}): ${p} occupies H${pos?.house}.`);
+      continue;
+    }
+    if ((!isNonD1 || varga === 'D1') && truth.d1StrictPlanetHouses.has(p)) {
       const actualD1H = truth.d1StrictPlanetHouses.get(p)!;
       if (h !== actualD1H) {
         errors.push(
@@ -567,33 +581,50 @@ export function verifyComposedAnswer(
     const h = Number(m[1]);
     const p = m[2]!.toLowerCase() as PlanetId;
     if (h < 1 || h > 12) continue;
-    const allowed = truth.validHouseLords.get(h);
-    if (allowed && allowed.size > 0 && !allowed.has(p)) {
+    const context = placementContext(textToValidate, m.index!, m[0].length);
+    const varga = explicitVarga(context);
+    if (!varga && NON_D1_PERSPECTIVE_RE.test(context)) continue;
+    const lagna = varga && varga !== 'D1' ? options.engineSession?.getVargaChart(varga).lagnaSignIndex : truth.lagnaIndex;
+    if (lagna === undefined) continue;
+    const allowed = lordsOf(lagna, h);
+    if (!allowed.includes(p)) {
       errors.push(
         `Relational lordship error: "${h}th lord ${p}" is wrong for this Lagna (actual lord: [${Array.from(allowed).join(', ')}]).`,
       );
     }
   }
 
-  // 5d. Active Vimshottari Mahadasha Checker (unqualified present-tense Mahadasha assertions)
-  const mahaFact = ws.getFact('dasha.current.maha');
-  if (mahaFact?.value) {
-    const actualMd = String(mahaFact.value).toLowerCase();
-    const activeMdRe =
-      /\b(?:currently\s+in|current\s+mahadasha\s+is|active\s+mahadasha\s+is)\s+(?:the\s+)?(sun|moon|mars|mercury|jupiter|venus|saturn|rahu|ketu)(?:\s+(?:mahadasha|dasha))?\b/gi;
-    for (const m of textToValidate.matchAll(activeMdRe)) {
-      const idx = m.index ?? 0;
-      if (isNegatedContext(textToValidate, idx, m[0].length)) continue;
-      const around = textToValidate.slice(Math.max(0, idx - 40), Math.min(textToValidate.length, idx + m[0].length + 40));
-      if (/\b(yogini|chara|narayana|ashtottari|kalachakra|shoola|sudarshana|previous|upcoming|next|antardasha)\b/i.test(around)) {
-        continue;
-      }
-      const claimedMd = m[1]!.toLowerCase();
-      if (claimedMd !== actualMd) {
-        errors.push(
-          `Active Mahadasha error: claimed current Mahadasha is "${claimedMd}", whereas chart's active Vimshottari Mahadasha is "${actualMd}".`,
-        );
-      }
+  // Check the named period level. An adjacent sub-period never overrides its parent.
+  const currentDashaRe =
+    /\b(?:(?:current|active)\s+(?:vimshottari\s+)?(maha|antar|pratyantar)\s*dasha\s*(?:is|:)\s*|(?:currently\s+(?:in|running)|you(?:'re| are)\s+(?:in|running))\s+(?:the\s+)?)(sun|moon|mars|mercury|jupiter|venus|saturn|rahu|ketu)(?:\s+(maha|antar|pratyantar)?\s*dasha)?\b/gi;
+  for (const m of textToValidate.matchAll(currentDashaRe)) {
+    const idx = m.index!;
+    if (isNegatedContext(textToValidate, idx, m[0].length)) continue;
+    if (!m[1] && !/dasha$/i.test(m[0])) continue;
+    const context = placementContext(textToValidate, idx, m[0].length);
+    if (/\b(yogini|chara|narayana|ashtottari|kalachakra|shoola|sudarshana)\b/i.test(context)) continue;
+    const level = (m[1] ?? m[3] ?? 'maha').toLowerCase();
+    const actual = ws.getFact('dasha.current.' + level)?.value;
+    const label = level === 'maha' ? 'Mahadasha' : level === 'antar' ? 'Antardasha' : 'Pratyantardasha';
+    if (missingAscendant || !actual || m[2]!.toLowerCase() !== String(actual).toLowerCase()) {
+      errors.push('Active ' + label + ' error: ' + (missingAscendant || !actual
+        ? 'the current lord is unavailable.' : 'the current Vimshottari lord is ' + actual + '.'));
+    }
+  }
+
+  const signs = SIGN_IDS.join('|');
+  const risingSign = new RegExp(
+    '\\b(?:(?:ascendant|lagna|rising sign)\\s*(?:is\\s+|:\\s*|in\\s+)?(' + signs + ')|(' + signs + ')\\s+(?:lagna|ascendant|rising))\\b', 'gi',
+  );
+  for (const m of textToValidate.matchAll(risingSign)) {
+    if (isNegatedContext(textToValidate, m.index!, m[0].length)) continue;
+    const context = placementContext(textToValidate, m.index!, m[0].length);
+    const varga = explicitVarga(context);
+    if (!varga && NON_D1_PERSPECTIVE_RE.test(context)) continue;
+    const index = varga && varga !== 'D1' ? options.engineSession?.getVargaChart(varga).lagnaSignIndex : truth.lagnaIndex;
+    if (missingAscendant || index === undefined || SIGN_IDS[index] !== (m[1] ?? m[2])!.toLowerCase()) {
+      errors.push('Ascendant error: ' + (missingAscendant || index === undefined
+        ? 'rising sign is unavailable.' : (varga ?? 'D1') + ' rises in ' + SIGN_IDS[index] + '.'));
     }
   }
 
@@ -629,7 +660,7 @@ export function verifyComposedAnswer(
   // 6a. Yogakaraka accuracy check
   if (yogakaraka) {
     const ykMaleficRe = new RegExp(`\\b${yogakaraka}\\b[^.]{0,36}\\bfunctional\\s+malefic\\b`, 'i');
-    if (ykMaleficRe.test(answer.answer)) {
+    if (!missingAscendant && ykMaleficRe.test(narrativeText)) {
       errors.push(
         `Jyotish logic error: ${yogakaraka} is this Lagna's Yogakaraka, NOT a functional malefic.`,
       );
@@ -643,12 +674,13 @@ export function verifyComposedAnswer(
     ...(options.convergenceReports ?? []).flatMap((r) => r.forbiddenGemstonePlanets),
   ]);
   for (const g of GEMSTONE_TO_PLANET) {
-    if (!forbiddenGemPlanets.has(g.planet)) continue;
-    for (const m of answer.answer.matchAll(g.re)) {
+    if (!missingAscendant && !forbiddenGemPlanets.has(g.planet)) continue;
+    for (const m of narrativeText.matchAll(g.re)) {
       const idx = m.index ?? 0;
-      const windowAround = answer.answer.slice(Math.max(0, idx - 60), Math.min(answer.answer.length, idx + m[0].length + 60));
-      if (GEM_RECOMMEND_RE.test(windowAround) && !isNegatedContext(answer.answer, idx, m[0].length)) {
+      const windowAround = placementContext(narrativeText, idx, m[0].length);
+      if (GEM_RECOMMEND_RE.test(windowAround) && !isNegatedContext(narrativeText, idx, m[0].length)) {
         errors.push(
+          missingAscendant ? 'A gemstone recommendation requires a known ascendant.' :
           `Rule-safe remedy violation: ${g.label} cannot be recommended because ${g.planet} is a Functional Malefic/Maraka for this Lagna.`,
         );
       }
@@ -680,10 +712,10 @@ export function verifyComposedAnswer(
   }
 
   // 6d. Convergence-to-Verdict Calibration Gate
-  if (answer.verdict?.confidence === 'High' && options.convergenceReports?.some((r) => r.confidenceGrade === 'Conditional')) {
-    errors.push(
-      'Confidence calibration error: verdict.confidence cannot be "High" when deterministic Convergence Matrix is Conditional.',
-    );
+  const ceiling = confidenceCeiling(answer, options);
+  if (answer.verdict?.confidence && ceiling !== 'High' &&
+      (answer.verdict.confidence === 'High' || (ceiling === 'Conditional' && answer.verdict.confidence === 'Moderate'))) {
+    errors.push(`Confidence calibration error: the evidence supports at most ${ceiling} confidence.`);
   }
 
   const valid = errors.length === 0;
@@ -722,65 +754,32 @@ export function autoRepairComposedAnswer(
     ...(answer.verdict ? { verdict: { ...answer.verdict } } : {}),
   };
 
-  // 1. Prune invalid evidenceIds and drop completely ungrounded claims if >=1 valid claim remains
-  const keptBecause: ComposedAnswer['because'] = [];
+  // Keep ungrounded claims and unknown windows visible to the retry instead of silently
+  // accepting the same prediction once its supporting detail has been dropped.
   for (const b of repaired.because) {
-    const validIds = b.evidenceIds.filter((eid) => {
-      if (observed.ids.has(eid)) return true;
-      if (ws?.getFact?.(eid)) return true;
-      if (ws?.db?.prepare('SELECT id FROM finding WHERE id = ? OR rule_id = ?').get(eid, eid)) return true;
-      if (ws?.db?.prepare('SELECT id FROM period WHERE id = ?').get(eid)) return true;
-      return false;
-    });
-    if (validIds.length !== b.evidenceIds.length) {
+    const validIds = b.evidenceIds.filter((id) => observed.ids.has(id));
+    if (validIds.length && validIds.length < b.evidenceIds.length) {
+      b.evidenceIds = validIds;
       changed = true;
     }
-    if (validIds.length > 0) {
-      keptBecause.push({ ...b, evidenceIds: validIds });
-    }
   }
-  if (keptBecause.length > 0 && keptBecause.length !== repaired.because.length) {
-    repaired.because = keptBecause;
-    changed = true;
-  } else if (keptBecause.length > 0) {
-    repaired.because = keptBecause;
-  }
-
-  // 2. Snap timing dates to scannedWindows or drop non-existent timing windows
-  let timingChanged = false;
-  const keptTiming: ComposedAnswer['timing'] = [];
   for (const tw of repaired.timing) {
     const match = scannedWindows.find((w) => w.id === tw.windowId);
-    if (!match) {
-      timingChanged = true;
+    if (!match) continue;
+    const start = match.startUtc.slice(0, 10);
+    const end = match.endUtc.slice(0, 10);
+    if (tw.startUtc !== start || tw.endUtc !== end) {
+      tw.startUtc = start;
+      tw.endUtc = end;
       changed = true;
-      continue;
     }
-    const mStart = match.startUtc.slice(0, 10);
-    const mEnd = match.endUtc.slice(0, 10);
-    if (tw.startUtc.slice(0, 10) !== mStart || tw.endUtc.slice(0, 10) !== mEnd) {
-      timingChanged = true;
-      changed = true;
-      keptTiming.push({ ...tw, startUtc: mStart, endUtc: mEnd });
-    } else {
-      keptTiming.push(tw);
-    }
-  }
-  if (timingChanged) {
-    repaired.timing = keptTiming;
   }
 
-  // 3. Clamp verdict.confidence to match deterministic ConvergenceReport ceiling
-  if (repaired.verdict && options.convergenceReports && options.convergenceReports.length > 0) {
-    const hasCond = options.convergenceReports.some((r) => r.confidenceGrade === 'Conditional');
-    const hasMod = options.convergenceReports.some((r) => r.confidenceGrade === 'Moderate');
-    if (hasCond && repaired.verdict.confidence !== 'Conditional') {
-      repaired.verdict.confidence = 'Conditional';
-      changed = true;
-    } else if (hasMod && repaired.verdict.confidence === 'High') {
-      repaired.verdict.confidence = 'Moderate';
-      changed = true;
-    }
+  const ceiling = confidenceCeiling(answer, options);
+  if (repaired.verdict && ceiling !== 'High' &&
+      (repaired.verdict.confidence === 'High' || (ceiling === 'Conditional' && repaired.verdict.confidence !== 'Conditional'))) {
+    repaired.verdict.confidence = ceiling;
+    changed = true;
   }
 
   // 4. Deterministically inject missing critical disclosures / birth-time certainty into uncertainty
@@ -800,7 +799,9 @@ export function autoRepairComposedAnswer(
     !/\b(approximate|approx|uncertain|birth\s*time|exact\s*time|rectif|minute|cusp)\b/i.test(combinedText)
   ) {
     appendedDisclosures.push(
-      `Birth time is marked ${timeCert}; cusp-sensitive divisional houses depend on exact birth time.`,
+      timeCert === 'unknown'
+        ? 'Without a known birth time, sign positions are tentative and I cannot reliably determine houses or event timing.'
+        : 'Your birth time is approximate. House placements and divisional charts near a boundary may change.',
     );
   }
   if (appendedDisclosures.length > 0) {

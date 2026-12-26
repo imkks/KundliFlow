@@ -802,7 +802,9 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
           headline: typeof m.structured?.response?.headline === 'string' ? m.structured.response.headline : undefined,
           evidenceIds: m.evidenceIds,
           activeSkills: Array.isArray(m.structured?.activeSkills) ? (m.structured.activeSkills as string[]) : undefined,
-          timing: Array.isArray(m.structured?.response?.timing) ? m.structured.response.timing : undefined,
+          timing: m.structured?.bundleVersion === profileBundleVersion &&
+            m.structured?.mode === 'level3_verified' && Array.isArray(m.structured?.response?.timing)
+            ? m.structured.response.timing : undefined,
         }));
 
         // Skip analytical memory & chart compute completely on pure conceptual or conversational lanes!
@@ -1003,6 +1005,10 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
           if (persistProfileId) {
             const userMsgId = `msg_u_${crypto.randomUUID()}`;
             assistantMsgId = `msg_a_${crypto.randomUUID()}`;
+            const citedIds = Array.from(new Set([
+              ...result.response.because.flatMap((claim) => claim.evidenceIds),
+              ...result.response.timing.map((window) => window.windowId),
+            ]));
             appDb.appendQaMessage({
               id: userMsgId,
               profileId: persistProfileId,
@@ -1018,8 +1024,8 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
               role: 'assistant',
               content: result.response.answer,
               responseType: result.response.responseType,
-              evidenceIds: result.observedEvidenceIds,
-              structured: result,
+              evidenceIds: citedIds,
+              structured: { ...result, bundleVersion: profileBundleVersion },
             });
 
             // Persist compact Episodic Working/Thread Memory in SQLite (ignore conceptual & conversational turns)
@@ -1062,7 +1068,7 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
             }
 
             // Persist STRICTLY STRUCTURED analytical verdicts (never raw LLM prose!) with bundle_version + TTL
-            if (result.mode === 'level3_verified' && result.observedEvidenceIds.length > 0) {
+            if (result.mode === 'level3_verified' && citedIds.length > 0) {
               const isTimingScope =
                 preRoute.intent === 'timing_prediction' ||
                 preRoute.intent === 'decision' ||
@@ -1074,9 +1080,7 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
               const defaultTimingExpiry = new Date(Date.now() + 30 * 86400 * 1000).toISOString().slice(0, 10);
               const validUntil = isTimingScope ? latestWindowEnd || defaultTimingExpiry : null;
               const verdictLabel = result.response.verdict?.label || preRoute.primarySkill.title;
-              const confidenceLabel =
-                result.response.verdict?.confidence ||
-                (result.metrics?.criticRevised ? 'High' : result.response.because.length >= 2 ? 'High' : 'Moderate');
+              const confidenceLabel = result.response.verdict?.confidence ?? 'Conditional';
               const structuredConclusion = {
                 skillId: activeTopic,
                 intent: preRoute.intent,
@@ -1084,7 +1088,7 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
                 tone: result.response.verdict?.tone ?? 'neutral',
                 confidence: confidenceLabel,
                 timingWindowIds: result.response.timing.map((t) => t.windowId).slice(0, 4),
-                evidenceIds: result.observedEvidenceIds.slice(0, 8),
+                evidenceIds: citedIds.slice(0, 8),
               };
               const structuredVerdictLine = `${preRoute.primarySkill.title}: ${verdictLabel} (${confidenceLabel})${
                 structuredConclusion.timingWindowIds.length
@@ -1097,7 +1101,7 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
                 topic: activeTopic,
                 verdict: structuredVerdictLine,
                 confidence: confidenceLabel,
-                evidenceIds: result.observedEvidenceIds.slice(0, 8),
+                evidenceIds: citedIds.slice(0, 8),
                 bundleVersion: profileBundleVersion,
                 scope: isTimingScope ? 'timing' : 'natal',
                 validUntil,
