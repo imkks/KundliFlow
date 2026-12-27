@@ -19,7 +19,7 @@ data class HttpPayloadResult(
 
 /**
  * HTTP & SSE client targeting KundliFlow backend (`BuildConfig.API_BASE_URL`).
- * Default server: https://129.225.104.43.sslip.io
+ * Default server: https://api.astoraya.com
  */
 class KundliApiClient(
     private val baseUrl: String = BuildConfig.API_BASE_URL.trimEnd('/'),

@@ -256,7 +256,7 @@ class KundliViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
 
-            // Background live refresh from https://129.225.104.43.sslip.io
+            // Background live refresh from https://api.astoraya.com
             launch {
                 val refreshedBundle = repo.revalidateBundleIfNeeded(bundle)
                 activeBundle = refreshedBundle

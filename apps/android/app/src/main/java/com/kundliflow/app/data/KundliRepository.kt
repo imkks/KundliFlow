@@ -38,7 +38,7 @@ import kotlin.math.roundToInt
 
 /**
  * Offline-first repository coordinating Room (9 tables) and live KundliFlow API
- * (`https://129.225.104.43.sslip.io`).
+ * (`https://api.astoraya.com`).
  */
 class KundliRepository(
     val db: KundliFlowDatabase,

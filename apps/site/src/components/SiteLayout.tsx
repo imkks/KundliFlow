@@ -25,7 +25,7 @@ export const SiteLayout: React.FC<SiteLayoutProps> = ({ activePath = '/', childr
         <div className="site-container site-header-inner">
           <a href="/" className="site-brand">
             <img
-              src="/astoraya-icon.svg"
+              src="/astoraya-icon.png"
               alt="Astoraya"
               width={28}
               height={28}

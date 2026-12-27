@@ -111,7 +111,7 @@ export const FirstVisitOnboarding: React.FC<FirstVisitOnboardingProps> = ({
         <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 18 }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
-              <img src={`${(import.meta as any).env?.BASE_URL || '/'}astoraya-icon.svg`} alt="Astoraya" width={34} height={34} style={{ borderRadius: 9 }} />
+              <img src={`${(import.meta as any).env?.BASE_URL || '/'}astoraya-icon.png`} alt="Astoraya" width={34} height={34} style={{ borderRadius: 9 }} />
               <span className="serif-title" style={{ fontSize: 21, color: 'var(--text-main)', fontWeight: 600 }}>
                 Astoraya
               </span>
