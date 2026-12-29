@@ -48,7 +48,7 @@ jobs:
           mkdir -p build-artifacts/kundliflow-api/packages/content
           mkdir -p build-artifacts/kundliflow-api/data
           cp apps/api/dist/index.js build-artifacts/kundliflow-api/apps/api/dist/index.js
-          cp -r packages/content/strength.yaml packages/content/rules packages/content/topics packages/content/kb build-artifacts/kundliflow-api/packages/content/
+          cp -r packages/content/strength.yaml packages/content/rules packages/content/topics packages/content/kb packages/content/references build-artifacts/kundliflow-api/packages/content/
           cp .env.example build-artifacts/kundliflow-api/.env.example
 
           cat <<'EOF' > build-artifacts/kundliflow-api/package.json
@@ -129,8 +129,8 @@ jobs:
 
       - name: Build SEO Site (@astro/site)
         env:
-          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || vars.VITE_API_URL || 'http://localhost:8787' }}
-          VITE_API_URL: ${{ vars.VITE_API_BASE_URL || vars.VITE_API_URL || 'http://localhost:8787' }}
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || vars.VITE_API_URL || 'https://api.astoraya.com' }}
+          VITE_API_URL: ${{ vars.VITE_API_BASE_URL || vars.VITE_API_URL || 'https://api.astoraya.com' }}
           VITE_GOOGLE_MAPS_API_KEY: ${{ secrets.VITE_GOOGLE_MAPS_API_KEY || vars.VITE_GOOGLE_MAPS_API_KEY || '' }}
         run: |
           echo "Building SEO site with API URL: $VITE_API_BASE_URL"
@@ -139,8 +139,8 @@ jobs:
       - name: Build Thin Frontend (@astro/web at /app/)
         env:
           VITE_BASE_PATH: /app/
-          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || vars.VITE_API_URL || 'http://localhost:8787' }}
-          VITE_API_URL: ${{ vars.VITE_API_BASE_URL || vars.VITE_API_URL || 'http://localhost:8787' }}
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || vars.VITE_API_URL || 'https://api.astoraya.com' }}
+          VITE_API_URL: ${{ vars.VITE_API_BASE_URL || vars.VITE_API_URL || 'https://api.astoraya.com' }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID || '' }}
           VITE_GOOGLE_MAPS_API_KEY: ${{ secrets.VITE_GOOGLE_MAPS_API_KEY || vars.VITE_GOOGLE_MAPS_API_KEY || '' }}
         run: |

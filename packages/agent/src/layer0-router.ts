@@ -2,6 +2,7 @@ import type { KnowledgeBase } from '@astro/kb';
 import type { TimelineHorizon } from '@astro/tools';
 import { AGENT_SKILL_MAP } from './skills/registry.js';
 import type { AgentSkill, SkillId, SkillTimescale } from './skills/types.js';
+import { explicitDates, monthRange, namedMonths } from './calendar-dates.js';
 import { extractJsonObject } from './llm.js';
 import type { LlmClient, RouterResult } from './types.js';
 
@@ -134,7 +135,7 @@ export function extractEntities(question: string): ExtractedEntities {
   const years = Array.from(
     new Set((question.match(/\b(19\d{2}|20[0-4]\d)\b/g) ?? []).map(Number).filter((y) => y >= 1950 && y <= 2049)),
   );
-  const dates = Array.from(new Set(question.match(/\b\d{4}-\d{2}-\d{2}\b/g) ?? []));
+  const dates = explicitDates(question);
   const vargas = Array.from(
     new Set(
       (question.match(/\bD(?:1|2|3|4|5|6|7|8|9|10|11|12|16|20|24|27|30|40|45|60)\b/gi) ?? []).map((v) =>
@@ -236,7 +237,7 @@ export function inferHorizonFromText(
   if (dayNum) {
     const d = Number(dayNum[1]);
     if (Number.isFinite(d) && d >= 1 && d <= 45) {
-      return { horizon: 'micro', horizonDays: Math.max(7, d) };
+      return { horizon: 'micro', horizonDays: d };
     }
   }
   const weekNum = q.match(/\b(?:next|coming|in\s+the\s+next)\s+(\d{1,2})\s*weeks?\b/i);
@@ -272,7 +273,10 @@ export function inferHorizonFromText(
 
 function addMonthsToIso(baseIso: string, months: number): string {
   const dt = new Date(`${baseIso.slice(0, 10)}T12:00:00Z`);
-  dt.setUTCMonth(dt.getUTCMonth() + months);
+  const day = dt.getUTCDate();
+  dt.setUTCMonth(dt.getUTCMonth() + months, 1);
+  const lastDay = new Date(Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth() + 1, 0)).getUTCDate();
+  dt.setUTCDate(Math.min(day, lastDay));
   return dt.toISOString().slice(0, 10);
 }
 
@@ -280,6 +284,89 @@ function addDaysToIso(baseIso: string, days: number): string {
   const dt = new Date(`${baseIso.slice(0, 10)}T12:00:00Z`);
   dt.setUTCDate(dt.getUTCDate() + days);
   return dt.toISOString().slice(0, 10);
+}
+
+function calendarRange(from: string, to: string) {
+  const days = (Date.parse(to) - Date.parse(from)) / 86400000 + 1;
+  if (!Number.isFinite(days) || days < 1 || days > 7 * 366) return;
+  const horizon: TimelineHorizon = days <= 45 ? 'micro' : days <= 124 ? 'quarter'
+    : days <= 248 ? 'half_year' : days <= 610 ? 'annual' : 'multi_year';
+  return { timeframe: { from, to }, horizon };
+}
+
+/** Preserve explicit calendar boundaries even if the planner suggests a rolling horizon. */
+function calendarFocus(question: string, today: string, year?: number):
+  { timeframe: { from: string; to: string }; horizon: TimelineHorizon } | undefined {
+  const day = (date: string) => ({ timeframe: { from: date, to: date }, horizon: 'micro' as const });
+  const dates = explicitDates(question);
+  const isDate = (date: string) => Number.isFinite(Date.parse(date)) && new Date(date).toISOString().startsWith(date);
+  if (dates.length === 2 && dates.every(isDate) && /\b(to|through|between|until)\b/i.test(question)) {
+    return calendarRange(dates[0], dates[1]);
+  }
+  if (dates.length === 1 && !/\b(since|until|after|before|from|by|born|dob|birth date)\b/i.test(question)) {
+    const date = dates[0]!;
+    if (isDate(date)) return day(date);
+  }
+  if (dates.length === 1 && isDate(dates[0]) && /\b(?:by|until|through)\b/i.test(question)) {
+    return calendarRange(today, dates[0]);
+  }
+  if (dates.length) return;
+  const relative = question.match(/\b(today|tonight|tomorrow|yesterday|aaj)\b/gi);
+  if (relative?.length === 1 && !/\b(since|until|after|before|from|by|through|next \d+)\b/i.test(question)) {
+    const when = relative[0]!.toLowerCase();
+    return day(addDaysToIso(today, when === 'tomorrow' ? 1 : when === 'yesterday' ? -1 : 0));
+  }
+  const monthSpan = (from: string, count: number, horizon: TimelineHorizon) => ({
+    timeframe: { from, to: addDaysToIso(addMonthsToIso(from, count), -1) },
+    horizon,
+  });
+  const duration = question.match(/\b(?:next|coming)\s+(\d{1,2})\s*(days?|weeks?)\b/i);
+  if (duration) {
+    const days = Number(duration[1]) * (/week/i.test(duration[2]) ? 7 : 1);
+    if (days > 0) return calendarRange(today, addDaysToIso(today, days - 1));
+  }
+  const week = question.match(/\b(this|next|last)\s+(week|weekend)\b/i);
+  if (week) {
+    const offset = week[1].toLowerCase() === 'next' ? 7 : week[1].toLowerCase() === 'last' ? -7 : 0;
+    const weekday = new Date(today + 'T12:00:00Z').getUTCDay() || 7;
+    const monday = addDaysToIso(today, offset + 1 - weekday);
+    const from = week[2].toLowerCase() === 'weekend' ? addDaysToIso(monday, 5) : monday;
+    return { timeframe: { from, to: addDaysToIso(monday, 6) }, horizon: 'micro' as const };
+  }
+  const period = question.match(/\b(this|next|last)\s+(month|quarter)\b/i);
+  if (period) {
+    const offset = period[1].toLowerCase() === 'next' ? 1 : period[1].toLowerCase() === 'last' ? -1 : 0;
+    const first = today.slice(0, 7) + '-01';
+    if (period[2].toLowerCase() === 'quarter') {
+      const elapsed = (Number(today.slice(5, 7)) - 1) % 3;
+      return monthSpan(addMonthsToIso(first, offset * 3 - elapsed), 3, 'quarter');
+    }
+    return monthSpan(addMonthsToIso(first, offset), 1, 'micro');
+  }
+  const span = monthRange(question);
+  if (span) return calendarRange(span.from, addDaysToIso(addMonthsToIso(span.last, 1), -1));
+  const named = namedMonths(question);
+  if (named.length === 1 && /\b(?:by|until|through|before)\b/i.test(question)) {
+    const first = named[0].ym + '-01';
+    return calendarRange(today, addDaysToIso(/\bbefore\b/i.test(question) ? first : addMonthsToIso(first, 1), -1));
+  }
+  if (named.length === 1 && !/\b(since|until|after|before|from|by|born|dob)\b/i.test(question)) {
+    return monthSpan(named[0].ym + '-01', 1, 'micro');
+  }
+  if (named.length === 2 && /\b(to|through|between|until)\b/i.test(question)) {
+    const from = named[0].ym + '-01';
+    const to = addDaysToIso(addMonthsToIso(named[1].ym + '-01', 1), -1);
+    return calendarRange(from, to);
+  }
+  const quarter = question.match(/\bq([1-4])\b/i);
+  const half = question.match(/\b(h[12]|first half|second half)\b/i);
+  if ((question.match(/\b(q[1-4]|h[12]|first half|second half)\b/gi) ?? []).length > 1) return;
+  const jan = String(year ?? today.slice(0, 4)) + '-01-01';
+  if (quarter) return monthSpan(addMonthsToIso(jan, (Number(quarter[1]) - 1) * 3), 3, 'quarter');
+  if (half && !/\bhalf of (?:the |this |next )?month\b/i.test(question)) {
+    return monthSpan(addMonthsToIso(jan, /second|h2/i.test(half[1]!) ? 6 : 0), 6, 'half_year');
+  }
+  return undefined;
 }
 
 function buildTimeframe(
@@ -290,11 +377,10 @@ function buildTimeframe(
   horizonDays?: number,
 ): { from: string; to: string } {
   const refIso = referenceDateIso.slice(0, 10);
-  const refYear = Number(refIso.slice(0, 4));
 
   if (horizon === 'micro') {
-    const days = Math.max(7, Math.min(45, Math.round(horizonDays ?? 21)));
-    return { from: refIso, to: addDaysToIso(refIso, days) };
+    const days = Math.max(1, Math.min(45, Math.round(horizonDays ?? 21)));
+    return { from: refIso, to: addDaysToIso(refIso, days - 1) };
   }
   if (horizon === 'quarter') {
     const months = Math.max(2, Math.min(4, Math.round(horizonMonths ?? 3)));
@@ -306,17 +392,16 @@ function buildTimeframe(
   }
   if (horizon === 'multi_year') {
     const months = Math.max(24, Math.min(84, Math.round(horizonMonths ?? 48)));
-    const start =
-      targetYear && targetYear > refYear && targetYear <= 2049 ? `${targetYear}-01-01` : refIso;
-    return { from: start, to: addMonthsToIso(start, months) };
+    if (targetYear) {
+      const from = String(targetYear) + '-01-01';
+      return { from, to: addDaysToIso(addMonthsToIso(from, months), -1) };
+    }
+    return { from: refIso, to: addMonthsToIso(refIso, months) };
   }
   if (targetYear && targetYear >= 1950 && targetYear <= 2049) {
     return { from: `${targetYear}-01-01`, to: `${targetYear}-12-31` };
   }
-  const refDate = new Date(`${refIso}T12:00:00Z`);
-  const from = refDate.toISOString().slice(0, 10);
-  const to = new Date(refDate.getTime() + 365 * 86400 * 1000).toISOString().slice(0, 10);
-  return { from, to };
+  return { from: refIso, to: addMonthsToIso(refIso, horizonMonths ?? 12) };
 }
 
 /**
@@ -430,12 +515,13 @@ export function routeLayer0(
   const q = question.trim();
   const entities = extractEntities(q);
   const relativeYear = inferRelativeTargetYear(q, referenceDateIso);
-  const inferredHorizon = inferHorizonFromText(q, entities);
-  const targetYear = entities.years[0] ?? relativeYear ?? threadMemory?.lastTargetYear;
+  const targetYear = relativeYear ?? entities.years[0] ?? threadMemory?.lastTargetYear;
+  const focus = calendarFocus(q, referenceDateIso, targetYear);
+  const inferredHorizon: InferredHorizon | undefined = focus ?? inferHorizonFromText(q, entities);
   if (relativeYear && !entities.years.includes(relativeYear)) {
     entities.years.push(relativeYear);
   }
-  const timeframe =
+  const timeframe = focus?.timeframe ?? (
     threadMemory?.lastTimeframe && !entities.years.length && !inferredHorizon
       ? threadMemory.lastTimeframe
       : buildTimeframe(
@@ -444,12 +530,15 @@ export function routeLayer0(
           inferredHorizon?.horizon,
           inferredHorizon?.horizonMonths,
           inferredHorizon?.horizonDays,
-        );
+        ));
 
   const defaultSkill = AGENT_SKILL_MAP.get('personality_strengths')!;
-  const isShortFollowUp = Boolean(threadMemory?.lastActiveSkills?.length) && q.split(/\s+/).length <= 5;
-  // Lightweight offline topic lookup via KB (used ONLY when LLM router is offline/timed out)
-  const kbTopic = !isShortFollowUp ? kb?.matchTopic?.(q)?.id : undefined;
+  // An explicit new topic (even "Marriage?") takes precedence over a carried skill.
+  const matched = kb?.matchTopic?.(q)?.id;
+  const continuing = Boolean(threadMemory?.lastActiveSkills?.length);
+  const kbTopic = continuing && (matched === 'year_ahead' || matched === 'decision_timing') &&
+    !/\b(?:annual outlook|year ahead|varshaphal)\b/i.test(q)
+    ? undefined : matched;
   const kbSkillId =
     /\b(longevity|ayurdaya|shoola|rudra)\b/i.test(q)
       ? 'longevity_vulnerability'
@@ -462,12 +551,13 @@ export function routeLayer0(
     : threadMemory?.lastActiveSkills?.[0]
     ? AGENT_SKILL_MAP.get(threadMemory.lastActiveSkills[0]) ?? defaultSkill
     : defaultSkill;
-  const carriedSecondary = (threadMemory?.lastActiveSkills ?? [])
+  const carriedSecondary = (kbSkillId ? [] : threadMemory?.lastActiveSkills ?? [])
     .slice(1, 3)
     .map((id) => AGENT_SKILL_MAP.get(id))
     .filter((s): s is AgentSkill => Boolean(s && s.id !== carriedPrimary.id));
 
-  const hasTimingCue = entities.years.length > 0 || entities.dates.length > 0 || Boolean(inferredHorizon);
+  const hasTimingCue = entities.years.length > 0 || entities.dates.length > 0 || Boolean(inferredHorizon)
+    || /\b(when|kab|which month|which year|timing|right now|upcoming shift|will i|will my)\b/i.test(q);
   const timescale: SkillTimescale =
     inferredHorizon?.horizon === 'micro'
       ? 'micro_daily'
@@ -477,10 +567,10 @@ export function routeLayer0(
   const intent: QueryIntent = hasTimingCue ? 'timing_prediction' : 'natal_portrait';
 
   return {
-    lane: kbSkillId ? 'skill_prefetched' : 'ambiguous_llm_route',
+    lane: kbSkillId || continuing ? 'skill_prefetched' : 'ambiguous_llm_route',
     intent,
     topicId: SKILL_TO_TOPIC[carriedPrimary.id] ?? threadMemory?.lastTopicId ?? 'self_personality',
-    riskClass: hasTimingCue ? 'timing' : 'reflective',
+    riskClass: carriedPrimary.id === 'health_vitality' ? 'health_non_diagnostic' : hasTimingCue ? 'timing' : 'reflective',
     primarySkill: carriedPrimary,
     secondarySkills: carriedSecondary,
     timescale,
@@ -666,10 +756,12 @@ export async function refineRouteWithLlmPlanner(
       .slice(0, 2);
 
     const relativeYear = inferRelativeTargetYear(question, refIso);
-    const plannedYear =
-      typeof parsed.targetYear === 'number' && parsed.targetYear >= 1950 && parsed.targetYear <= 2049
+    // Preserve an unambiguous year in the user's question over a planner guess.
+    const explicitYear = base.entities.years.length === 1 ? base.entities.years[0] : undefined;
+    const plannedYear = relativeYear ?? explicitYear ?? (
+      Number.isInteger(parsed.targetYear) && parsed.targetYear >= 1950 && parsed.targetYear <= 2049
         ? parsed.targetYear
-        : base.entities.years[0] ?? relativeYear ?? (parsedIsFollowUp ? options.threadMemory?.lastTargetYear : undefined);
+        : base.entities.years[0] ?? (parsedIsFollowUp ? options.threadMemory?.lastTargetYear : undefined));
     const mergedEntities: ExtractedEntities =
       plannedYear && !base.entities.years.includes(plannedYear)
         ? { ...base.entities, years: [...base.entities.years, plannedYear] }
@@ -730,11 +822,12 @@ export async function refineRouteWithLlmPlanner(
         ? 'timing'
         : 'reflective';
 
-    const effectiveHorizon: TimelineHorizon | undefined =
+    const focus = calendarFocus(question, refIso, plannedYear);
+    const effectiveHorizon: TimelineHorizon | undefined = focus?.horizon ?? (
       finalIntent === 'timing_prediction' || finalIntent === 'decision'
         ? parsedHorizon ?? (ts === 'micro_daily' ? 'micro' : 'annual')
-        : parsedHorizon;
-    const timeframe = buildTimeframe(
+        : parsedHorizon);
+    const timeframe = focus?.timeframe ?? buildTimeframe(
       refIso,
       plannedYear,
       effectiveHorizon,

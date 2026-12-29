@@ -6,8 +6,8 @@ Thin React 18 + Vite client (`apps/web`). All natal/varga/dasha/rule math is com
 
 ## Entry & Onboarding Flow (`src/App.tsx`)
 1. On mount, `fetchAuthMe()` validates `astro_auth_token_v1` against `GET /api/auth/me`.
-2. **Step 1 (`!authUser`)**: Renders `<AuthOnboardingGate />` (`src/components/AuthOnboardingGate.tsx`) for Google OAuth or localhost dev login (`ALLOW_DEV_AUTH=true`).
-3. **Step 2 (`authUser && !savedProfile`)**: Renders `<FirstVisitOnboarding />` (`src/components/FirstVisitOnboarding.tsx`) where users choose their starting Experience Lens + enter birth details.
+2. Guest chart exploration is available without sign-in. AI entry points can show `AuthOnboardingGate`.
+3. With no saved profile, `FirstVisitOnboarding` offers a fictional Life example and a blank birth form. A completed profile normally starts on Life.
 4. **Main Workspace (`AppShell`)**: Wraps content in `<ReadingProvider>` (`src/context/ReadingContext.tsx`) and lazy-loads all secondary modals.
 
 ## 3-Persona Adaptive Experience (`src/context/ReadingContext.tsx`)
@@ -21,10 +21,12 @@ The engine's Level 2 `simple | standard | detailed` payload maps directly to the
 | Tab ID | Sidebar Label | Component | Focus |
 | :--- | :--- | :--- | :--- |
 | `'today'` | `Today` | `src/tabs/TodayTab.tsx` | Hourly score curve, Moon Tara/Hora, Caution Windows, Life Topics strip, 1-tap mood check-in |
+| `'ask'` | `Ask AI` | `src/tabs/AskAiTab.tsx` | Signed-in questions and evidence |
 | `'kundli'` | `Kundli` *(featured)* | `src/tabs/KundliTab.tsx` | Hero Natal Banner, Life Topics grid, D1/D9 `NorthIndianChart` / `SouthIndianChart`, sticky Inspector |
-| `'timing'` | `Timing` | `src/tabs/TimingTab.tsx` | Life Events Validator, active Mahadasha/Antardasha (`Vimshottari`, `Yogini`, `Chara`), Gochar & Double Transit, `CalendarExplorer` |
-| `'strengths'` | `Yogas & Power` | `src/tabs/StrengthsTab.tsx` | 3 sub-tabs: Yogas & Patterns, Planetary Power (`ShadbalaTable`, `AshtakvargaTable`), Soul Drivers (`Karakas`, `Arudhas`, Harmonics) |
-| `'journal'` | `Timeline` | `src/tabs/JournalTab.tsx` | Unified Life Milestones (`lifeEventsStore.ts`), `JournalExplorer`, `CalibrationExplorer` |
+| `'life'` | `Life` | `src/tabs/LifeTab.tsx` | [Life in stars](../../docs/LIFE_VIEW.md) with grouped decades, years and quarters. Milestones live in Journal. Legacy `#/timing` routes here |
+| Kundli module | `Dashas` | `src/tabs/TimingTab.tsx` | Life Events Validator, active Mahadasha/Antardasha (`Vimshottari`, `Yogini`, `Chara`), Gochar & Double Transit, `CalendarExplorer` |
+| Kundli module | `Yogas & Power` | `src/tabs/StrengthsTab.tsx` | 3 sub-tabs: Yogas & Patterns, Planetary Power (`ShadbalaTable`, `AshtakvargaTable`), Soul Drivers (`Karakas`, `Arudhas`, Harmonics) |
+| `'journal'` | `Journal` | `src/tabs/JournalTab.tsx` | Unified Life Milestones (`lifeEventsStore.ts`), `JournalExplorer`, `CalibrationExplorer` |
 
 ## Shared Navigation & Progressive Disclosure Modals
 Coordinated from `ReadingContext.tsx` and mounted lazily inside `AppShell` (`src/App.tsx`):
@@ -46,7 +48,7 @@ Do not add redundant fetches on profile switching (`services/apiClient.ts`, `sto
 - `astro_server_today_v1_<profileId>` — Per-profile cached `/today` payload keyed by `profileId|dateStr|tzId|lat|lon`
 - `astro_reading_depth_v1` — `'simple' | 'standard' | 'detailed'`
 - `astro_chart_style_v1` — `'north' | 'south'`
-- `astro_journal_entries_v1` / `astro_life_events_v1` / `astro_copilot_chat_v2_<profileId>`
+- `astro_journal_entries_v1` / `astro_life_events_v2_<profileId>` (individual import from `astro_life_events_v1`) / `astro_copilot_chat_v2_<profileId>`
 
 ## Styling & React Rules
 - Global CSS & modal/lens/kundli styles live in `src/index.css` (custom properties `--bg-ink`, `--surface`, `--surface-alt`, `--gold`, `--teal`, `--amber`, `--text-main`, `--text-muted`).

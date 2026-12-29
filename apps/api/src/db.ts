@@ -433,7 +433,7 @@ export function createAppDatabase(dbFilePath: string) {
   });
 
   return {
-    db,
+    db: db as Database.Database,
     vectorStore,
 
     upsertUser(u: { googleSub: string; email: string; name: string; picture?: string }): StoredUser {
@@ -1610,8 +1610,14 @@ export function createAppDatabase(dbFilePath: string) {
 
     upsertLifeEvent(ev: StoredLifeEvent) {
       db.prepare(`
-        INSERT OR REPLACE INTO life_events (id, profile_id, user_id, title, event_date, category, updated_at, deleted, confirmed, source_message_id)
+        INSERT INTO life_events (id, profile_id, user_id, title, event_date, category, updated_at, deleted, confirmed, source_message_id)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          title = excluded.title, event_date = excluded.event_date, category = excluded.category,
+          updated_at = excluded.updated_at, deleted = excluded.deleted
+        WHERE life_events.profile_id = excluded.profile_id
+          AND life_events.confirmed = excluded.confirmed
+          AND life_events.updated_at <= excluded.updated_at
       `).run(
         ev.id,
         ev.profileId,

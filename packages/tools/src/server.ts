@@ -16,7 +16,7 @@ import {
   type SubjectiveLog,
   type VargaType,
 } from '@astro/engine';
-import type { KbSearchFilters, KnowledgeBase, TopicMap } from '@astro/kb';
+import type { KbSearchFilters, KnowledgeBase, PublishedReference, TopicMap } from '@astro/kb';
 import type { EngineSession } from './engine-session.js';
 import {
   analyzeDashaAngularRelation,
@@ -70,7 +70,7 @@ import {
   analyzeKnRaoDashaQuirks,
   analyzePoliticalCareer,
   diagnoseAstroPsychology,
-  getTransitEffectiveHousesWithRetro,
+  evaluateDoubleTransit,
   runKnRaoChecklists,
 } from './kn-rao-analysis.js';
 import {
@@ -101,13 +101,15 @@ export class ToolServer {
   private scannedWindows: TimingWindow[] = [];
   private observedIds = new Set<string>();
   private observedTexts: string[] = [];
+  private readonly observedReferences = new Map<string, PublishedReference>();
+  private readonly knowledgeIds = new Set<string>();
   private convergenceReports: DomainConvergenceReport[] = [];
   private finished = false;
 
   constructor(
     private readonly ws: ChartWorkspace,
     private readonly kb: KnowledgeBase,
-    options: ToolServerOptions = {},
+    private readonly options: ToolServerOptions = {},
     private readonly engineSession?: EngineSession,
   ) {
     this.stepsLeft = options.maxSteps ?? 12;
@@ -131,13 +133,41 @@ export class ToolServer {
     }
   }
 
+  // A model can only cite windows on the page the tool actually returned.
+  private returnWindows(items: ToolItem[], windows: TimingWindow[], limit: number): ToolResult {
+    const page = this.paginate(items, limit);
+    const visible = new Set(page.items.map((item) => item.id));
+    this.seedScannedWindows(windows.filter((w) => visible.has(w.id)));
+    return page;
+  }
+
   getConvergenceReports(): DomainConvergenceReport[] {
     return [...this.convergenceReports];
   }
 
-  getObservedEvidence(): { ids: Set<string>; corpus: string } {
+  /** Only exact visible targets are eligible. Keep book prose out of the chart verifier. */
+  referenceContext(knowledge: string[] = [], findings: string[] = []): string {
+    for (const id of knowledge) this.knowledgeIds.add(id);
+    const targets = [...findings.filter((id) => id.startsWith('finding.') && this.observedIds.has(id)), ...knowledge];
+    const room = 3 - this.observedReferences.size;
+    if (!room || !targets.length) return '';
+    const refs = this.kb.referencesFor(targets)
+      .filter((ref) => !this.observedReferences.has(ref.id))
+      .sort((a, b) => Number(b.target.startsWith('finding.')) - Number(a.target.startsWith('finding.'))
+        || Number(a.relationship === 'supports') - Number(b.relationship === 'supports')
+        || targets.indexOf(a.target) - targets.indexOf(b.target))
+      .slice(0, room);
+    return refs.map((ref) => {
+      this.observedReferences.set(ref.id, ref);
+      return `[${ref.id}] ${ref.relationship} [${ref.target}] ${ref.paraphrase} Applies when ${ref.conditions}. ${ref.exceptions.join(' ')}`;
+    }).join('\n');
+  }
+
+  getObservedEvidence() {
     return {
       ids: new Set(this.observedIds),
+      knowledgeIds: new Set(this.knowledgeIds),
+      references: [...this.observedReferences.values()],
       corpus: this.observedTexts.join(' ').toLowerCase(),
     };
   }
@@ -156,15 +186,15 @@ export class ToolServer {
     return { stepsLeft: this.stepsLeft, tokensLeft: this.tokensLeft };
   }
 
-  private consumeBudget(items: ToolItem[]): ToolResult['budget'] {
-    this.recordObserved(items);
+  private consumeBudget(items: ToolItem[], knowledge = false): ToolResult['budget'] {
+    if (!knowledge) this.recordObserved(items);
     this.stepsLeft = Math.max(0, this.stepsLeft - 1);
     const spent = items.reduce((sum, it) => sum + it.tokens, 0);
     this.tokensLeft = Math.max(0, this.tokensLeft - spent);
     return { stepsLeft: this.stepsLeft, tokensLeft: this.tokensLeft };
   }
 
-  private paginate(allItems: ToolItem[], limit: number = 8, cursor?: string): ToolResult {
+  private paginate(allItems: ToolItem[], limit: number = 8, cursor?: string, knowledge = false): ToolResult {
     if (this.stepsLeft <= 0 || this.tokensLeft <= 0) {
       return {
         items: [],
@@ -176,7 +206,16 @@ export class ToolServer {
     const offset = cursor ? Math.max(0, Number(cursor) || 0) : 0;
     const slice = allItems.slice(offset, offset + cappedLimit);
     const remaining = Math.max(0, allItems.length - (offset + slice.length));
-    const budget = this.consumeBudget(slice);
+    const budget = this.consumeBudget(slice, knowledge);
+    const targets = slice.map((item) => item.id);
+    const context = knowledge ? this.referenceContext(targets) : this.referenceContext([], targets);
+    if (context && slice.length) {
+      const last = slice[slice.length - 1]!;
+      const suffix = '\nApproved reference links\n' + context;
+      const tokens = estimateTokens(suffix);
+      slice[slice.length - 1] = { ...last, text: last.text + suffix, tokens: last.tokens + tokens };
+      this.tokensLeft = budget.tokensLeft = Math.max(0, this.tokensLeft - tokens);
+    }
 
     return {
       items: slice,
@@ -320,13 +359,7 @@ export class ToolServer {
     const rows = this.kb.searchKnowledge(query, filters, Math.min(10, k));
     const items: ToolItem[] = rows.map((r) => {
       const body = capWords(r.text, 165);
-      const metaTags = [
-        r.polarity ? `polarity=${r.polarity}` : '',
-        r.source ? `Source: ${r.source}` : '',
-      ]
-        .filter(Boolean)
-        .join(' | ');
-      const text = metaTags ? `${body} [${metaTags}]` : body;
+      const text = 'Editorial background. ' + body + (r.polarity ? ` [${r.polarity}]` : '');
       return {
         id: r.id,
         kind: r.type,
@@ -334,7 +367,7 @@ export class ToolServer {
         tokens: estimateTokens(text),
       };
     });
-    return this.paginate(items, k);
+    return this.paginate(items, k, undefined, true);
   }
 
   topic_plan(topicOrQuestion: string): ToolResult {
@@ -354,64 +387,40 @@ export class ToolServer {
   }
 
   window_scan(theme: string, fromIso?: string, toIso?: string): ToolResult {
-    const from = fromIso ?? new Date().toISOString().slice(0, 10);
-    const toDate = new Date(Date.now() + 365 * 86400 * 1000).toISOString().slice(0, 10);
-    const to = toIso ?? toDate;
+    const from = (fromIso ?? new Date().toISOString()).slice(0, 10);
+    const startMs = Date.parse(from);
+    if (!Number.isFinite(startMs)) return this.paginate([]);
+    const to = (toIso ?? new Date(startMs + 365 * 86400000).toISOString()).slice(0, 10);
+    if (!Number.isFinite(Date.parse(to)) || to < from) return this.paginate([]);
 
-    // Identify target houses for the theme or topic
-    const targetHouses = new Set<number>();
-    if (this.activeTopic && (this.activeTopic.themes.includes(theme) || this.activeTopic.id === theme)) {
-      this.activeTopic.timing.activate_houses.forEach((h) => targetHouses.add(h));
-    } else {
+    // A model can call window_scan directly without first opening a topic.
+    const topic = this.kb.getTopic(theme) ?? (this.activeTopic?.themes.includes(theme) ? this.activeTopic : null);
+    const targetHouses = new Set<number>(topic?.timing.activate_houses);
+    if (!topic) {
       for (let h = 1; h <= 12; h++) {
         const hThemes = HOUSE_DEFAULT_THEMES[h as HouseNumber] ?? [];
         if ((hThemes as readonly string[]).includes(theme)) targetHouses.add(h);
       }
     }
-    if (targetHouses.size === 0) targetHouses.add(1);
+    if (!targetHouses.size) return this.paginate([]);
 
     const spanDays = Math.max(1, (Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86400000);
-    const levelClause = spanDays > 540 ? 'level = 2' : 'level >= 2';
+    const levelClause = spanDays > 540 ? 'p.level = 2' : 'p.level >= 2';
     const periodRows = this.ws.db
-      .prepare(`SELECT * FROM period WHERE ${levelClause} AND end_utc >= ? AND start_utc <= ? ORDER BY start_utc ASC LIMIT 80`)
+      .prepare(`SELECT p.*, parent.lord AS parent_lord FROM period p
+        LEFT JOIN period parent ON parent.id = p.parent_id
+        WHERE ${levelClause} AND p.end_utc > ? AND p.start_utc <= ? ORDER BY p.start_utc ASC LIMIT 80`)
       .all(from, to) as any[];
 
-    const yoginiPeriods = this.engineSession ? this.engineSession.getYogini().periods : [];
-    const charaPeriods = this.engineSession ? this.engineSession.getChara().periods : [];
-    const jupTr = this.ws.getFact('transit.jupiter');
-    const satTr = this.ws.getFact('transit.saturn');
-
-    // Classical Double Transit Law + K.N. Rao Retrograde Extension & SAV Gate (r_19 Sec. 2.1):
-    // Jupiter (1,5,7,9) AND Saturn (1,3,7,10) simultaneously aspect or occupy any target house OR its lord;
-    // when retrograde, planet ALSO acts & aspects from the previous sign. SAV < 25 gates/dampens delivery.
+    const yoginiPeriods = this.engineSession?.getYogini().periods ?? [];
+    const charaPeriods = this.engineSession?.getChara().periods ?? [];
+    // A transit can activate the target house or the natal placement of its lord.
     const targetAndLordHouses = new Set<number>(targetHouses);
     for (const h of targetHouses) {
       const lordFact = this.ws.getFact(`lord.house${h}`);
       const placedH = Number(lordFact?.args.placedHouseLagna ?? 0);
       if (placedH >= 1 && placedH <= 12) targetAndLordHouses.add(placedH);
     }
-    const jupRetro = Boolean(jupTr?.args.retrograde);
-    const satRetro = Boolean(satTr?.args.retrograde);
-    const jupHits = jupTr
-      ? getTransitEffectiveHousesWithRetro('jupiter', Number(jupTr.args.houseFromLagna ?? 1), jupRetro).some((h) =>
-          targetAndLordHouses.has(h),
-        )
-      : false;
-    const satHits = satTr
-      ? getTransitEffectiveHousesWithRetro('saturn', Number(satTr.args.houseFromLagna ?? 1), satRetro).some((h) =>
-          targetAndLordHouses.has(h),
-        )
-      : false;
-    const jupSav = jupTr ? Number(jupTr.args.bindus ?? 28) : 28;
-    const satSav = satTr ? Number(satTr.args.bindus ?? 28) : 28;
-    const lowSavGateBlocked = jupSav < 25 || satSav < 25;
-    const doubleTransitActive = jupHits && satHits && !lowSavGateBlocked;
-
-    const currentMaha = this.ws.getFact('dasha.current.maha');
-    const currentMahaLord = currentMaha ? String(currentMaha.value).toLowerCase() : null;
-    const currentMahaHouse = currentMahaLord
-      ? Number(this.ws.getFact(`placement.${currentMahaLord}`)?.args.house ?? 0)
-      : 0;
 
     const windows: TimingWindow[] = [];
 
@@ -425,61 +434,36 @@ export class ToolServer {
         .filter(Boolean);
 
       const activated = Array.from(new Set([placedHouse, ...ownedHouses])).filter((h) => targetHouses.has(h));
-      const tr = this.ws.getFact(`transit.${lord}`);
-      const trHouse = tr ? Number(tr.args.houseFromLagna ?? 0) : 0;
-      const trBindus = tr ? Number(tr.args.bindus ?? 28) : 28;
-
-      // Per-window future Jupiter + Saturn Double Transit evaluation (uses real midpoint ephemeris when available)
-      const pStart = String(p.start_utc).slice(0, 10);
-      const pEnd = String(p.end_utc).slice(0, 10);
-      const sMs = Date.parse(`${pStart}T12:00:00Z`);
-      const eMs = Date.parse(`${pEnd}T12:00:00Z`);
-      const midIso =
-        Number.isFinite(sMs) && Number.isFinite(eMs)
-          ? new Date(Math.floor((sMs + eMs) / 2)).toISOString().slice(0, 10)
-          : pStart;
-      const midSnap = this.engineSession?.getSlowTransitAtDateSync(midIso) ?? null;
-
-      let winDoubleTransit = doubleTransitActive;
-      let winSavBlocked = lowSavGateBlocked;
-      let midTransitNote = '';
-      if (midSnap) {
-        const mJupHits = getTransitEffectiveHousesWithRetro(
-          'jupiter',
-          midSnap.jupiter.houseFromLagna,
-          midSnap.jupiter.retrograde,
-        ).some((h) => targetAndLordHouses.has(h));
-        const mSatHits = getTransitEffectiveHousesWithRetro(
-          'saturn',
-          midSnap.saturn.houseFromLagna,
-          midSnap.saturn.retrograde,
-        ).some((h) => targetAndLordHouses.has(h));
-        winSavBlocked = midSnap.jupiter.sav < 25 || midSnap.saturn.sav < 25;
-        winDoubleTransit = mJupHits && mSatHits && !winSavBlocked;
-        midTransitNote = `, sky: Jup ${midSnap.jupiter.sign}(H${midSnap.jupiter.houseFromLagna},SAV ${midSnap.jupiter.sav}) + Sat ${midSnap.saturn.sign}(H${midSnap.saturn.houseFromLagna},SAV ${midSnap.saturn.sav})`;
-      }
+      // Adjacent dashas share a transition date. Show inclusive days within the requested range.
+      const pStart = p.start_utc < from ? from : p.start_utc;
+      const lastDay = new Date(Date.parse(p.end_utc) - 86400000).toISOString().slice(0, 10);
+      const pEnd = lastDay > to ? to : lastDay;
+      if (pEnd < pStart) continue;
+      const midIso = new Date((Date.parse(pStart) + Date.parse(pEnd)) / 2).toISOString().slice(0, 10);
+      const sky = this.engineSession?.getSlowTransitAtDateSync(midIso);
+      const { doubleTransitActive, savGateBlocked } = evaluateDoubleTransit(targetAndLordHouses, sky);
+      const midTransitNote = sky
+        ? `, ${midIso} sky: Jup ${sky.jupiter.sign}(H${sky.jupiter.houseFromLagna},SAV ${sky.jupiter.sav}) + Sat ${sky.saturn.sign}(H${sky.saturn.houseFromLagna},SAV ${sky.saturn.sav})`
+        : ', midpoint transits unavailable';
 
       let score = activated.length * 25;
-      if (targetHouses.has(trHouse)) score += 15;
-      if (trBindus >= 30) score += 10;
       if (p.level === 2) score += 5;
-      if (winDoubleTransit) score += 16;
-      if (winSavBlocked) score -= 10;
+      if (doubleTransitActive) score += 16;
+      if (savGateBlocked) score -= 10;
 
-      // MD-AD Angular Resonance (Sambandha: 5/9 harmony vs 6/8 Shadashtaka / 2/12 drain)
-      const axis =
-        p.level === 2 && currentMahaHouse >= 1
-          ? analyzeDashaAngularRelation(currentMahaHouse, placedHouse)
-          : null;
+      const mahaHouse = p.level === 2 && p.parent_lord
+        ? Number(this.ws.getFact(`placement.${p.parent_lord}`)?.args.house ?? 0)
+        : 0;
+      const axis = mahaHouse >= 1 ? analyzeDashaAngularRelation(mahaHouse, placedHouse) : null;
       if (axis?.harmony === 'harmonious') score += 8;
       if (axis?.harmony === 'challenging') score -= 6;
 
       // Multi-dasha convergence check (Yogini + Chara)
       const yogMatch = yoginiPeriods.find(
-        (y) => y.endDateIso >= pStart && y.startDateIso <= pEnd && y.lord === lord,
+        (y) => y.endDateIso > pStart && y.startDateIso <= pEnd && y.lord === lord,
       );
       const charaMatch = charaPeriods.find(
-        (c) => c.endDateIso >= pStart && c.startDateIso <= pEnd && SIGN_LORDS[c.signIndex] === lord,
+        (c) => c.endDateIso > pStart && c.startDateIso <= pEnd && SIGN_LORDS[c.signIndex] === lord,
       );
       if (yogMatch) score += 12;
       if (charaMatch) score += 12;
@@ -487,18 +471,18 @@ export class ToolServer {
       const convNotes: string[] = [];
       if (yogMatch) convNotes.push(`Yogini=${yogMatch.name}`);
       if (charaMatch) convNotes.push(`Chara=${charaMatch.sign}`);
-      if (winDoubleTransit) convNotes.push('DoubleTransit(Jup+Sat Drishti)');
-      if (winSavBlocked) convNotes.push('SAV<25 brake');
+      if (doubleTransitActive) convNotes.push('DoubleTransit(Jup+Sat Drishti)');
+      if (savGateBlocked) convNotes.push('SAV<25 brake');
       if (axis) convNotes.push(`MD-AD ${axis.axisLabel}(${axis.category})`);
 
       const reason = `L${p.level} ${lord} (${pStart}..${pEnd}) activates H[${activated.join(',') || 'none'}]${
-        midTransitNote || (tr ? `, transit H${trHouse} (${trBindus} bindus)` : '')
+        midTransitNote
       }${convNotes.length > 0 ? ` [${convNotes.join(', ')}]` : ''}`;
 
       windows.push({
-        id: p.id,
-        startUtc: p.start_utc,
-        endUtc: p.end_utc,
+        id: `scan.${p.id}.${pStart}.${pEnd}`,
+        startUtc: pStart,
+        endUtc: pEnd,
         lord,
         level: p.level,
         score,
@@ -539,14 +523,6 @@ export class ToolServer {
     }
 
     const topBatch = Array.from(pickedWin).sort((a, b) => a.startUtc.localeCompare(b.startUtc));
-    const existingIds = new Set(this.scannedWindows.map((w) => w.id));
-    for (const w of topBatch) {
-      if (!existingIds.has(w.id)) {
-        this.scannedWindows.push(w);
-        existingIds.add(w.id);
-      }
-    }
-
     const items: ToolItem[] = topBatch.map((w) => {
       const text = capWords(w.reason, 42);
       return {
@@ -559,7 +535,7 @@ export class ToolServer {
       };
     });
 
-    return this.paginate(items, 8);
+    return this.returnWindows(items, topBatch, 8);
   }
 
   ledger_add(claim: string, evidenceIds: string[], confidence: number = 0.85): ToolResult {
@@ -1207,10 +1183,12 @@ export class ToolServer {
 
     if (system === 'vimshottari') {
       const tree = this.engineSession.getVimshottari();
+      // Engine end dates are exclusive. Timing cards show the last active calendar day.
+      const lastDay = (end: string) => new Date(Date.parse(end) - 86400000).toISOString().slice(0, 10);
       const mdAdItems: ToolItem[] = [];
       const pdItems: ToolItem[] = [];
       for (const m of tree.periods) {
-        if (m.endDateIso < from || m.startDateIso > to) continue;
+        if (m.endDateIso <= from || m.startDateIso > to) continue;
         const mdLord = m.lord.toLowerCase() as PlanetId;
         const mdHouse = Number(this.ws.getFact(`placement.${mdLord}`)?.args.house ?? 0);
         const tripod = evaluateRathTripodAndDrekkana(this.engineSession.natal, mdLord);
@@ -1218,14 +1196,14 @@ export class ToolServer {
         const mdFlagNote = mdQuirks.isDifficultMdStar ? ' [Table 19A Difficult MD]' : '';
         const mId = `vim.l1.${m.lord}.${m.startDateIso.slice(0, 10)}`;
         const mText = capWords(
-          `Vimshottari MD ${m.lord} (H${mdHouse || '?'} Lagna, H${tripod.mdFromSun} Sun, peak ${tripod.mdDrekkanaTiming}): ${m.startDateIso.slice(0, 10)}..${m.endDateIso.slice(0, 10)}${mdFlagNote}.`,
+          `Vimshottari MD ${m.lord} (H${mdHouse || '?'} Lagna, H${tripod.mdFromSun} Sun, peak ${tripod.mdDrekkanaTiming}): ${m.startDateIso.slice(0, 10)}..${lastDay(m.endDateIso)}${mdFlagNote}.`,
           52,
         );
         mdAdItems.push({ id: mId, kind: 'dasha', text: mText, evidence: [mId], tokens: estimateTokens(mText) });
         discoveredWindows.push({
           id: mId,
           startUtc: m.startDateIso.slice(0, 10),
-          endUtc: m.endDateIso.slice(0, 10),
+          endUtc: lastDay(m.endDateIso),
           lord: m.lord,
           level: 1,
           score: 70,
@@ -1233,7 +1211,7 @@ export class ToolServer {
           reason: `Vimshottari ${m.lord} Mahadasha`,
         });
         for (const a of m.subPeriods ?? []) {
-          if (a.endDateIso < from || a.startDateIso > to) continue;
+          if (a.endDateIso <= from || a.startDateIso > to) continue;
           const adLord = a.lord.toLowerCase() as PlanetId;
           const adHouse = Number(this.ws.getFact(`placement.${adLord}`)?.args.house ?? 0);
           const axis =
@@ -1248,14 +1226,14 @@ export class ToolServer {
             : '';
           const aId = `vim.l2.${a.lord}.${a.startDateIso.slice(0, 10)}`;
           const aText = capWords(
-            `Vimshottari ${m.lord}-${a.lord} AD: ${a.startDateIso.slice(0, 10)}..${a.endDateIso.slice(0, 10)}${axisNote}.`,
+            `Vimshottari ${m.lord}-${a.lord} AD: ${a.startDateIso.slice(0, 10)}..${lastDay(a.endDateIso)}${axisNote}.`,
             56,
           );
           mdAdItems.push({ id: aId, kind: 'dasha', text: aText, evidence: [aId], tokens: estimateTokens(aText) });
           discoveredWindows.push({
             id: aId,
             startUtc: a.startDateIso.slice(0, 10),
-            endUtc: a.endDateIso.slice(0, 10),
+            endUtc: lastDay(a.endDateIso),
             lord: `${m.lord}-${a.lord}`,
             level: 2,
             score: 75,
@@ -1263,17 +1241,17 @@ export class ToolServer {
             reason: `Vimshottari ${m.lord}-${a.lord} Antardasha`,
           });
           for (const pr of a.subPeriods ?? []) {
-            if (pr.endDateIso < from || pr.startDateIso > pdCutoff) continue;
+            if (pr.endDateIso <= from || pr.startDateIso > pdCutoff) continue;
             const pId = `vim.l3.${pr.lord}.${pr.startDateIso.slice(0, 10)}`;
             const pText = capWords(
-              `Vimshottari ${m.lord}-${a.lord}-${pr.lord} PD: ${pr.startDateIso.slice(0, 10)}..${pr.endDateIso.slice(0, 10)}.`,
+              `Vimshottari ${m.lord}-${a.lord}-${pr.lord} PD: ${pr.startDateIso.slice(0, 10)}..${lastDay(pr.endDateIso)}.`,
               42,
             );
             pdItems.push({ id: pId, kind: 'dasha', text: pText, evidence: [pId], tokens: estimateTokens(pText) });
             discoveredWindows.push({
               id: pId,
               startUtc: pr.startDateIso.slice(0, 10),
-              endUtc: pr.endDateIso.slice(0, 10),
+              endUtc: lastDay(pr.endDateIso),
               lord: `${m.lord}-${a.lord}-${pr.lord}`,
               level: 3,
               score: 68,
@@ -1466,10 +1444,7 @@ export class ToolServer {
         });
       }
     }
-    if (discoveredWindows.length > 0) {
-      this.seedScannedWindows(discoveredWindows);
-    }
-    return this.paginate(items, 24);
+    return this.returnWindows(items, discoveredWindows, 24);
   }
 
   inspect_transits(): ToolResult {
@@ -2065,6 +2040,17 @@ export class ToolServer {
       ghatakWarnings.push(`Ghatak Tithi (${ghatak.badTithi})`);
     }
 
+    const now = new Date();
+    const zone = day.tzId ?? this.engineSession.natal.time.tzId;
+    const localDate = new Intl.DateTimeFormat('sv-SE', { timeZone: zone }).format(now);
+    const firstHour = targetDate === localDate
+      ? Number(new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', hourCycle: 'h23' }).format(now)) : 0;
+    const activities = Object.entries(day.activitySlots ?? {}).flatMap(([task, slots]) => {
+      const first = slots.find(slot => slot.hour >= firstHour);
+      if (!first) return [];
+      const label = String(first.hour).padStart(2, '0') + ':00–' + String(first.hour + 1).padStart(2, '0') + ':00';
+      return [task + ' ' + label + ' (' + first.ruler + ')'];
+    });
     const rahuStr = day.inauspicious?.rahuKalam
       ? `${day.inauspicious.rahuKalam.startFormatted}–${day.inauspicious.rahuKalam.endFormatted}`
       : `${day.rahuKalam.start}–${day.rahuKalam.end}`;
@@ -2094,6 +2080,11 @@ export class ToolServer {
         tokens: 30,
       },
     ];
+    if (activities.length) {
+      const id = 'muhurta.' + targetDate + '.tasks';
+      const text = 'Suggested local hours in ' + day.tzId + ' on ' + targetDate + ' — ' + activities.join(', ');
+      items.push({ id, kind: 'muhurta', text, evidence: [id], tokens: estimateTokens(text) });
+    }
     this.seedScannedWindows([
       {
         id: `muhurta.${targetDate}.windows`,
@@ -2229,16 +2220,6 @@ export class ToolServer {
     return this.paginate(items, 12);
   }
 
-  private isWaxingMoon(): boolean {
-    if (this.engineSession) {
-      const sunLon = this.engineSession.natal.grahas.sun.lon;
-      const moonLon = this.engineSession.natal.grahas.moon.lon;
-      const diff = (moonLon - sunLon + 360) % 360;
-      return diff < 180;
-    }
-    return true;
-  }
-
   private getLagnaSignIndex(): number {
     if (this.engineSession?.natal.lagna) return this.engineSession.natal.lagna.signIndex;
     const h1 = this.ws.getFact('lord.house1');
@@ -2254,7 +2235,7 @@ export class ToolServer {
   inspect_functional_roles(planet?: string): ToolResult {
     const lagnaSignIdx = this.getLagnaSignIndex();
     const lagnaSign = SIGN_IDS[lagnaSignIdx]!;
-    const roles = getFunctionalRolesForLagna(lagnaSignIdx, this.isWaxingMoon());
+    const roles = getFunctionalRolesForLagna(lagnaSignIdx, this.engineSession?.isWaxingMoon);
     const badhaka = getBadhakaInfo(lagnaSignIdx);
     const items: ToolItem[] = [];
     const filterP = planet?.toLowerCase().trim();
@@ -2423,7 +2404,7 @@ export class ToolServer {
     const karakas = this.engineSession ? this.engineSession.getKarakas() : [];
     const d9 = this.engineSession ? this.engineSession.getVargaChart('D9').placements : [];
 
-    const rec = computeRuleSafeRemedies(lagnaSignIdx, this.isWaxingMoon(), arudhas, karakas, d9);
+    const rec = computeRuleSafeRemedies(lagnaSignIdx, this.engineSession?.isWaxingMoon ?? true, arudhas, karakas, d9);
     const items: ToolItem[] = [];
 
     if (rec.gemstoneCandidates.length > 0) {
@@ -2982,11 +2963,7 @@ export class ToolServer {
       });
     }
 
-    if (precisionWindows.length > 0) {
-      this.seedScannedWindows(precisionWindows);
-    }
-
-    return this.paginate(items, 24);
+    return this.returnWindows(items, precisionWindows, 24);
   }
 
   /**
@@ -3113,25 +3090,19 @@ export class ToolServer {
     return this.paginate(items, 10);
   }
 
-  inspect_life_events(): ToolResult {
-    if (!this.engineSession) return this.paginate([], 8);
-    const report = evaluateLifeEventsCalibration(this.engineSession);
-    const items: ToolItem[] = [
-      {
-        id: 'life_events.calibration_summary',
-        kind: 'life_events',
-        text: capWords(report.summary, 60),
-        evidence: ['life_events.calibration_summary'],
-        tokens: 42,
-      },
-      ...report.items.map((ev) => ({
-        id: ev.id,
-        kind: 'life_events',
-        text: capWords(ev.note, 48),
-        evidence: [ev.id],
-        tokens: estimateTokens(ev.note),
-      })),
-    ];
+  inspect_life_events(referenceDateIso?: string, skillIds?: string[]): ToolResult {
+    if (!this.engineSession) return this.paginate([]);
+    const report = evaluateLifeEventsCalibration(this.engineSession, referenceDateIso, skillIds);
+    const items: ToolItem[] = [{
+      id: 'life_events.calibration_summary', kind: 'life_events', text: report.summary,
+      evidence: ['life_events.calibration_summary'], tokens: estimateTokens(report.summary),
+    }];
+    for (const event of report.items) {
+      items.push({
+        id: event.id, kind: 'life_events', text: event.note,
+        evidence: [event.id], tokens: estimateTokens(event.note),
+      });
+    }
     return this.paginate(items, 12);
   }
 
@@ -3144,23 +3115,22 @@ export class ToolServer {
     horizon?: TimelineHorizon,
     horizonMonths?: number,
     horizonDays?: number,
+    timeframe?: { from: string; to: string },
   ): Promise<ToolResult> {
     if (!this.engineSession) return this.paginate([], 8);
     const report = await computeDomainConvergenceMatrix(this.ws, this.engineSession, domainSkillId, {
       targetYear,
       includeAnnual,
+      careerReasoning: this.options.careerReasoning,
       referenceDateIso,
       mode,
       horizon,
       horizonMonths,
       horizonDays,
+      timeframe,
     });
     this.convergenceReports.push(report);
 
-    // Seed chronological forward-timeline phases directly into scannedWindows so response.timing[] is 100% grounded on Turn 1!
-    if (report.forwardTimeline?.seededWindows?.length) {
-      this.seedScannedWindows(report.forwardTimeline.seededWindows);
-    }
 
     const prefix = `convergence.${domainSkillId}`;
     const tl = report.forwardTimeline;
@@ -3218,6 +3188,20 @@ export class ToolServer {
             },
           ]
         : []),
+      ...(report.assessment ? [{
+        id: `${prefix}.assessment`,
+        kind: 'convergence' as const,
+        text: [
+          'Career activity only. Distinguish an internal assignment from changing employers. No specific outcome follows.',
+          report.assessment.signals.find((r) => r.method === 'houseLord')?.reason,
+          report.assessment.signals.find((r) => r.cancelledBy)?.reason,
+          `${report.assessment.scope} balance ${report.assessment.balance}. ${report.assessment.limitation}`,
+          tl?.phases.some((p) => p.assessment?.withholdTiming)
+            ? 'Only listed eligible phases may be used for career timing.' : '',
+        ].filter(Boolean).join(' '),
+        evidence: ['lord.house10'],
+        tokens: 90,
+      }] : []),
       ...(tl?.pastCalibrationAnchor
         ? [
             {
@@ -3267,7 +3251,7 @@ export class ToolServer {
             },
           ]
         : []),
-      ...(tl?.phases ?? []).map((p) => ({
+      ...(tl?.phases ?? []).filter((p) => !p.assessment?.withholdTiming).map((p) => ({
         id: p.id,
         kind: 'timing_window' as const,
         text: capWords(`TIMELINE PHASE [${p.id}] ${p.summary}`, 64),
@@ -3283,6 +3267,6 @@ export class ToolServer {
         tokens: 40,
       })),
     ];
-    return this.paginate(items, 24);
+    return this.returnWindows(items, tl?.seededWindows ?? [], 24);
   }
 }

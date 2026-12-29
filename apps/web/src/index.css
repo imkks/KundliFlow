@@ -1226,3 +1226,40 @@ gmp-place-autocomplete {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.reading-choices { display: flex; gap: 6px; flex-wrap: wrap; }
+.reading-choices button {
+  font-size: 12px; color: var(--text-secondary); background: var(--surface-panel);
+  border: 1px solid var(--border-subtle); border-radius: 20px; padding: 9px 13px;
+}
+.reading-choices button:is(:hover,[aria-pressed=true]) {
+  color: var(--gold); background: var(--gold-soft); border-color: var(--gold-border);
+}
+.reading-choices button:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+.daily-plan { display: grid; gap: 9px; padding: 16px; border-radius: 12px; background: var(--surface-elevated); }
+.daily-plan strong { color: var(--gold); font-size: 19px; font-weight: 500; }
+.daily-plan p { color: var(--text-main); margin: 0; font-size: 14px; line-height: 1.5; }
+.daily-plan small { color: var(--text-secondary); font-size: 12px; line-height: 1.5; }
+@media (max-width: 650px) {
+  .daily-rhythm { grid-template-columns: minmax(0, 1fr) !important; }
+  .reading-choices button { font-size: 11.5px; padding-inline: 9px; }
+}
+
+.lens-select { display: none; }
+@media (max-width: 560px) {
+  .studio-topbar .lens-switcher { display: none; }
+  .studio-topbar:not(:has(~ .studio-main .life-stars)) .lens-select {
+    display: block;
+    width: 83px;
+    padding: 6px;
+    font-size: 12px;
+    border-radius: 16px;
+    color: var(--text-main);
+    background: var(--surface-panel);
+    border: 1px solid var(--border-subtle);
+  }
+  .studio-topbar > div:first-child > div:first-child,
+  .studio-topbar .studio-identity-pill { max-width: 100%; }
+  .studio-topbar .studio-identity-pill { gap: 4px; padding-inline: 7px; }
+  .daily-rhythm > div:first-child { border-right: none !important; }
+}

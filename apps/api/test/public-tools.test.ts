@@ -94,6 +94,137 @@ describe('Public SEO Tools API & AI Auth Gate', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
+  it('Life follows real period boundaries and limits a recalculated unknown-time chart', async () => {
+    const handler = createApiRequestHandler({
+      dbPath: path.join(tmpDir, 'life.db'), kbDbPath: path.join(tmpDir, 'life-kb.sqlite'),
+    });
+    const profile = {
+      id: 'life-test', name: 'Example', birthDate: '1998-09-07', birthTime: '23:20:34',
+      tzId: 'Asia/Kolkata', timeCertainty: 'exact', cityName: 'Jamshedpur', lat: 22.8, lon: 86.166667,
+    };
+    const created = await invokeHandler(handler, 'POST', '/api/profiles', profile);
+    expect(created.status).toBe(200);
+    const group = (scale: string, year: number) => invokeHandler(handler, 'GET',
+      '/api/profiles/life-test/life?scale=' + scale + '&year=' + year);
+    const decades = await group('decades', 2027);
+    expect(decades.json.stars[0].key).toBe(1990);
+    expect(decades.json.stars.length).toBeGreaterThan(10);
+    const keys = (res: any) => res.json.stars.map((s: any) => s.key);
+    expect(keys(await group('years', 1998))).toEqual([1998, 1999]);
+    expect(keys(await group('quarters', 1998))).toEqual([3, 4]);
+    const years = await group('years', 2027);
+    expect(keys(years)).toEqual(Array.from({ length: 10 }, (_, i) => 2020 + i));
+    const quarters = await group('quarters', 2027);
+    expect(keys(quarters)).toEqual([1, 2, 3, 4]);
+    // All three levels point to the same house on this chart, at different time scales.
+    const home = [decades.json.stars[3], years.json.stars[7], quarters.json.stars[1]];
+    expect(home.map(s => s.area)).toEqual(['Home', 'Home', 'Home']);
+    expect(new Set(home.map(s => s.title)).size).toBe(3);
+    expect(new Set(home.map(s => s.text.split('.')[0])).size).toBe(3);
+    for (const star of quarters.json.stars) {
+      expect(Object.keys(star).sort()).toEqual(['area', 'key', 'text', 'title']);
+      expect(star.text.length).toBeGreaterThan(16);
+      expect(star.text.length).toBeLessThan(220);
+    }
+    expect((await invokeHandler(handler, 'POST', '/api/public/life?scale=quarters&year=2027', profile)).json)
+      .toEqual(quarters.json);
+    for (const [topic, area] of [['career', 'Career'], ['relationships', 'Relationships'], ['wealth', 'Money']]) {
+      const query = '?scale=quarters&year=2027&topic=' + topic;
+      const focus = await invokeHandler(handler, 'GET', '/api/profiles/life-test/life' + query);
+      expect(focus.json.stars.map((s: any) => s.area)).toEqual(Array(4).fill(area));
+      expect((await invokeHandler(handler, 'POST', '/api/public/life' + query, profile)).json).toEqual(focus.json);
+    }
+    expect((await invokeHandler(handler, 'GET', '/api/profiles/life-test/life?scale=years&year=2027&topic=invalid')).status).toBe(400);
+    expect((await group('years', 1997)).status).toBe(400);
+    expect((await group('years', 2400)).status).toBe(400);
+    expect((await group('months', 2027)).status).toBe(400);
+    const periods = created.json.dashboard.level1.dashas.periods;
+    const transition = periods[1].startDateIso;
+    const before = new Date(Date.parse(transition) - 86400000).toISOString().slice(0, 10);
+    const day = (date: string, topic = 'career') =>
+      invokeHandler(handler, 'GET', '/api/profiles/life-test/life?date=' + date + '&topic=' + topic);
+    const first = await day(before);
+    expect(first.json.lords[0]).toBe(periods[0].lord);
+    const next = await day(transition);
+    expect(next.json.lords).toEqual(Array(3).fill(periods[1].lord));
+    expect(next.json.activity).not.toBe('unavailable');
+    expect(next.json.horas).toHaveLength(24);
+    expect(next.json.house).toBe(10);
+    const guest = await invokeHandler(handler, 'POST', '/api/public/life?date=' + transition, profile);
+    expect(guest.json).toEqual(next.json);
+    expect((await invokeHandler(handler, 'GET', '/health')).json.profilesCount).toBe(1);
+    expect((await day(transition, 'relationships')).json.house).toBe(7);
+    expect((await day('2023-02-29')).status).toBe(400);
+    expect((await day('1998-09-06')).status).toBe(400);
+    expect((await day(before, 'constructor')).status).toBe(400);
+    await invokeHandler(handler, 'POST', '/api/profiles', { ...profile, timeCertainty: 'unknown' });
+    expect((await group('quarters', 2027)).json).toMatchObject({ limited: true, stars: [] });
+    const limited = await day(transition);
+    expect(limited.json.limited).toBe(true);
+    expect(limited.json.lords).toBeUndefined();
+    expect(limited.json.tithi).toBeTruthy();
+  }, 30000);
+
+  it('uses the requested date for saved and guest daily periods and the same lunar day as Panchang', async () => {
+    const handler = createApiRequestHandler({ dbPath: ':memory:', kbDbPath: ':memory:' });
+    const profile = {
+      id: 'fixture', name: 'Example', birthDate: '1998-09-07', birthTime: '23:20:34',
+      tzId: 'Asia/Kolkata', timeCertainty: 'exact', cityName: 'Jamshedpur', lat: 22.8, lon: 86.166667,
+    };
+    expect((await invokeHandler(handler, 'POST', '/api/profiles', profile)).status).toBe(200);
+    const today = (date: string) => invokeHandler(handler, 'GET', '/api/profiles/fixture/today?date=' + date);
+    const target = '2027-07-30';
+    const saved = await today(target);
+    const guest = await invokeHandler(handler, 'POST', '/api/public/kundli', { ...profile, mode: 'full', todayDate: target });
+    for (const payload of [saved.json, guest.json.todayPayload]) {
+      expect(payload.date).toBe(target);
+      expect(payload.activeDashas.map((d: any) => d.lord)).toEqual(['ketu', 'venus', 'venus']);
+      expect(payload.dayView.activitySlots).toBeDefined();
+    }
+    const calendar = await invokeHandler(handler, 'GET', '/api/profiles/fixture/calendar?year=2027&month=7&date=' + target);
+    expect(calendar.status).toBe(200);
+    expect(calendar.json.monthData.days[29].dayBand).toBe(saved.json.dayView.dayBand);
+    expect(calendar.json.transits.transits.moon.lon).toBeCloseTo(saved.json.transits.transits.moon.lon, 8);
+    const lunarDay = await today('2027-08-14');
+    const panchang = await invokeHandler(handler, 'GET',
+      '/api/public/panchang?date=2027-08-14&lat=22.8&lon=86.166667&tzId=Asia/Kolkata');
+    expect(lunarDay.json.dayView.panchang.tithi.index).toBe(12);
+    expect(panchang.json.panchang.tithi.index).toBe(12);
+    const unknown = await invokeHandler(handler, 'POST', '/api/public/kundli',
+      { ...profile, mode: 'full', todayDate: target, timeCertainty: 'unknown' });
+    expect(unknown.json.level2Static.standard).toMatchObject({ limited: true, houses: [], planets: [] });
+    expect(unknown.json.todayPayload).toMatchObject({ limited: true, activeDashas: [] });
+    expect(unknown.json.todayPayload.dayView.activitySlots).toBeUndefined();
+    const direct = await invokeHandler(handler, 'POST', '/api/reading', { natal: unknown.json.level1Static.natal });
+    expect(direct.json).toMatchObject({ limited: true, houses: [], planets: [] });
+    await invokeHandler(handler, 'POST', '/api/profiles', { ...profile, timeCertainty: 'unknown' });
+    expect((await today(target)).json).toMatchObject({ limited: true, activeDashas: [] });
+  }, 15000);
+
+  it('keeps milestones with their original profile and supplies deletions for offline clients', async () => {
+    const handler = createApiRequestHandler({
+      dbPath: path.join(tmpDir, 'events.db'), kbDbPath: path.join(tmpDir, 'events-kb.sqlite'),
+    });
+    for (const id of ['first', 'second']) {
+      const res = await invokeHandler(handler, 'POST', '/api/profiles', {
+        id, name: id, birthDate: '1998-09-07', birthTime: '23:20:34',
+        tzId: 'Asia/Kolkata', timeCertainty: 'exact', cityName: 'Jamshedpur', lat: 22.8, lon: 86.166667,
+      });
+      expect(res.status).toBe(200);
+    }
+    const sync = (profileId: string, lifeEvents: object[], lastSyncedAt?: string) =>
+      invokeHandler(handler, 'POST', '/api/sync', { profileId, lifeEvents, lastSyncedAt, milestonesOnly: true });
+    const item = { id: 'ev-original', date: '2024-01-31', title: 'No significant change', category: 'career' };
+    expect((await sync('absent', [item])).status).toBe(404);
+    const added = await sync('first', [item]);
+    expect(added.json.lifeEvents[0]).toMatchObject({ eventDate: item.date, title: item.title, confirmed: true });
+    expect((await sync('second', [{ ...item, title: 'Other' }])).json.lifeEvents).toEqual([]);
+    expect((await sync('first', [])).json.lifeEvents[0].title).toBe(item.title);
+    expect((await sync('first', [{ ...item, deleted: true }])).json.lifeEvents).toEqual([]);
+    const delta = await sync('first', [], '1970-01-01T00:00:00Z');
+    expect(delta.json.lifeEvents[0]).toMatchObject({ id: item.id, deleted: true });
+  }, 30000);
+
   it('extracts X-Forwarded-For behind loopback reverse proxies and enforces sliding window', () => {
     const req = {
       socket: { remoteAddress: '127.0.0.1' },

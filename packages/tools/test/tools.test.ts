@@ -141,7 +141,10 @@ describe('L3-M2: packages/tools VFS & ToolServer deterministic suite', () => {
       expect(server.inspect_bhavas(4).items.length).toBe(1);
       expect(server.inspect_strengths('ashtakvarga', 'saturn').items.length).toBe(12);
       expect(server.inspect_ashtakoota(1, 3).items.length).toBe(1);
-      expect((await server.inspect_muhurta('2026-11-20')).items.length).toBe(2);
+      const muhurta = await server.inspect_muhurta('2026-11-20');
+      expect(muhurta.items.map(item => item.id)).toEqual([
+        'muhurta.2026-11-20.overview', 'muhurta.2026-11-20.windows', 'muhurta.2026-11-20.tasks',
+      ]);
       expect(server.inspect_journal_insights(5).items.length).toBe(2);
 
       // 2. topic_plan

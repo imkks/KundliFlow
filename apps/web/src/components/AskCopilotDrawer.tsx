@@ -12,11 +12,12 @@ import type { NatalChart } from '@astro/engine';
 import { useReading, type MainTab } from '../context/ReadingContext.tsx';
 import { AiReadingCard, type AiChatMessage } from './AiReadingCard.tsx';
 import { API_BASE_URL } from '../config.ts';
-import { authHeaders } from '../services/apiClient.ts';
+
 import {
   buildAssistantMessageFromResult,
   clearServerConversation,
-  normalizeAssistantMessage,
+  restoreConversation,
+  serializeConversation,
   streamAskCopilot,
   type StreamingPreviewPayload,
 } from '../services/askStream.ts';
@@ -34,6 +35,7 @@ const CONTEXT_SUGGESTIONS: Record<MainTab, string[]> = {
     'What are the strongest themes in my Lagna and 10th house?',
     'How do my D1 Rashi and D9 Navamsha placements work together?',
   ],
+  life: ['Which periods change next, and where do the different timing systems disagree?'],
   journal: [
     'How do my recent journal reflections line up with my active Dasha?',
     'What patterns should I watch for during this planetary period?',
@@ -107,57 +109,8 @@ export const AskCopilotDrawer: React.FC<AskCopilotDrawerProps> = ({
 
   const storageKey = `${CHAT_STORAGE_PREFIX}${profileId ?? 'guest'}`;
 
-  useEffect(() => {
-    let cancelled = false;
-    let hasLocalMsgs = false;
-    try {
-      const raw = localStorage.getItem(storageKey);
-      const parsed = raw ? JSON.parse(raw) : [];
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        hasLocalMsgs = true;
-        setMessages(parsed.map((item: ChatMessage) => normalizeAssistantMessage(item)));
-      } else {
-        setMessages([]);
-      }
-    } catch {
-      setMessages([]);
-    }
-
-    // Only fetch server conversation history when the drawer is actually opened and local cache is empty
-    if (profileId && askOpen && !hasLocalMsgs) {
-      fetch(`${apiBaseUrl}/api/conversations/${encodeURIComponent(profileId)}`, {
-        headers: authHeaders(),
-      })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (cancelled || !data || !Array.isArray(data.messages) || data.messages.length === 0) return;
-          const serverMsgs: ChatMessage[] = data.messages.map((m: any, idx: number) => {
-            const resp = m.structured?.response;
-            return normalizeAssistantMessage({
-              id: m.id ?? `srv-${idx}`,
-              role: m.role === 'user' ? 'user' : 'assistant',
-              text: m.content ?? '',
-              timestamp: m.createdAt ? new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
-              mode: m.structured?.mode,
-              headline: typeof resp?.headline === 'string' && resp.headline.trim() ? resp.headline : undefined,
-              verdict: resp?.verdict,
-              highlights: resp?.highlights,
-              because: Array.isArray(resp?.because) ? resp.because : undefined,
-              timing: Array.isArray(resp?.timing) ? resp.timing : undefined,
-              uncertainty: typeof resp?.uncertainty === 'string' && resp.uncertainty.trim() ? resp.uncertainty : undefined,
-              reflect: typeof resp?.reflect === 'string' && resp.reflect.trim() ? resp.reflect : undefined,
-              followUps: Array.isArray(resp?.followUps) ? resp.followUps : undefined,
-            });
-          });
-          setMessages(serverMsgs);
-        })
-        .catch(() => {});
-    }
-
-    return () => {
-      cancelled = true;
-    };
-  }, [profileId, apiBaseUrl, storageKey, askOpen]);
+  useEffect(() => restoreConversation(storageKey, apiBaseUrl, askOpen ? profileId : null, setMessages),
+    [profileId, apiBaseUrl, storageKey, askOpen]);
 
   const endRef = useRef<HTMLDivElement | null>(null);
 
@@ -167,7 +120,7 @@ export const AskCopilotDrawer: React.FC<AskCopilotDrawerProps> = ({
 
   useEffect(() => {
     try {
-      localStorage.setItem(storageKey, JSON.stringify(messages.slice(-30)));
+      localStorage.setItem(storageKey, serializeConversation(messages));
     } catch {
       // ignore
     }

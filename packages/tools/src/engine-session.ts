@@ -128,6 +128,7 @@ export interface SlowTransitIngress {
 
 export interface EngineSessionInput {
   natal: NatalChart;
+  dailyLocation?: { tzId: string; lat: number; lon: number };
   shadbala?: ShadbalaResult | null;
   ashtakvarga?: AshtakvargaResult | null;
   dashas?: VimshottariDashaTree | null;
@@ -144,6 +145,7 @@ export interface EngineSessionInput {
  */
 export class EngineSession {
   readonly natal: NatalChart;
+  readonly dailyLocation: EngineSessionInput['dailyLocation'];
   private _shadbala: ShadbalaResult | null;
   private _ashtakvarga: AshtakvargaResult | null;
   private _vimshottari: VimshottariDashaTree | null;
@@ -175,6 +177,7 @@ export class EngineSession {
 
   constructor(input: EngineSessionInput) {
     this.natal = input.natal;
+    this.dailyLocation = input.dailyLocation;
     this._shadbala = input.shadbala ?? null;
     this._ashtakvarga = input.ashtakvarga ?? null;
     this._vimshottari = input.dashas ?? null;
@@ -187,6 +190,11 @@ export class EngineSession {
 
   getJournalEntries(): JournalContextEntry[] {
     return this._journalEntries;
+  }
+
+  get isWaxingMoon(): boolean {
+    const { moon, sun } = this.natal.grahas;
+    return (moon.lon - sun.lon + 360) % 360 < 180;
   }
 
   getShadbala(): ShadbalaResult {
@@ -594,8 +602,11 @@ export class EngineSession {
     const cached = this._muhurtaCache.get(dateStr);
     if (cached) return cached;
     if (!this._eph) this._eph = await loadEphemeris('astronomy-engine');
-    const digest = createNatalDigest(this.natal);
-    const dayView = buildDay(this._eph, digest, dateStr, this.natal.time.tzId);
+    const digest = { ...createNatalDigest(this.natal), ...this.dailyLocation };
+    const dayView = buildDay(this._eph, digest, dateStr, this.dailyLocation?.tzId ?? this.natal.time.tzId, {
+      dashas: this.getVimshottari(),
+      natalSarvaAshtakvarga: this.getAshtakvarga().sarva,
+    });
     this._muhurtaCache.set(dateStr, dayView);
     return dayView;
   }

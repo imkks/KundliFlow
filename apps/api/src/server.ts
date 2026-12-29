@@ -1,5 +1,6 @@
 import http from 'node:http';
 import path from 'node:path';
+import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
   calculateVargaSign,
@@ -28,6 +29,7 @@ import {
 } from '@astro/engine';
 import { buildChartWorkspace, PLANET_IDS } from '@astro/facts';
 import { buildLevel2Extras } from './level2Extras.js';
+import { currentDateInTz } from './utils/currentDate.js';
 import {
   evaluateRules,
   loadAllRulesFromDir,
@@ -48,6 +50,7 @@ import { AppRouter } from './router/router.js';
 import type { ServerContext } from './types.js';
 import { registerHealthRoutes } from './routes/health.js';
 import { registerAuthRoutes } from './routes/auth.js';
+import { registerLifeRoutes } from './routes/life.js';
 import { registerProfileRoutes } from './routes/profiles.js';
 import { registerReadingRoutes } from './routes/reading.js';
 import { registerChatRoutes } from './routes/chat.js';
@@ -77,7 +80,9 @@ export function createApiRequestHandler(opts?: { dbPath?: string; kbDbPath?: str
   const { rules, version } = loadAllRulesFromDir(RULES_DIR);
 
   const kb = createKnowledgeBase(kbDbPath);
-  const kbSync = kb.syncContentDirectory(KB_DIR, TOPICS_PATH);
+  const catalogFile = path.join(ROOT_DIR, 'packages/content/references/catalog.yaml');
+  const kbSync = kb.syncContentDirectory(KB_DIR, TOPICS_PATH,
+    fs.existsSync(catalogFile) ? { catalogFile, rulesDir: RULES_DIR } : undefined);
   console.log(
     `[API KB] Knowledge Layer ready (${kbSync.itemCount} vetted items, ${kbSync.topicCount} topics, ${
       kbSync.rebuilt ? 'rebuilt index' : 'cached SQLite FTS5'
@@ -312,6 +317,17 @@ export function createApiRequestHandler(opts?: { dbPath?: string; kbDbPath?: str
       );
     }
 
+    if (!level1.natal.lagna || level1.natal.time.timeCertainty === 'unknown') {
+      // A sample clock time cannot establish houses or personal timing.
+      const limited = {
+        limited: true, houses: [], planets: [], dashas: [], yogas: [],
+        overview: { currentChapter: 'Add a birth time to read personal periods.' },
+        transits: { planets: [] }, extendedDashas: null,
+      };
+      return { level1, level2: { findingsCount: 0, simple: limited, standard: limited, detailed: limited } };
+    }
+
+    const referenceDateIso = currentDateInTz(level1.natal.time.tzId);
     const ws = buildChartWorkspace({
       natal: level1.natal,
       shadbala: level1.shadbala ?? null,
@@ -319,6 +335,7 @@ export function createApiRequestHandler(opts?: { dbPath?: string; kbDbPath?: str
       dashas: level1.dashas ?? null,
       transits: level1.transits ?? null,
       avasthas: level1.avasthas ?? null,
+      options: { referenceDateIso },
     });
 
     try {
@@ -329,16 +346,17 @@ export function createApiRequestHandler(opts?: { dbPath?: string; kbDbPath?: str
       });
 
       const ephForExtras = await getServerEphemeris().catch(() => null);
-      const extras = buildLevel2Extras(level1, ephForExtras);
+      const extras = buildLevel2Extras(level1, ephForExtras, referenceDateIso);
 
       const buildDetail = (lvl: DetailLevel) => {
         const dashaReadings = ['maha', 'antar', 'pratyantar']
-          .map((k) => ws.getFact(`dasha.current.${k}`))
-          .filter(Boolean)
-          .map((f) => {
+          .map((k, index) => {
+            const f = ws.getFact(`dasha.current.${k}`);
+            if (!f) return null;
+            // A new main period and its first sub-period can share a lord and start day.
             const pRow = ws.db
-              .prepare('SELECT id FROM period WHERE lord = ? AND start_utc = ?')
-              .get(String(f!.value), String(f!.args.startUtc)) as { id: string } | undefined;
+              .prepare('SELECT id FROM period WHERE level = ? AND lord = ? AND start_utc = ?')
+              .get(index + 1, String(f.value), String(f.args.startUtc)) as { id: string } | undefined;
             return pRow ? renderPeriod(pRow.id, ws, findings, lvl) : null;
           })
           .filter(Boolean);
@@ -395,6 +413,7 @@ export function createApiRequestHandler(opts?: { dbPath?: string; kbDbPath?: str
   registerHealthRoutes(router, context);
   registerAuthRoutes(router, context);
   registerProfileRoutes(router, context);
+  registerLifeRoutes(router, context);
   registerReadingRoutes(router, context);
   registerChatRoutes(router, context);
   registerJournalRoutes(router, context);

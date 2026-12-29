@@ -47,6 +47,7 @@ import com.kundliflow.app.ui.pages.DiscoveryMapPage
 import com.kundliflow.app.ui.pages.GlossaryPage
 import com.kundliflow.app.ui.pages.SettingsAndVaultPage
 import com.kundliflow.app.ui.pages.StrengthsAndYogasPage
+import com.kundliflow.app.ui.time.LifeScreen
 import com.kundliflow.app.ui.pages.TimeMachinePage
 import com.kundliflow.app.ui.pages.ToolsStudioPage
 import com.kundliflow.app.ui.safety.DistressGroundingScreen
@@ -222,6 +223,8 @@ private fun KundliFlowRootScreen(
             onComputeProfile = { res, place -> viewModel.computeOnboardingProfile(res, place) },
             onComplete = {
                 showManualAddOnboarding = false
+                currentPage = AppPage.Shell
+                activeDestination = MainDestination.Life
                 viewModel.finishOnboarding()
             },
         )
@@ -502,7 +505,9 @@ private fun KundliFlowRootScreen(
                     activeDestination = MainDestination.Journal
                     showBackToTodayPill = true
                 },
-                onNavigatePage = { page -> currentPage = page },
+                onNavigatePage = { page ->
+                    if (page == AppPage.TimeMachine) activeDestination = MainDestination.Life else currentPage = page
+                },
                 onShareBlueprint = { triggerShareBlueprint() },
                 onOpenSupport = { viewModel.openSupportHelplines() },
                 onOpenSearch = { showSearchSheet = true },
@@ -689,7 +694,7 @@ private fun KundliFlowRootScreen(
                             isCalendarLoading = state.isCalendarLoading,
                             onChangeCalendarMonth = { y, m -> viewModel.loadCalendarMonth(y, m) },
                             onFetchVarshaphalYear = { yr -> viewModel.fetchVarshaphalForYear(yr) },
-                            onOpenTimeMachine = { currentPage = AppPage.TimeMachine },
+                            onOpenTimeMachine = { activeDestination = MainDestination.Life },
                             onExportDossier = { triggerExportDossier() },
                             onAskPrompt = { prompt -> jumpToAskTab("Kundli Studio", prompt) },
                             initialSubSection = pendingKundliSubSection,
@@ -697,6 +702,16 @@ private fun KundliFlowRootScreen(
                         )
                     }
 
+                    MainDestination.Life -> if (activeProfile != null) {
+                        androidx.compose.runtime.key(activeProfile, state.lifeTimeline) {
+                            LifeScreen(
+                                profile = activeProfile,
+                                timeline = state.lifeTimeline,
+                                fetch = viewModel::fetchLife,
+                                onSettings = { currentPage = AppPage.SettingsAndVault },
+                            )
+                        }
+                    }
                     MainDestination.Journal -> JournalScreen(
                         entries = state.journalEntries,
                         milestones = state.milestones,

@@ -278,7 +278,7 @@ fun ChartScreen(
                         )
                     }
                     Text(
-                        text = "Rectify ›",
+                        text = "Life in stars ›",
                         style = MaterialTheme.typography.labelMedium,
                         color = KundliColors.Gold,
                     )
@@ -470,7 +470,7 @@ fun ChartScreen(
                         if (isMoonOnlyMode) {
                             UnknownTimeGateCard(
                                 title = "Lagna-Dependent Classical Systems",
-                                message = "KP Cuspal Sub-Lords, Sripati Bhava Chalit, and Tajika Muntha require an accurate birth time. Use Time-Machine rectification or update your birth time in Settings.",
+                                message = "KP Cuspal Sub-Lords, Sripati Bhava Chalit, and Tajika Muntha require an accurate birth time. Update your birth time in Settings.",
                                 onAction = onOpenTimeMachine,
                             )
                         } else if (toolsData != null) {
@@ -1096,7 +1096,7 @@ private fun BasicTimelineView(
             }
         }
 
-        // Time-Machine Validator CTA
+        // Life in stars
         Surface(
             color = KundliColors.Surface,
             border = BorderStroke(1.dp, KundliColors.GoldHairline),
@@ -1112,8 +1112,8 @@ private fun BasicTimelineView(
             ) {
                 Icon(Icons.Rounded.History, contentDescription = null, tint = KundliColors.Gold, modifier = Modifier.size(22.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Decode any past or future year", style = MaterialTheme.typography.titleSmall, color = KundliColors.TextMain)
-                    Text("Verify life milestones against your 1950–2060 timeline", style = MaterialTheme.typography.labelSmall, color = KundliColors.TextMuted)
+                    Text("Your life in stars", style = MaterialTheme.typography.titleSmall, color = KundliColors.TextMain)
+                    Text("Explore decades, years and quarters", style = MaterialTheme.typography.labelSmall, color = KundliColors.TextMuted)
                 }
                 Text("›", style = MaterialTheme.typography.titleLarge, color = KundliColors.Gold)
             }

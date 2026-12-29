@@ -18,6 +18,7 @@ import {
 } from '../utils/lifeEventsStore.ts';
 
 interface LifeEventModalProps {
+  profileId: string | null;
   natalChart: NatalChart;
   dashas: VimshottariDashaTree | null;
   yoginiDashas: YoginiDashaTree | null;
@@ -92,6 +93,7 @@ function describeLordHouses(natalChart: NatalChart, lord: string): string {
 }
 
 export const LifeEventModal: React.FC<LifeEventModalProps> = ({
+  profileId,
   natalChart,
   dashas,
   yoginiDashas,
@@ -109,21 +111,21 @@ export const LifeEventModal: React.FC<LifeEventModalProps> = ({
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [category, setCategory] = useState<LifeEventCategory>('career');
   const [savedNotice, setSavedNotice] = useState(false);
-  const [events, setEvents] = useState<LifeEventItem[]>(() => loadLifeEvents());
+  const [events, setEvents] = useState<LifeEventItem[]>(() => loadLifeEvents(profileId));
 
   useEffect(() => {
-    const unsub = subscribeLifeEvents(setEvents);
+    const unsub = subscribeLifeEvents(setEvents, profileId);
     return unsub;
-  }, []);
+  }, [profileId]);
 
   useEffect(() => {
     if (!lifeEventModalOpen) return;
     setSavedNotice(false);
-    setEvents(loadLifeEvents());
+    setEvents(loadLifeEvents(profileId));
     if (lifeEventPreset?.title) setTitle(lifeEventPreset.title);
     if (lifeEventPreset?.date) setDate(lifeEventPreset.date);
     if (lifeEventPreset?.category) setCategory(lifeEventPreset.category);
-  }, [lifeEventModalOpen, lifeEventPreset]);
+  }, [lifeEventModalOpen, lifeEventPreset, profileId]);
 
   const vim = useMemo(() => findActiveVimshottari(dashas, date), [dashas, date]);
   const yoginiTxt = useMemo(() => findYoginiText(yoginiDashas, date), [yoginiDashas, date]);
@@ -141,7 +143,7 @@ export const LifeEventModal: React.FC<LifeEventModalProps> = ({
   const handleSaveMilestone = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !date) return;
-    const next = addLifeEvent({ title: title.trim(), date, category });
+    const next = addLifeEvent({ title: title.trim(), date, category }, profileId);
     setEvents(next);
     setSavedNotice(true);
     setTimeout(() => setSavedNotice(false), 3000);
@@ -398,7 +400,7 @@ export const LifeEventModal: React.FC<LifeEventModalProps> = ({
                         <button
                           type="button"
                           aria-label={`Delete ${ev.title}`}
-                          onClick={() => setEvents(removeLifeEvent(ev.id))}
+                          onClick={() => setEvents(removeLifeEvent(ev.id, profileId))}
                           style={{ color: 'var(--text-muted)', padding: 4 }}
                         >
                           <Trash2 size={13} />

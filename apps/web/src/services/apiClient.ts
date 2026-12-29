@@ -1,9 +1,9 @@
+import type { LifeEventItem, RemoteEvent } from '../utils/lifeEventsStore.ts';
 import { API_BASE_URL } from '../config.ts';
 
 const AUTH_TOKEN_KEY = 'astro_auth_token_v1';
 const BUNDLE_CACHE_PREFIX = 'astro_server_bundle_v2_';
 const TODAY_CACHE_KEY = 'astro_server_today_v1';
-const LAST_SYNC_KEY = 'astro_last_sync_at_v1';
 
 export interface AuthUser {
   id: string;
@@ -48,6 +48,8 @@ export interface TodayPayloadResponse {
     cautionDays: Array<{ date: string; dayScore: number; dayBand: string }>;
     ingressCount: number;
   };
+  transitReadings?: any[];
+  todayMoon?: any;
   activeDashas: any[];
   extendedDashas: any;
 }
@@ -348,7 +350,7 @@ export async function fetchTodaySky(
     const raw = localStorage.getItem(storageKey);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed?.cacheKey === cacheKey && parsed?.data) {
+      if (parsed?.cacheKey === cacheKey && parsed?.data?.dailyVersion === 2) {
         return parsed.data as TodayPayloadResponse;
       }
     }
@@ -415,36 +417,14 @@ export async function fetchPublicKundliBundle(
   return await res.json();
 }
 
-export async function syncDeltaWithServer(profileId: string): Promise<{
-  journalEntries: any[];
-  lifeEvents: any[];
-} | null> {
-  try {
-    const lastSyncedAt = localStorage.getItem(LAST_SYNC_KEY) ?? undefined;
-    const rawJournals = localStorage.getItem('astro_journal_entries_v1');
-    const rawEvents = localStorage.getItem('astro_life_events_v1');
-    const localJournals = rawJournals ? JSON.parse(rawJournals) : [];
-    const localEvents = rawEvents ? JSON.parse(rawEvents) : [];
-
-    const res = await fetch(`${API_BASE_URL}/api/sync`, {
-      method: 'POST',
-      headers: authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({
-        profileId,
-        lastSyncedAt,
-        push: {
-          journalEntries: Array.isArray(localJournals) ? localJournals : [],
-          lifeEvents: Array.isArray(localEvents) ? localEvents : [],
-        },
-      }),
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
-    if (data?.serverTime) {
-      localStorage.setItem(LAST_SYNC_KEY, data.serverTime);
-    }
-    return data?.pull ?? null;
-  } catch {
-    return null;
-  }
+export async function syncLifeEvents(profileId: string, lifeEvents: LifeEventItem[]): Promise<RemoteEvent[]> {
+  const res = await fetch(API_BASE_URL + '/api/sync', {
+    method: 'POST',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ profileId, lifeEvents, milestonesOnly: true }),
+  });
+  if (!res.ok) throw new Error('Could not sync milestones');
+  const data = await res.json();
+  if (!Array.isArray(data.lifeEvents)) throw new Error('Missing milestone list');
+  return data.lifeEvents;
 }

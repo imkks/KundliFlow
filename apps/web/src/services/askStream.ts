@@ -254,25 +254,83 @@ export async function streamAskCopilot(opts: StreamAskOptions): Promise<{
   return { data: finalData, toolSteps };
 }
 
-export function buildAssistantMessageFromResult(data: any, toolSteps: string[]): AiChatMessage {
+export function buildAssistantMessageFromResult(
+  data: any, toolSteps: string[], saved?: Pick<AiChatMessage, 'id' | 'timestamp'>,
+): AiChatMessage {
   const resp = data?.response ?? {};
   const msg: AiChatMessage = {
-    id: `a-${Date.now()}`,
+    id: saved?.id ?? `a-${Date.now()}`,
     role: 'assistant',
     text: typeof resp.answer === 'string' && resp.answer.trim() ? resp.answer : 'No response received.',
-    timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    timestamp: saved?.timestamp ?? new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     mode: data?.mode,
     headline: typeof resp.headline === 'string' && resp.headline.trim() ? resp.headline : undefined,
     verdict: resp.verdict,
     highlights: resp.highlights,
     because: Array.isArray(resp.because) ? resp.because : undefined,
     timing: Array.isArray(resp.timing) ? resp.timing : undefined,
+    reasoning: Array.isArray(resp.reasoning) ? resp.reasoning : undefined,
+    references: Array.isArray(resp.references) ? resp.references : undefined,
+    referencesWithdrawn: resp.referencesWithdrawn === true,
     uncertainty: typeof resp.uncertainty === 'string' && resp.uncertainty.trim() ? resp.uncertainty : undefined,
     reflect: typeof resp.reflect === 'string' && resp.reflect.trim() ? resp.reflect : undefined,
     followUps: Array.isArray(resp.followUps) ? resp.followUps : undefined,
     steps: toolSteps.length > 0 ? toolSteps : undefined,
   };
   return normalizeAssistantMessage(msg);
+}
+
+/** Recheck publication on reconnect. Keep the answer available offline without a stale badge. */
+export function cacheableMessage(message: AiChatMessage): AiChatMessage {
+  if (!message.references?.length) return message;
+  const { references: _links, ...rest } = message;
+  return { ...rest, referencesPending: true };
+}
+
+export function serializeConversation(messages: AiChatMessage[]) {
+  return JSON.stringify(messages.slice(-30).map(cacheableMessage));
+}
+
+export function restoreConversation(
+  storageKey: string, apiBaseUrl: string, profileId: string | null | undefined,
+  setMessages: (update: AiChatMessage[] | ((old: AiChatMessage[]) => AiChatMessage[])) => void,
+) {
+  let cancelled = false;
+  let local: AiChatMessage[] = [];
+  try {
+    const parsed = JSON.parse(localStorage.getItem(storageKey) ?? '[]');
+    if (Array.isArray(parsed)) local = parsed.map(cacheableMessage).map(normalizeAssistantMessage);
+  } catch {
+    // The server can restore a missing or malformed cache.
+  }
+  setMessages(local);
+  if (profileId && (!local.length || local.some((m) => m.referencesPending))) {
+    void fetch(`${apiBaseUrl}/api/conversations/${encodeURIComponent(profileId)}`, {
+      headers: authHeaders(), cache: 'no-store',
+    })
+      .then((r) => r.ok ? r.json() : null)
+      .then((data) => {
+        if (cancelled || !Array.isArray(data?.messages) || !data.messages.length) return;
+        const saved = data.messages.map(messageFromHistory);
+        // Do not overwrite a new question or a clear action that happened during the request.
+        setMessages((old) => old === local ? saved : old);
+      })
+      .catch(() => {});
+  }
+  return () => { cancelled = true; };
+}
+
+/** Use the same structured response for live and saved readings. */
+export function messageFromHistory(m: any, idx: number): AiChatMessage {
+  const base = {
+    id: m.id ?? `srv-${idx}`,
+    text: m.content ?? '',
+    timestamp: m.createdAt ? new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
+  };
+  if (m.role === 'user') return { ...base, role: 'user' };
+  return buildAssistantMessageFromResult({
+    ...m.structured, response: { ...m.structured?.response, answer: base.text },
+  }, [], base);
 }
 
 export function clearServerConversation(apiBaseUrl: string, profileId: string | null): void {

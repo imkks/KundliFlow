@@ -13,7 +13,6 @@ import type {
   ShadbalaResult,
   SubjectiveLog,
 } from '@astro/engine';
-import { CITIES } from '@astro/content';
 import type { UserProfileInput } from '../components/OnboardingModal.tsx';
 import type { AuthUser, ServerProfileSummary } from '../services/apiClient.ts';
 import type { JournalEntry } from '../components/JournalExplorer.tsx';
@@ -135,18 +134,13 @@ export interface AppState {
 const initialSavedProfile = loadInitialProfile();
 const initialActiveProfile = initialSavedProfile ?? EMPTY_PROFILE;
 
-const defaultTodayLocation = (() => {
-  const matched = CITIES.find((c) => c.name.toLowerCase() === initialActiveProfile.cityName.toLowerCase());
-  if (matched) {
-    return { name: matched.name, lat: matched.lat, lon: matched.lon, tzId: matched.tzId };
-  }
-  return {
-    name: initialActiveProfile.cityName,
-    lat: initialActiveProfile.lat,
-    lon: initialActiveProfile.lon,
-    tzId: initialActiveProfile.tzId,
-  };
-})();
+// Keep the coordinates the user saved, including cities with the same name.
+const defaultTodayLocation = {
+  name: initialActiveProfile.cityName,
+  lat: initialActiveProfile.lat,
+  lon: initialActiveProfile.lon,
+  tzId: initialActiveProfile.tzId,
+};
 
 let state: AppState = {
   savedProfile: initialSavedProfile,

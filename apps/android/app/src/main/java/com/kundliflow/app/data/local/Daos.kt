@@ -73,6 +73,17 @@ interface JournalDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertMilestone(event: LifeEventEntity)
+
+    @Query("SELECT * FROM life_events WHERE id = :id")
+    suspend fun milestoneById(id: String): LifeEventEntity?
+
+    @androidx.room.Transaction
+    suspend fun mergeMilestone(incoming: LifeEventEntity) {
+        val old = milestoneById(incoming.id)
+        if (old == null || (old.profileId == incoming.profileId && old.synced && old.updatedAt < incoming.updatedAt)) {
+            upsertMilestone(incoming)
+        }
+    }
 }
 
 @Dao

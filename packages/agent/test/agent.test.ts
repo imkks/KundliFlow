@@ -11,9 +11,10 @@ import {
 } from '@astro/engine';
 import { buildChartWorkspace } from '@astro/facts';
 import { evaluateRules, loadRuleFile, loadStrengthConfig } from '@astro/rules';
-import { createKnowledgeBase } from '@astro/kb';
-import { EngineSession } from '@astro/tools';
-import { DEEP_AGENT_TOOLS, MockLlmClient, runAgentQuery, type LlmClient } from '../src/index.js';
+import { createKnowledgeBase, type PublishedReference } from '@astro/kb';
+import { EngineSession, ToolServer } from '@astro/tools';
+import { presentReading } from '../src/presentation.js';
+import { ComposedAnswerSchema, DEEP_AGENT_TOOLS, MockLlmClient, routeLayer0, runAgentQuery, verifyComposedAnswer, type LlmClient } from '../src/index.js';
 
 const ROOT_DIR = path.resolve(__dirname, '../../..');
 const STRENGTH_PATH = path.join(ROOT_DIR, 'packages/content/strength.yaml');
@@ -84,6 +85,69 @@ describe('DA-M4: DeepAgent parallel tool_use, RAG & automatic observed evidence 
     const engineSession = new EngineSession({ natal, shadbala, ashtakvarga, dashas });
     return { ws, kb, findings, engineSession };
   }
+
+  it('keeps editorial searches separate and resolves only displayed approved links on both paths', async () => {
+    const { ws, kb, findings } = setupSampleChart();
+    try {
+      const ref: PublishedReference = {
+        id: 'ref.test', target: 'concept.house10', kind: 'classical', revision: '1'.repeat(64),
+        title: 'Invented work', edition: 'Test edition', author: 'Example', school: 'Test',
+        locator: 'Test page', paraphrase: 'A theme of responsibility.', conditions: 'Test case',
+        exceptions: [], relationship: 'supports',
+      };
+      const insert = (link: PublishedReference) => kb.db.prepare('INSERT INTO kb_reference VALUES (?, ?, ?)')
+        .run(link.id, link.target, JSON.stringify(link));
+      insert(ref);
+      const server = new ToolServer(ws, kb);
+      expect(server.search_knowledge('noresultsxyz').items).toEqual([]);
+      const hits = server.search_knowledge('Karma Bhava', { house: 10 });
+      expect(hits.items[0]?.text).toContain('[ref.test]');
+      expect(hits.items[0]?.text).not.toContain('Source:');
+      expect(server.getObservedEvidence().corpus).toBe('');
+      expect(server.getObservedEvidence().ids.size).toBe(0);
+      const bookOnly = ComposedAnswerSchema.parse({
+        answer: 'There is career potential.', because: [{ claim: 'Career', evidenceIds: [ref.target] }],
+      });
+      expect(verifyComposedAnswer(bookOnly, server.getObservedEvidence(), [], ws).valid).toBe(false);
+
+      const question = 'What is Karma Bhava?';
+      let prompt = '';
+      const result = await runAgentQuery({
+        question, ws, kb, findings, enableCritic: false,
+        precomputedRoute: { ...routeLayer0(question, kb), lane: 'conceptual', intent: 'conceptual', kbQueries: ['Karma Bhava'] },
+        llm: { async runAgentTurn(ctx) {
+          prompt = ctx.dynamicSystemContext ?? '';
+          return { text: JSON.stringify({ responseType: 'conceptual', answer: 'A theme of responsibility.',
+            referenceIds: [ref.id], references: [{ title: 'Fabricated' }] }) };
+        } },
+      });
+      expect(prompt).toContain('[ref.test]');
+      expect(prompt).not.toContain(ref.locator);
+      expect(result.mode).toBe('conceptual');
+      expect(result.response.references).toEqual([ref]);
+      for (const answer of ['BPHS chapter 99, verse 15 says so.', 'K.S. Charak notes an exception.']) {
+        const draft = ComposedAnswerSchema.parse({ responseType: 'conceptual', answer });
+        expect(verifyComposedAnswer(draft, server.getObservedEvidence(), [], ws).valid).toBe(false);
+      }
+
+      const target = findings[0]!.id;
+      const chartRef = { ...ref, target, id: 'ref.chart' };
+      const exception = { ...chartRef, id: 'ref.exception', relationship: 'qualifies' as const };
+      insert(chartRef);
+      insert(exception);
+      server.seedObservedEvidence([target, 'lord.house10']);
+      expect(server.referenceContext([], [target])).toContain('[ref.exception]');
+      const draft = ComposedAnswerSchema.parse({ answer: 'A possible career theme.',
+        because: [{ claim: 'A possibility', evidenceIds: [target], referenceIds: [chartRef.id] }] });
+      const check = () => verifyComposedAnswer(draft, server.getObservedEvidence(), [], ws).valid;
+      expect(check()).toBe(true);
+      expect(presentReading(draft, undefined, server.getObservedEvidence().references).references).toEqual([exception, chartRef]);
+      draft.because[0]!.evidenceIds = ['lord.house10'];
+      expect(check()).toBe(false);
+      draft.because[0]!.referenceIds = ['ref.invented'];
+      expect(check()).toBe(false);
+    } finally { ws.close(); kb.close(); }
+  });
 
   it('handles conversational greetings naturally with 0 tool calls', async () => {
     const { ws, kb, findings, engineSession } = setupSampleChart();

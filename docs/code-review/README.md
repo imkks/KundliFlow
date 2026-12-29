@@ -14,6 +14,7 @@ This directory contains an exhaustive, multi-part expert code review, security a
 | **[04. Architecture & Refactoring Plan](file:///Users/krish/Developer/MyAstro/docs/code-review/04-ARCHITECTURE-AND-REFACTORING.md)** | Structural drift & modernization roadmap | PWA vs Client-Server divergence, database unification, Hono/Fastify proposal, Zustand state refactoring |
 | **[05. Token-Efficient Codebase Map](file:///Users/krish/Developer/MyAstro/docs/code-review/05-CODEBASE-MAP.md)** | Comprehensive file-by-file index | Summary, key exports, and dependencies of every file in `apps/` and `packages/` to minimize token overhead |
 | **[06. Server-Centric Architecture Plan](file:///Users/krish/Developer/MyAstro/docs/code-review/06-SERVER-CENTRIC-ARCHITECTURE-PLAN.md)** | Static Blueprint & Daily Sky Delta plan | Plan to compute fixed birth charts once, cache daily transits once/day, strip client compute, and prepare for Android |
+| **[07. Prediction review](07-PREDICTION-REVIEW.md)** | Ask AI, Today and Life | Reproductions, fixes, test coverage and remaining limits |
 
 ---
 

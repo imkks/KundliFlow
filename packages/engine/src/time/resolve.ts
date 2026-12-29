@@ -32,6 +32,9 @@ export type TimeResolutionResult =
  * Handles ambiguous or invalid local times (such as DST transition jumps).
  */
 export const resolveBirthTime = (input: BirthInput): TimeResolutionResult => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date) || !/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(input.time)) {
+    return { success: false, error: 'INVALID_INPUT', message: 'Enter a date and a local time in HH:mm or HH:mm:ss format.' };
+  }
   const parts = input.time.split(':').map(Number);
   const hour = parts[0] ?? 0;
   const minute = parts[1] ?? 0;
@@ -57,8 +60,18 @@ export const resolveBirthTime = (input: BirthInput): TimeResolutionResult => {
     };
   }
 
-  // Check for ambiguous time (e.g. DST fall-back where 01:30 happens twice)
-  // Luxon picks one offset; we can inspect possible offset changes
+  // Luxon normalizes skipped wall times and picks an offset for repeated times.
+  if (dt.toISODate() !== input.date || dt.hour !== hour || dt.minute !== minute || dt.second !== second) {
+    return { success: false, error: 'INVALID_INPUT', message: 'This local time did not exist on that date. Check the birth time and time zone.' };
+  }
+  const offsets = dt.getPossibleOffsets();
+  if (offsets.length > 1) {
+    return {
+      success: false, error: 'AMBIGUOUS_LOCAL_TIME',
+      message: 'This local time occurred twice. Check the recorded UTC offset or use an unknown birth time.',
+      candidates: offsets.map(candidate => candidate.toISO()!),
+    };
+  }
   const utcOffsetMinutes = dt.offset;
   const utcOffsetHours = utcOffsetMinutes / 60;
   const utc = dt.toUTC();

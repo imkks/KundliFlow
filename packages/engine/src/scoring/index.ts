@@ -36,10 +36,10 @@ export interface ScoreContext {
   transitMoonNakshatraIndex: number;
   natalMoonSignIndex: number;
   natalMoonNakshatraIndex: number;
-  natalLagnaLord: VedicGraha;
+  natalLagnaLord?: VedicGraha;
   natalSarvaAshtakvarga: number[]; // 12 values
   currentHoraLord: VedicGraha;
-  runningMahadashaLord: VedicGraha;
+  runningMahadashaLord?: VedicGraha;
   runningAntardashaLord?: VedicGraha;
   activeInauspiciousWindow?: string | null; // e.g. "Rahu Kalam"
 }
@@ -164,7 +164,7 @@ export const scoreHour = (
 
   // 4. Hora Lord vs Natal Lagna Lord Natural Friendship
   const relation =
-    ctx.currentHoraLord === ctx.natalLagnaLord
+    !ctx.natalLagnaLord ? 'neutral' : ctx.currentHoraLord === ctx.natalLagnaLord
       ? 'friend'
       : (FRIENDSHIP_TABLE[ctx.natalLagnaLord]?.[ctx.currentHoraLord] ?? 'neutral');
 
@@ -174,7 +174,7 @@ export const scoreHour = (
   else horaVal = 0;
 
   totalScore += horaVal;
-  factors.push({
+  if (ctx.natalLagnaLord) factors.push({
     id: 'hora',
     name: 'Hora Alignment',
     value: horaVal,
@@ -232,7 +232,7 @@ export const scoreHour = (
     tara_name: taraName,
     bindus: savBindus,
     hora_lord: ctx.currentHoraLord.charAt(0).toUpperCase() + ctx.currentHoraLord.slice(1),
-    lagna_lord: ctx.natalLagnaLord.charAt(0).toUpperCase() + ctx.natalLagnaLord.slice(1),
+    lagna_lord: ctx.natalLagnaLord ? ctx.natalLagnaLord.charAt(0).toUpperCase() + ctx.natalLagnaLord.slice(1) : '',
     window_name: ctx.activeInauspiciousWindow || '',
   };
 

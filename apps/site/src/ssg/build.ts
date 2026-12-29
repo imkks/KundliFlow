@@ -169,8 +169,9 @@ function writeHtmlPage(
         : ''
     }
     <link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap.xml" />
-    <link rel="icon" type="image/svg+xml" href="/astoraya-icon.svg" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/astoraya-icon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <meta name="theme-color" content="#09090d" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -1301,7 +1302,7 @@ async function main() {
   );
 
   // Copy shared root static files from apps/web/public
-  for (const assetName of ['CNAME', 'astoraya-icon.svg', 'privacy.html', 'terms.html', 'delete-account.html']) {
+  for (const assetName of ['CNAME', 'astoraya-icon.svg', 'astoraya-icon.png', 'apple-touch-icon.png', 'favicon-32x32.png', 'privacy.html', 'terms.html', 'delete-account.html']) {
     const src = path.join(WEB_PUBLIC_DIR, assetName);
     if (fs.existsSync(src)) {
       fs.copyFileSync(src, path.join(DIST_DIR, assetName));

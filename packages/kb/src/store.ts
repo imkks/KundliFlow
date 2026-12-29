@@ -10,13 +10,21 @@ import {
   type TopicMap,
 } from './schema.js';
 
-const KB_SCHEMA_VERSION = 'kb_v2_porter';
+import { loadReferenceCatalog, type CatalogPaths, type PublishedReference } from './references.js';
+
+const KB_SCHEMA_VERSION = 'kb_v3_references';
 
 export const KB_SCHEMA = `
 CREATE TABLE IF NOT EXISTS kb_meta (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS kb_reference (
+  id TEXT PRIMARY KEY,
+  target TEXT NOT NULL,
+  payload TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS kb_reference_target ON kb_reference(target);
 CREATE TABLE IF NOT EXISTS kb_item (
   id TEXT PRIMARY KEY,
   type TEXT NOT NULL,
@@ -131,7 +139,9 @@ export interface KnowledgeBase {
   ingestConceptsFile(filePath: string): number;
   ingestConceptsDir(dirPath: string): number;
   ingestTopicsFile(filePath: string): number;
-  syncContentDirectory(kbDir: string, topicsPath: string): SyncContentResult;
+  syncContentDirectory(kbDir: string, topicsPath: string, paths?: CatalogPaths): SyncContentResult;
+  readonly contentRevision: string;
+  referencesFor(targets: string[]): PublishedReference[];
   ingestItems(items: KbItem[]): number;
   searchKnowledge(query: string, filters?: KbSearchFilters, k?: number): KbItem[];
   getTopic(id: string): TopicMap | null;
@@ -291,23 +301,31 @@ function buildRecallOrFts(tokens: string[]): string | null {
 
 const TOPIC_KEYWORDS: Record<string, string[]> = {
   home_family: ['home', 'house', 'family', 'mother', 'property', 'real estate', 'peace', 'living', 'domestic'],
-  career: ['career', 'job', 'work', 'profession', 'promotion', 'boss', 'business', 'status', 'office'],
-  money: ['money', 'wealth', 'income', 'salary', 'finance', 'saving', 'rich', 'debt', 'cash'],
-  relationships: ['marriage', 'partner', 'spouse', 'love', 'relationship', 'wife', 'husband', 'dating'],
+  career: ['career', 'job', 'work', 'profession', 'promotion', 'boss', 'business', 'office', 'promoted', 'layoff', 'laid off', 'fired', 'interview', 'naukri', 'employer', 'hired', 'resign', 'unemployed'],
+  money: ['money', 'wealth', 'income', 'salary', 'finance', 'saving', 'rich', 'debt', 'cash', 'budget', 'spending', 'expense'],
+  relationships: ['marriage', 'partner', 'spouse', 'love', 'relationship', 'wife', 'husband', 'dating', 'married', 'marry', 'wedding', 'shaadi', 'shadi', 'vivah', 'engagement', 'engaged', 'commitment'],
   education: ['study', 'education', 'exam', 'college', 'degree', 'learn', 'school'],
   children_progeny: ['child', 'children', 'progeny', 'kids', 'son', 'daughter', 'baby', 'conception', 'pregnancy'],
-  travel_relocation: ['travel', 'relocat', 'foreign', 'abroad', 'visa', 'settle abroad', 'moving country', 'journey', 'immigration'],
+  travel_relocation: ['travel', 'relocate', 'relocating', 'relocation', 'foreign', 'abroad', 'visa', 'settle abroad', 'moving country', 'journey', 'immigration'],
   disputes_litigation: ['dispute', 'litigation', 'court', 'lawsuit', 'legal', 'enemy', 'enemies', 'conflict', 'adversary'],
   health_routine: ['health', 'sick', 'ill', 'disease', 'routine', 'stress', 'fitness', 'sleep', 'body'],
   self_personality: ['self', 'personality', 'who am i', 'nature', 'temperament', 'strength', 'weakness'],
-  year_ahead: ['year', '2026', '2027', 'ahead', 'upcoming', 'forecast', 'next 12'],
-  decision_timing: ['when', 'timing', 'should i', 'best time', 'decide', 'switch', 'move'],
+  year_ahead: ['year', 'ahead', 'upcoming', 'forecast', 'next 12'],
+  decision_timing: ['when', 'kab', 'timing', 'today', 'tomorrow', 'aaj', 'muhurta', 'hora', 'should i', 'best time', 'decide', 'switch', 'move'],
   spirituality: ['spirit', 'meditation', 'dharma', 'purpose', 'karma', 'moksha', 'soul'],
 };
 
-function computeContentFingerprint(kbDir: string, topicsPath: string): string {
+function computeContentFingerprint(kbDir: string, topicsPath: string, paths?: CatalogPaths): string {
   const hash = crypto.createHash('sha256');
   hash.update(KB_SCHEMA_VERSION);
+  if (paths) {
+    hash.update(fs.readFileSync(paths.catalogFile));
+    for (const file of fs.readdirSync(paths.rulesDir).sort()) {
+      if (!/\.ya?ml$/.test(file) || file.startsWith('sample_')) continue;
+      hash.update(file);
+      hash.update(fs.readFileSync(path.join(paths.rulesDir, file)));
+    }
+  }
   hash.update('\0');
   if (fs.existsSync(topicsPath)) {
     hash.update(path.basename(topicsPath));
@@ -442,8 +460,8 @@ export function createKnowledgeBase(dbPath: string = ':memory:'): KnowledgeBase 
     return parsed.topics.length;
   };
 
-  const syncContentDirectory = (kbDir: string, topicsPath: string): SyncContentResult => {
-    const fingerprint = computeContentFingerprint(kbDir, topicsPath);
+  const syncContentDirectory = (kbDir: string, topicsPath: string, paths?: CatalogPaths): SyncContentResult => {
+    const fingerprint = computeContentFingerprint(kbDir, topicsPath, paths);
     const prev = db
       .prepare("SELECT value FROM kb_meta WHERE key = 'content_hash'")
       .get() as { value: string } | undefined;
@@ -454,10 +472,13 @@ export function createKnowledgeBase(dbPath: string = ':memory:'): KnowledgeBase 
       return { rebuilt: false, itemCount: cnt.n, topicCount: topicsCache.length };
     }
 
+    const references = paths ? loadReferenceCatalog(paths, kbDir).published : [];
     let topicCount = 0;
     let itemCount = 0;
     const tx = db.transaction(() => {
-      db.exec('DELETE FROM kb_item; DELETE FROM topic_map;');
+      db.exec('DELETE FROM kb_item; DELETE FROM topic_map; DELETE FROM kb_reference;');
+      const save = db.prepare('INSERT INTO kb_reference (id, target, payload) VALUES (?, ?, ?)');
+      for (const ref of references) save.run(ref.id, ref.target, JSON.stringify(ref));
       topicsCache.length = 0;
       if (fs.existsSync(topicsPath)) {
         topicCount = ingestTopicsFile(topicsPath);
@@ -549,6 +570,8 @@ export function createKnowledgeBase(dbPath: string = ':memory:'): KnowledgeBase 
       }
     }
 
+    // Empty queries can browse by filter. A failed search must not return unrelated sources.
+    if (query.trim()) return [];
     const sql = `SELECT k.* FROM kb_item k WHERE ${whereSql} LIMIT ?`;
     return db.prepare(sql).all(...params, k) as KbItem[];
   };
@@ -566,16 +589,21 @@ export function createKnowledgeBase(dbPath: string = ':memory:'): KnowledgeBase 
     const exact = getTopic(topicOrQuestion.trim().toLowerCase());
     if (exact) return exact;
 
-    const q = topicOrQuestion.toLowerCase();
+    // Ignore chart coordinates. A mention of the tenth house is not a home question.
+    const q = topicOrQuestion.toLowerCase().replace(/\b(?:\d{1,2}(?:st|nd|rd|th)\s+houses?|houses?\s*\d{1,2})\b/g, ' ');
     let bestId = 'year_ahead';
     let bestScore = 0;
+    let hasSubject = false;
 
     for (const [tid, kws] of Object.entries(TOPIC_KEYWORDS)) {
       let score = 0;
       for (const kw of kws) {
-        if (q.includes(kw)) score += 1;
+        if (new RegExp('\\b' + kw + 's?\\b').test(q)) score += 1;
       }
-      if (score > bestScore) {
+      // Timing words qualify the subject, even when there are several of them.
+      const subject = tid !== 'decision_timing' && tid !== 'year_ahead';
+      if (score && (subject === hasSubject ? score > bestScore : subject)) {
+        hasSubject = subject;
         bestScore = score;
         bestId = tid;
       }
@@ -591,6 +619,15 @@ export function createKnowledgeBase(dbPath: string = ':memory:'): KnowledgeBase 
     ingestConceptsDir,
     ingestTopicsFile,
     syncContentDirectory,
+    get contentRevision() {
+      return (db.prepare("SELECT value FROM kb_meta WHERE key='content_hash'").get() as { value: string } | undefined)?.value ?? 'unsynced';
+    },
+    referencesFor(targets) {
+      if (!targets.length) return [];
+      const rows = db.prepare('SELECT payload FROM kb_reference WHERE target IN (SELECT value FROM json_each(?)) ORDER BY id')
+        .all(JSON.stringify(targets)) as { payload: string }[];
+      return rows.map((row) => JSON.parse(row.payload) as PublishedReference);
+    },
     ingestItems,
     searchKnowledge,
     getTopic,

@@ -12,6 +12,7 @@ import com.kundliflow.app.data.local.PreferenceEntity
 import com.kundliflow.app.data.local.RhythmEntity
 import com.kundliflow.app.data.local.StoredAuthUser
 import com.kundliflow.app.data.local.TodaySkyCacheEntity
+import com.kundliflow.app.data.mapper.LifeReadings
 import com.kundliflow.app.data.mapper.BundleMappers
 import com.kundliflow.app.data.mapper.ProfileMeta
 import com.kundliflow.app.data.remote.KundliApiClient
@@ -26,6 +27,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -38,7 +42,7 @@ import kotlin.math.roundToInt
 
 /**
  * Offline-first repository coordinating Room (9 tables) and live KundliFlow API
- * (`https://129.225.104.43.sslip.io`).
+ * (`https://api.astoraya.com`).
  */
 class KundliRepository(
     val db: KundliFlowDatabase,
@@ -316,6 +320,10 @@ class KundliRepository(
         todayJson to tomorrowJson
     }
 
+    suspend fun fetchLife(profileId: String, scale: String, year: Int): LifeReadings? = withContext(Dispatchers.IO) {
+        api.fetchLife(profileId, scale, year).getOrNull()?.let { LifeReadings.parse(it, scale) }
+    }
+
     suspend fun fetchCalendarJson(meta: ProfileMeta, year: Int, month: Int): String? = withContext(Dispatchers.IO) {
         val dateStr = "${year}-${month.toString().padStart(2, '0')}-15"
         api.fetchCalendar(meta.id, year, month, dateStr, meta.tzId).getOrNull()
@@ -363,6 +371,36 @@ class KundliRepository(
         db.journalDao().upsertMilestone(event)
         if (authStore.getUser() != null) {
             syncProfileJournalBestEffort(event.profileId, emptyList(), listOf(event))
+        }
+    }
+
+    /** Bring back only confirmed memories, including deletions made on the web.
+     * Never replace pending local changes or a different profile's entries. */
+    suspend fun refreshMilestones(profileId: String) = withContext(Dispatchers.IO) {
+        if (authStore.getUser() == null) return@withContext
+        val payload = buildJsonObject {
+            put("profileId", profileId)
+            put("lastSyncedAt", "1970-01-01T00:00:00Z")
+            put("milestonesOnly", true)
+        }
+        val raw = api.syncJournal(payload.toString()).getOrNull() ?: return@withContext
+        val events = runCatching { json.parseToJsonElement(raw).jsonObject["lifeEvents"]?.jsonArray }
+            .getOrNull() ?: return@withContext
+        for (element in events) {
+            val entry = runCatching {
+                val obj = element.jsonObject
+                if (obj["profileId"]?.jsonPrimitive?.content != profileId ||
+                    obj["confirmed"]?.jsonPrimitive?.booleanOrNull != true) return@runCatching null
+                LifeEventEntity(
+                    id = obj.getValue("id").jsonPrimitive.content, profileId = profileId,
+                    title = obj.getValue("title").jsonPrimitive.content,
+                    eventDate = obj.getValue("eventDate").jsonPrimitive.content,
+                    category = obj.getValue("category").jsonPrimitive.content,
+                    updatedAt = obj.getValue("updatedAt").jsonPrimitive.content,
+                    deleted = obj["deleted"]?.jsonPrimitive?.booleanOrNull == true, synced = true,
+                )
+            }.getOrNull() ?: continue
+            db.journalDao().mergeMilestone(entry)
         }
     }
 

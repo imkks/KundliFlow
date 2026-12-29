@@ -197,7 +197,7 @@ export function extractActiveChartSignatures(opts: {
     for (const p of PLANET_IDS) {
       const g = engineSession.natal.grahas[p];
       if (!g) continue;
-      if (String(g.dignity ?? '').toLowerCase() === 'debilitated') {
+      if (String(ws?.getFact(`dignity.${p}`)?.value ?? g.dignity ?? '').toLowerCase() === 'debilitated') {
         const h = g.houses.houseFromLagna;
         if (h === 3 || h === 6 || h === 8) {
           pushSig({
@@ -344,7 +344,7 @@ export function runShastraLibrarian(opts: {
     }
 
     const lines = pickedRules.map(
-      (item) => `[${item.id}] ${capWords(item.text, 125)}${item.source ? ` [Source: ${item.source}]` : ''}`,
+      (item) => `[${item.id}] ${capWords(item.text, 125)}`,
     );
     return {
       rules: pickedRules,
@@ -352,7 +352,7 @@ export function runShastraLibrarian(opts: {
       matchedSignatures: [],
       ruleIds: pickedRules.map((r) => r.id),
       hasCriticalException: false,
-      formattedBlock: lines.length ? `## Classical Treatise Reference (Knowledge Layer)\n${lines.join('\n')}` : '',
+      formattedBlock: lines.length ? `## Editorial background (Knowledge Layer)\n${lines.join('\n')}` : '',
       criticExceptionSummary: '',
     };
   }
@@ -408,24 +408,22 @@ export function runShastraLibrarian(opts: {
   if (pickedRules.length > 0) {
     const ruleLines = pickedRules.map((item, idx) => {
       const sigTag = idx < chartTriggeredCount && matchedSignatures[idx] ? ` (Chart-Triggered: ${matchedSignatures[idx]})` : '';
-      return `[${item.id}]${sigTag} ${capWords(item.text, 105)}${item.source ? ` [Source: ${item.source}]` : ''}`;
+      return `[${item.id}]${sigTag} ${capWords(item.text, 105)}`;
     });
     sections.push(
-      `## Classical Treatise Rules & Cancellations (Knowledge Layer — Apply to Chart Evidence Above)\n${ruleLines.join('\n')}`,
+      `## Editorial rules & cancellations (Knowledge Layer — Apply to Chart Evidence Above)\n${ruleLines.join('\n')}`,
     );
   }
   if (exemplar) {
     sections.push(
-      `## Master Case Reasoning Pattern (Method Blueprint Only — Do NOT Reuse Example Planets/Dates)\n${capWords(exemplar.text, 130)}${
-        exemplar.source ? ` [Source: ${exemplar.source}]` : ''
-      }`,
+      `## Master Case Reasoning Pattern (Method Blueprint Only — Do NOT Reuse Example Planets/Dates)\n${capWords(exemplar.text, 130)}`,
     );
   }
 
   const criticSourceRules = criticalRules.length > 0 ? criticalRules : pickedRules.slice(0, 2);
   const criticExceptionSummary = criticSourceRules
     .slice(0, 3)
-    .map((r) => `[${r.id}] ${capWords(r.text, 55)}${r.source ? ` (${r.source})` : ''}`)
+    .map((r) => `[${r.id}] ${capWords(r.text, 55)}`)
     .join('\n');
 
   return {
@@ -502,6 +500,8 @@ export async function runParallelSpecialistAnalysts(opts: {
           matchedReport.natalPromise.summary,
           matchedReport.dashaConvergence.summary,
           matchedReport.transitGate.summary,
+          ...(matchedReport.forwardTimeline?.phases.map((p) =>
+            `${p.startUtc}..${p.endUtc} ${p.dashaLabel} ${p.phaseTag} (${p.conviction}). ${p.engineNote}. ${p.brakeNote}.`) ?? []),
           matchedReport.annualConfirmation?.summary ?? '',
           ...matchedReport.mustDisclose.slice(0, 2).map((m) => `MUST_DISCLOSE [${m.code}]: ${m.summary}`),
         ]
@@ -509,7 +509,7 @@ export async function runParallelSpecialistAnalysts(opts: {
           .join('\n')
       : 'Use chart orientation and domain indicators.';
     const kbSummary = domainKb
-      .map((r) => `[${r.id}] ${capWords(r.text, 75)}${r.source ? ` (${r.source})` : ''}`)
+      .map((r) => `[${r.id}] ${capWords(r.text, 75)}`)
       .join('\n');
 
     return { skill, focusQ, reportSummary, kbSummary };
@@ -525,8 +525,8 @@ export async function runParallelSpecialistAnalysts(opts: {
       const userPrompt = [
         `Domain: ${t.skill.title} (${t.skill.id})`,
         `Sub-Question: ${t.focusQ}`,
-        `Chart Snapshot:\n${orientationSnippet.slice(0, 520)}`,
-        `Computed Domain Convergence:\n${t.reportSummary.slice(0, 950)}`,
+        `Chart Snapshot:\n${orientationSnippet.slice(0, 1200)}`,
+        `Computed Domain Convergence:\n${t.reportSummary}`,
         t.kbSummary ? `Relevant Classical Book Rules:\n${t.kbSummary.slice(0, 750)}` : '',
       ]
         .filter(Boolean)

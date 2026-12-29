@@ -19,7 +19,7 @@ data class HttpPayloadResult(
 
 /**
  * HTTP & SSE client targeting KundliFlow backend (`BuildConfig.API_BASE_URL`).
- * Default server: https://129.225.104.43.sslip.io
+ * Default server: https://api.astoraya.com
  */
 class KundliApiClient(
     private val baseUrl: String = BuildConfig.API_BASE_URL.trimEnd('/'),
@@ -96,6 +96,9 @@ class KundliApiClient(
     ): Result<String> =
         get("/api/profiles/${encode(profileId)}/today?date=${encode(date)}&tzId=${encode(tzId)}&lat=$lat&lon=$lon")
             .map { it.body }
+
+    suspend fun fetchLife(profileId: String, scale: String, year: Int): Result<String> =
+        get("/api/profiles/${encode(profileId)}/life?scale=${encode(scale)}&year=$year").map { it.body }
 
     suspend fun fetchCalendar(
         profileId: String,

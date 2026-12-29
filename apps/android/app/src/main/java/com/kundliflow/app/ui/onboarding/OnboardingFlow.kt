@@ -129,14 +129,9 @@ fun OnboardingFlow(
     val selectedGoals = remember { mutableStateListOf<String>() }
     var name by remember { mutableStateOf(signedInUser?.name ?: "") }
     var timeCertainty by remember { mutableStateOf("exact") }
-    var birthDate by remember { mutableStateOf("1998-09-07") }
-    var birthTime by remember { mutableStateOf("23:20:00") }
-    var selectedPlace by remember {
-        mutableStateOf(
-            offlineCities.firstOrNull()?.let { ResolvedPlace(it.name, it.lat, it.lon, it.tzId) }
-                ?: ResolvedPlace("Jamshedpur", 22.8, 86.1667, "Asia/Kolkata"),
-        )
-    }
+    var birthDate by remember { mutableStateOf("") }
+    var birthTime by remember { mutableStateOf("") }
+    var selectedPlace by remember { mutableStateOf<ResolvedPlace?>(null) }
     var ayanamsa by remember { mutableStateOf("lahiri") }
     var showAyanamsaPicker by remember { mutableStateOf(false) }
     var showPlacePicker by remember { mutableStateOf(false) }
@@ -290,6 +285,7 @@ fun OnboardingFlow(
                             color = KundliColors.TextMuted,
                             textAlign = TextAlign.Center,
                         )
+                        com.kundliflow.app.ui.time.LifePreview()
                     }
                 } else {
                     Row(
@@ -579,9 +575,10 @@ fun OnboardingFlow(
                                         ) {
                                             Icon(Icons.Rounded.LocationOn, contentDescription = null, tint = KundliColors.Teal, modifier = Modifier.size(18.dp))
                                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                Text(selectedPlace.name, style = MaterialTheme.typography.titleSmall, color = KundliColors.TextMain, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(selectedPlace?.name ?: "Select birth city", style = MaterialTheme.typography.titleSmall, color = KundliColors.TextMain, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                 Text(
-                                                    text = String.format(Locale.US, "%.2f° N, %.2f° E · %s", selectedPlace.lat, selectedPlace.lon, selectedPlace.tzId),
+                                                    text = selectedPlace?.let { String.format(Locale.US, "%.2f°, %.2f° · %s", it.lat, it.lon, it.tzId) }
+                                                        ?: "Choose a city for local time",
                                                     style = MonoCitationStyle,
                                                     color = KundliColors.TextMuted,
                                                     maxLines = 1,
@@ -610,7 +607,10 @@ fun OnboardingFlow(
                         }
 
                         Button(
+                            enabled = birthDate.isNotEmpty() && selectedPlace != null &&
+                                (birthTime.isNotEmpty() || timeCertainty == "unknown"),
                             onClick = {
+                                val place = selectedPlace ?: return@Button
                                 step = 4
                                 onComputeProfile(
                                     OnboardingResult(
@@ -618,11 +618,11 @@ fun OnboardingFlow(
                                         timeCertainty = timeCertainty,
                                         birthDate = birthDate,
                                         birthTime = birthTime,
-                                        cityName = selectedPlace.name,
+                                        cityName = place.name,
                                         ayanamsa = ayanamsa,
                                         goals = selectedGoals.toList(),
                                     ),
-                                    selectedPlace,
+                                    place,
                                 )
                             },
                             shape = RoundedCornerShape(14.dp),

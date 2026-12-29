@@ -3,7 +3,7 @@ import type { NatalChart, VargaType } from '@astro/engine';
 import { API_BASE_URL } from '../config.ts';
 import { authHeaders } from '../services/apiClient.ts';
 
-export type MainTab = 'today' | 'ask' | 'kundli' | 'journal';
+export type MainTab = 'today' | 'ask' | 'kundli' | 'life' | 'journal';
 export type LegacyTabAlias = MainTab | 'timing' | 'strengths';
 export type KundliModuleId = 'charts' | 'dashas' | 'strengths' | 'yogas' | 'transits' | 'systems';
 export type ReadingDepth = 'simple' | 'standard' | 'detailed';
@@ -219,14 +219,11 @@ function parseHashLocation(): { tab: MainTab; module?: KundliModuleId; prompt?: 
     const params = new URLSearchParams(window.location.search);
     const qTab = (params.get('tab') || '').toLowerCase();
     const qPrompt = params.get('prompt') || undefined;
-    if (qTab === 'today' || qTab === 'ask' || qTab === 'kundli' || qTab === 'journal') {
-      return { tab: qTab, ...(qPrompt ? { prompt: qPrompt } : {}) };
-    }
-    const raw = window.location.hash.replace(/^#\/?/, '').toLowerCase();
-    if (raw === 'today' || raw === 'ask' || raw === 'kundli' || raw === 'journal') {
+    const raw = window.location.hash.replace(/^#\/?/, '').toLowerCase() || qTab;
+    if (raw === 'today' || raw === 'ask' || raw === 'kundli' || raw === 'life' || raw === 'journal') {
       return { tab: raw, ...(qPrompt ? { prompt: qPrompt } : {}) };
     }
-    if (raw === 'timing') return { tab: 'kundli', module: 'dashas', ...(qPrompt ? { prompt: qPrompt } : {}) };
+    if (raw === 'timing') return { tab: 'life', ...(qPrompt ? { prompt: qPrompt } : {}) };
     if (raw === 'strengths') return { tab: 'kundli', module: 'strengths', ...(qPrompt ? { prompt: qPrompt } : {}) };
     if (qPrompt) return { tab: 'today', prompt: qPrompt };
   } catch {
@@ -303,8 +300,7 @@ export const ReadingProvider: React.FC<ReadingProviderProps> = ({
   const setActiveTab = useCallback((rawTab: LegacyTabAlias) => {
     let targetTab: MainTab;
     if (rawTab === 'timing') {
-      targetTab = 'kundli';
-      setKundliModule('dashas');
+      targetTab = 'life';
     } else if (rawTab === 'strengths') {
       targetTab = 'kundli';
       setKundliModule('strengths');

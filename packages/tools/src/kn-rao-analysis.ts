@@ -118,6 +118,25 @@ export function getTransitEffectiveHousesWithRetro(
   return Array.from(houses);
 }
 
+type TransitState = { houseFromLagna: number; retrograde: boolean; sav: number };
+
+/** The low-score threshold applies to the sign total (SAV). Planet BAV has a maximum of eight. */
+export function evaluateDoubleTransit(
+  targets: ReadonlySet<number>,
+  sky?: { jupiter: TransitState; saturn: TransitState } | null,
+) {
+  const hits = (planet: 'jupiter' | 'saturn') => {
+    const state = sky?.[planet];
+    return !!state && getTransitEffectiveHousesWithRetro(planet, state.houseFromLagna, state.retrograde)
+      .some((house) => targets.has(house));
+  };
+  const jupHits = hits('jupiter');
+  const satHits = hits('saturn');
+  const savGateBlocked = !!sky && (sky.jupiter.sav < 25 || sky.saturn.sav < 25);
+  const doubleTransitActive = jupHits && satHits && !savGateBlocked;
+  return { jupHits, satHits, savGateBlocked, doubleTransitActive };
+}
+
 /**
  * Birth-Lagna Overlay on Vargas (Madhya Parashari Ch. XIV, PDF p. 71–72):
  * Counts how many of D9, D3, D12, D30 place the planet into fixed D1 houses 1, 4, 5, or 9.

@@ -89,14 +89,12 @@ import com.kundliflow.app.ui.theme.AppThemeMode
 import com.kundliflow.app.ui.theme.KundliColors
 import com.kundliflow.app.ui.theme.MonoCitationStyle
 
-/**
- * 4-Pillar Android Bottom Navigation Architecture.
- * Zero hamburger drawer; Ask AI promoted to primary tab #2; Time/Calculations unified into Kundli.
- */
+/** Shared phone dock and tablet navigation rail. */
 enum class MainDestination(val label: String, val icon: ImageVector) {
     Today("Today", Icons.Rounded.WbTwilight),
     AskAi("Ask AI", Icons.Rounded.AutoAwesome),
     Kundli("Kundli", Icons.Rounded.Stars),
+    Life("Life", Icons.Rounded.History),
     Journal("Journal", Icons.Rounded.Book),
 }
 
@@ -1148,8 +1146,8 @@ private fun ProfileHubSheetContent(
                     HorizontalDivider(color = KundliColors.SubtleDivider, modifier = Modifier.padding(horizontal = 14.dp))
                     HubSheetRow(
                         icon = Icons.Rounded.History,
-                        title = "Time-Machine (1950–2060)",
-                        subtitle = "Verify past life events against Dashas",
+                        title = "Life in stars",
+                        subtitle = "Zoom from decades to quarters",
                         accent = KundliColors.Gold,
                         onClick = { onNavigatePage(AppPage.TimeMachine) },
                     )

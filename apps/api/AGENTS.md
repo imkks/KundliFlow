@@ -18,6 +18,7 @@ Node HTTP server (`@astro/api`) bundling all `@astro/*` workspace packages via `
 | `health.ts` | `GET /health`, `GET /api/diagnostics/compare` | Active ephemeris diagnostics & Swisseph vs Astronomy Engine benchmark |
 | `auth.ts` | `POST /api/auth/google`, `GET /api/auth/me` | Google OAuth or dev email login; lists owned profiles |
 | `profiles.ts` | `GET /api/profiles`, `POST /api/profiles`, `POST /api/profiles/:id/activate`, `DELETE /api/profiles/:id`, `GET /api/profiles/:id/bundle`, `GET /api/profiles/:id/today`, `GET /api/profiles/:id/calendar`, `GET /api/profiles/:id/varshaphal`, `GET /api/profiles/:id/dashboard` | `POST /api/profiles` upserts profile, increments `bundle_version`, recomputes Level 1 & Level 2 (`simple`/`standard`/`detailed`), clears `daily_sky_cache`. `GET .../bundle` supports `If-None-Match` -> `304` |
+| `life.ts` / `publicTools.ts` | `GET /api/profiles/:id/life`, `POST /api/public/life` | [Life in stars](../../docs/LIFE_VIEW.md) grouped by scale and year for saved and guest profiles. Supports legacy day requests |
 | `reading.ts` | `GET /api/facts/:profileId/:factId`, `POST /api/reading` | Clickable fact/rule evidence lookup; Level 2 reading retrieval/evaluation |
 | `chat.ts` | `GET /api/conversations/:id`, `POST /api/ask` | Q&A history + Level 3 `runAgentQuery` with `text/event-stream` SSE streaming |
 | `journal.ts` | `POST /api/sync`, `GET /api/journal/:profileId`, `POST /api/journal` | Delta sync for journal entries & life events |

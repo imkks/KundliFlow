@@ -13,7 +13,9 @@ import {
 } from 'lucide-react';
 import type { UserProfileInput } from './OnboardingModal.tsx';
 import type { ReadingDepth } from '../context/ReadingContext.tsx';
-import { GooglePlaceAutocomplete } from './GooglePlaceAutocomplete.tsx';
+import { GooglePlaceAutocomplete, type PlaceSelection } from './GooglePlaceAutocomplete.tsx';
+
+const LifePreview = React.lazy(() => import('../tabs/LifeTab.tsx').then(m => ({ default: m.LifePreview })));
 
 interface FirstVisitOnboardingProps {
   onComplete: (profile: UserProfileInput, lens: ReadingDepth) => void;
@@ -55,19 +57,17 @@ export const FirstVisitOnboarding: React.FC<FirstVisitOnboardingProps> = ({
   onRequestSignIn,
 }) => {
   const [name, setName] = useState('');
-  const [birthDate, setBirthDate] = useState('1995-08-15');
-  const [birthTime, setBirthTime] = useState('09:30:00');
+  const [birthDate, setBirthDate] = useState('');
+  const [birthTime, setBirthTime] = useState('');
+  const [sample, setSample] = useState(false);
   const [timeCertainty, setTimeCertainty] = useState<'exact' | 'approx' | 'unknown'>('exact');
   const [selectedLens, setSelectedLens] = useState<ReadingDepth>('simple');
-  const [place, setPlace] = useState<{ cityName: string; lat: number; lon: number; tzId: string }>({
-    cityName: 'New Delhi, Delhi, India',
-    lat: 28.6139,
-    lon: 77.209,
-    tzId: 'Asia/Kolkata',
-  });
+  const [city, setCity] = useState('');
+  const [place, setPlace] = useState<PlaceSelection | null>(null);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!place || !birthDate || (!birthTime && timeCertainty !== 'unknown')) return;
     onComplete(
       {
         name: name.trim() || 'My Natal Chart',
@@ -101,9 +101,9 @@ export const FirstVisitOnboarding: React.FC<FirstVisitOnboardingProps> = ({
         style={{
           width: 'min(980px, 100%)',
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))',
           gap: 28,
-          padding: 28,
+          padding: 'clamp(14px, 4vw, 28px)',
           border: '1px solid var(--border)',
         }}
       >
@@ -111,7 +111,7 @@ export const FirstVisitOnboarding: React.FC<FirstVisitOnboardingProps> = ({
         <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 18 }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
-              <img src={`${(import.meta as any).env?.BASE_URL || '/'}astoraya-icon.svg`} alt="Astoraya" width={34} height={34} style={{ borderRadius: 9 }} />
+              <img src={`${(import.meta as any).env?.BASE_URL || '/'}astoraya-icon.png`} alt="Astoraya" width={34} height={34} style={{ borderRadius: 9 }} />
               <span className="serif-title" style={{ fontSize: 21, color: 'var(--text-main)', fontWeight: 600 }}>
                 Astoraya
               </span>
@@ -176,13 +176,20 @@ export const FirstVisitOnboarding: React.FC<FirstVisitOnboardingProps> = ({
             </div>
           </div>
 
+          <details style={{ color: 'var(--text-secondary)', fontSize: 13, lineHeight: 1.55 }}
+            onToggle={e => setSample(e.currentTarget.open)}>
+            <summary style={{ cursor: 'pointer', color: 'var(--teal)', fontWeight: 700 }}>Try a sample Life timeline</summary>
+            {sample && <React.Suspense fallback={<p>Opening example…</p>}><LifePreview /></React.Suspense>}
+            <p>Nothing here is saved. Birth details unlock your personal stars. Without a birth time you can explore the example.</p>
+          </details>
+
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div style={{ padding: 10, borderRadius: 10, background: 'var(--surface-alt)', border: '1px solid var(--border-subtle)', fontSize: 11.5 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--teal)', fontWeight: 700, marginBottom: 3 }}>
-                <ShieldCheck size={14} /> Step 2 of 2 · Saved to Your Account
+                <ShieldCheck size={14} /> Step 2 of 2 · Your birth details
               </div>
               <div style={{ color: 'var(--text-muted)', lineHeight: 1.45 }}>
-                Your chart is calculated once, cached locally on this device, and synced under your signed-in account.
+                Guest milestones stay on this device. Signed-in charts and confirmed milestones sync with your account.
               </div>
             </div>
           </div>
@@ -228,6 +235,7 @@ export const FirstVisitOnboarding: React.FC<FirstVisitOnboardingProps> = ({
                 id="onb-time"
                 type="time"
                 step="1"
+                required={timeCertainty !== 'unknown'}
                 disabled={timeCertainty === 'unknown'}
                 value={birthTime}
                 onChange={(e) => setBirthTime(e.target.value)}
@@ -238,14 +246,14 @@ export const FirstVisitOnboarding: React.FC<FirstVisitOnboardingProps> = ({
 
           <div>
             <span style={{ fontSize: 11, color: 'var(--text-muted)', display: 'block', marginBottom: 5 }}>
-              Birth Time Certainty:
+              How certain is your birth time?
             </span>
             <div style={{ display: 'flex', gap: 6 }}>
               {(
                 [
                   { id: 'exact', label: 'Exact' },
                   { id: 'approx', label: 'Approx (±15m)' },
-                  { id: 'unknown', label: 'Unknown (Moon Ref)' },
+                  { id: 'unknown', label: 'Unknown' },
                 ] as const
               ).map((c) => (
                 <button
@@ -274,24 +282,25 @@ export const FirstVisitOnboarding: React.FC<FirstVisitOnboardingProps> = ({
               <MapPin size={12} /> Birth City / Location
             </label>
             <GooglePlaceAutocomplete
-              value={place.cityName}
-              onPlaceSelect={(p) => setPlace(p)}
-              onTextChange={(txt) => setPlace((prev) => ({ ...prev, cityName: txt }))}
+              value={city}
+              onPlaceSelect={p => { setPlace(p); setCity(p.cityName); }}
+              onTextChange={text => { setCity(text); setPlace(null); }}
               placeholder="Search birth city, town, or use GPS…"
               showCurrentLocationBtn={true}
               autoRequestLocation={false}
             />
+            {!place ? <small style={{ color: 'var(--text-muted)' }}>Choose a result to set the coordinates and time zone.</small> :
             <div style={{ display: 'flex', gap: 10, marginTop: 6, fontSize: 11, color: 'var(--text-muted)', flexWrap: 'wrap' }}>
               <span>Lat: <strong style={{ color: 'var(--teal)' }}>{place.lat.toFixed(2)}°</strong></span>
               <span>•</span>
               <span>Lon: <strong style={{ color: 'var(--teal)' }}>{place.lon.toFixed(2)}°</strong></span>
               <span>•</span>
               <span>Timezone: <strong style={{ color: 'var(--teal)' }}>{place.tzId}</strong></span>
-            </div>
+            </div>}
           </div>
 
-          <button type="submit" className="btn btn-primary" style={{ padding: '12px 16px', fontSize: 13.5, marginTop: 4 }}>
-            Generate My Chart <ArrowRight size={15} />
+          <button type="submit" disabled={!place} className="btn btn-primary" style={{ padding: '12px 16px', fontSize: 13.5, marginTop: 4 }}>
+            Open My Timeline <ArrowRight size={15} />
           </button>
           {onRequestSignIn && (
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 4, fontSize: 12 }}>

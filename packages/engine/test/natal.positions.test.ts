@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import {
   loadEphemeris,
   resolveBirthTime,
-  computePositions,
+  computePositions, dmsToDeg, degToDms,
   type BirthInput,
 } from '../src/index.js';
 import birthFixture from '../../../fixtures/sample-1998-09-07-jamshedpur/birth.json' assert { type: 'json' };
@@ -18,6 +18,15 @@ describe('M1 Positions & Natal Engine Tests', () => {
     lon: 86.16666666666667,
     timeCertainty: 'exact',
   };
+
+  it('reads dotted angles and preserves the sign through the minutes and seconds', () => {
+    const value = 27 + 40 / 60 + 54 / 3600;
+    expect(dmsToDeg('27.40.54')).toBeCloseTo(value, 9);
+    expect(dmsToDeg('-27-40-54')).toBeCloseTo(-value, 9);
+    expect(dmsToDeg([-27, 40, 54])).toBeCloseTo(-value, 9);
+    expect(dmsToDeg(degToDms(-0.5))).toBeCloseTo(-0.5, 9);
+    expect(dmsToDeg('27-40-54.5')).toBeCloseTo(value + 0.5 / 3600, 9);
+  });
 
   it('accurately resolves birth time, UTC instant, Julian Day and LMT', () => {
     const res = resolveBirthTime(birthInput);

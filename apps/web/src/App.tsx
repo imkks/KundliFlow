@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
+  Route,
   BookOpen,
   User,
   Printer,
@@ -56,9 +57,11 @@ import {
   type MainTab,
   type ReadingDepth,
 } from './context/ReadingContext.tsx';
+import { cityClock, withDailyReading } from './utils/daily.ts';
 import { TodayTab } from './tabs/TodayTab.tsx';
 import { AskAiTab } from './tabs/AskAiTab.tsx';
 import { KundliTab } from './tabs/KundliTab.tsx';
+import { watchMilestoneSync } from './utils/lifeEventsStore.ts';
 import { JournalTab } from './tabs/JournalTab.tsx';
 import { API_BASE_URL } from './config.ts';
 
@@ -84,6 +87,7 @@ const CommandPaletteModal = React.lazy(() =>
 const GoogleAuthModal = React.lazy(() =>
   import('./components/GoogleAuthModal.tsx').then((m) => ({ default: m.GoogleAuthModal }))
 );
+const LifeTab = React.lazy(() => import('./tabs/LifeTab.tsx'));
 const LifeEventModal = React.lazy(() =>
   import('./components/LifeEventModal.tsx').then((m) => ({ default: m.LifeEventModal }))
 );
@@ -104,12 +108,13 @@ import {
   fetchPublicKundliBundle,
   fetchTodaySky,
   clearTodaySkyCache,
-  syncDeltaWithServer,
+  syncLifeEvents,
   fetchAuthMe,
   logoutAuth,
   deleteProfileOnServer,
   type AuthUser,
   type ServerProfileSummary,
+  type TodayPayloadResponse,
 } from './services/apiClient.ts';
 
 import {
@@ -150,6 +155,7 @@ function loadPendingHandoff(): UserProfileInput | null {
 }
 
 interface AppShellProps {
+  milestoneId: string;
   userName: string;
   birthDate: string;
   birthTime: string;
@@ -210,7 +216,7 @@ const AppShell: React.FC<AppShellProps> = (props) => {
     reading,
     apiOffline,
     retryReading,
-    activeTab,
+    activeTab: requestedTab,
     setActiveTab,
     glossaryRequest,
     openGlossaryModal,
@@ -244,10 +250,13 @@ const AppShell: React.FC<AppShellProps> = (props) => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  const limited = !props.natalChart.lagna || props.natalChart.time.timeCertainty === 'unknown';
+  const activeTab = limited ? 'life' : requestedTab;
   const PILLARS: { id: MainTab; label: string; Icon: React.FC<{ size?: number }> }[] = [
     { id: 'today', label: 'Today', Icon: TodayHorizonIcon },
     { id: 'ask', label: 'Ask AI', Icon: AskStarIcon },
     { id: 'kundli', label: 'Kundli', Icon: KundliDiamondIcon },
+    { id: 'life', label: 'Life', Icon: ({ size }) => <Route size={size} /> },
     { id: 'journal', label: 'Journal', Icon: JournalAlmanacIcon },
   ];
 
@@ -280,7 +289,7 @@ const AppShell: React.FC<AppShellProps> = (props) => {
         </button>
 
         <nav className="studio-rail-nav" role="tablist" aria-label="Primary navigation">
-          {PILLARS.map(({ id, label, Icon }) => {
+          {PILLARS.filter(p => !limited || p.id === 'life').map(({ id, label, Icon }) => {
             const isActive = activeTab === id;
             return (
               <button
@@ -656,6 +665,10 @@ const AppShell: React.FC<AppShellProps> = (props) => {
               })}
             </div>
 
+            <select className="lens-select" aria-label="Reading mode" value={depth}
+              onChange={event => setDepth(event.target.value as ReadingDepth)}>
+              {DEPTH_LEVELS.map(id => <option key={id} value={id}>{LENS_META[id].shortLabel}</option>)}
+            </select>
             <ThemeToggle />
 
             {isQuant && (
@@ -756,6 +769,7 @@ const AppShell: React.FC<AppShellProps> = (props) => {
 
           {activeTab === 'kundli' && (
             <KundliTab
+              milestoneId={props.milestoneId}
               profileId={props.backendProfileId}
               natalChart={props.natalChart}
               currentTransits={props.currentTransits}
@@ -788,8 +802,17 @@ const AppShell: React.FC<AppShellProps> = (props) => {
             />
           )}
 
+          {activeTab === 'life' && (
+            <React.Suspense fallback={<p>Opening your timeline…</p>}>
+              <LifeTab key={props.milestoneId} profileId={props.backendProfileId}
+                natal={props.natalChart} dashas={props.dashas} onEdit={props.onOpenEditProfile} />
+            </React.Suspense>
+          )}
+
           {activeTab === 'journal' && (
             <JournalTab
+              key={props.milestoneId}
+              milestoneId={props.milestoneId}
               natalChart={props.natalChart}
               currentScore={props.currentScore}
               dayView={props.dayView}
@@ -806,6 +829,8 @@ const AppShell: React.FC<AppShellProps> = (props) => {
       {/* Shared Progressive Disclosure Modals */}
       <React.Suspense fallback={null}>
         <LifeEventModal
+          key={props.milestoneId}
+          profileId={props.milestoneId}
           natalChart={props.natalChart}
           dashas={props.dashas}
           yoginiDashas={props.yoginiDashas}
@@ -870,9 +895,9 @@ const AppShell: React.FC<AppShellProps> = (props) => {
         </React.Suspense>
       )}
 
-      {/* 4-Pillar Obsidian Glass Mobile Bottom Bar */}
+      {/* Mobile navigation */}
       <nav className="studio-mobile-nav" aria-label="Mobile navigation">
-        {PILLARS.map(({ id, label, Icon }) => {
+        {PILLARS.filter(p => !limited || p.id === 'life').map(({ id, label, Icon }) => {
           const isActive = activeTab === id;
           return (
             <button
@@ -945,6 +970,11 @@ export default function App() {
   const birthDate = activeProfile.birthDate;
   const birthTime = activeProfile.birthTime;
   const tzId = activeProfile.tzId;
+  useEffect(() => {
+    if (!authUser || !backendProfileId || !savedProfiles.some(p => p.id === backendProfileId)) return;
+    return watchMilestoneSync(backendProfileId, events => syncLifeEvents(backendProfileId, events));
+  }, [authUser?.id, backendProfileId, savedProfiles]);
+
   const timeCertainty = activeProfile.timeCertainty;
   const ayanamsa = activeProfile.ayanamsa;
 
@@ -970,10 +1000,16 @@ export default function App() {
     appStore.setState((s) => ({ retryTick: updater(s.retryTick) }));
   const setServerLevel1 = (l: any) => appStore.setState({ serverLevel1: l });
   const setServerLevel2 = (l: any) => appStore.setState({ serverLevel2: l });
-  const setServerTransits = (t: any) => appStore.setState({ serverTransits: t });
-  const setDayView = (d: any) => appStore.setState({ dayView: d });
-  const setCurrentScore = (s: any) => appStore.setState({ currentScore: s });
-  const setMonthPeakSummary = (m: any) => appStore.setState({ monthPeakSummary: m });
+  const applyToday = (payload: TodayPayloadResponse) => {
+    const { hour } = cityClock(payload.tzId);
+    appStore.setState(prev => ({
+      dayView: payload.dayView,
+      currentScore: payload.dayView?.hourlyScores?.[hour] ?? null,
+      serverTransits: payload.transits,
+      monthPeakSummary: payload.monthPeakSummary ?? null,
+      serverLevel2: withDailyReading(prev.serverLevel2, payload),
+    }));
+  };
   const setAvakahada = (a: any) => appStore.setState({ avakahada: a });
   const setDashas = (d: any) => appStore.setState({ dashas: d });
   const setYoginiDashas = (y: any) => appStore.setState({ yoginiDashas: y });
@@ -1154,6 +1190,9 @@ export default function App() {
   };
 
   const handleSaveProfile = (p: UserProfileInput, mode: 'add' | 'edit' = 'add') => {
+    if (!authUser) {
+      p = { ...p, localId: (mode === 'edit' && activeProfile.localId) || 'guest-' + crypto.randomUUID() };
+    }
     const preservedId = mode === 'edit' ? (selectedServerProfileId ?? backendProfileId ?? null) : null;
     forceRecomputeRef.current = true;
     try {
@@ -1269,8 +1308,7 @@ export default function App() {
       setServerError(null);
       const forceRecompute = forceRecomputeRef.current;
       forceRecomputeRef.current = false;
-      const nowLocal = new Date();
-      const todayStr = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, '0')}-${String(nowLocal.getDate()).padStart(2, '0')}`;
+      const todayStr = cityClock(activeCity.tzId || tzId).date;
 
       try {
         if (!authUser) {
@@ -1310,11 +1348,7 @@ export default function App() {
           setAshtakvarga(l1.ashtakvarga ?? null);
           setChalit(l1.chalit ?? null);
           setShadbala(l1.shadbala ?? null);
-          setDayView(todayPayload.dayView);
-          setServerTransits(todayPayload.transits);
-          setMonthPeakSummary(todayPayload.monthPeakSummary ?? null);
-          const curHour = nowLocal.getHours();
-          setCurrentScore(todayPayload.dayView?.hourlyScores?.[curHour] || todayPayload.dayView?.hourlyScores?.[12] || null);
+          applyToday(todayPayload);
           return;
         }
 
@@ -1365,15 +1399,7 @@ export default function App() {
         );
         if (cancelled) return;
 
-        setDayView(todayPayload.dayView);
-        setServerTransits(todayPayload.transits);
-        setMonthPeakSummary(todayPayload.monthPeakSummary ?? null);
-        const curHour = nowLocal.getHours();
-        setCurrentScore(todayPayload.dayView?.hourlyScores?.[curHour] || todayPayload.dayView?.hourlyScores?.[12] || null);
-
-        if (fromServerMutation) {
-          syncDeltaWithServer(profileId).catch(() => {});
-        }
+        applyToday(todayPayload);
       } catch (err: any) {
         if (!cancelled) {
           setServerError(err?.message ?? 'Could not connect to Astoraya API server.');
@@ -1389,12 +1415,25 @@ export default function App() {
     };
   }, [authChecked, savedProfile, selectedServerProfileId, authUser?.id, userName, birthDate, birthTime, cityName, lat, lon, tzId, timeCertainty, ayanamsa, retryTick]);
 
-  // Refresh ONLY /today when the user changes their current location city (never mutates birth profile!)
+  const [clock, setClock] = useState(() => new Date());
   useEffect(() => {
-    if (!natalChart) return;
+    const tick = () => setClock(new Date());
+    const timer = window.setInterval(tick, 60000);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, []);
+  const { date: todayStr, hour } = cityClock(activeCity.tzId || tzId, clock);
+  useEffect(() => {
+    if (dayView) appStore.setState({ currentScore: dayView.date === todayStr ? dayView.hourlyScores[hour] ?? null : null });
+  }, [dayView, todayStr, hour]);
+
+  // Refresh the sky on a local date or location change without rewriting the birth profile.
+  useEffect(() => {
+    if (!natalChart || loading) return;
     let cancelled = false;
-    const nowLocal = new Date();
-    const todayStr = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, '0')}-${String(nowLocal.getDate()).padStart(2, '0')}`;
     if (!backendProfileId) {
       fetchPublicKundliBundle(
         {
@@ -1417,11 +1456,7 @@ export default function App() {
       )
         .then((res) => {
           if (cancelled) return;
-          setDayView(res.todayPayload.dayView);
-          setServerTransits(res.todayPayload.transits);
-          setMonthPeakSummary(res.todayPayload.monthPeakSummary ?? null);
-          const curHour = nowLocal.getHours();
-          setCurrentScore(res.todayPayload.dayView?.hourlyScores?.[curHour] || res.todayPayload.dayView?.hourlyScores?.[12] || null);
+          applyToday(res.todayPayload);
         })
         .catch(() => {});
       return () => {
@@ -1431,17 +1466,13 @@ export default function App() {
     fetchTodaySky(backendProfileId, todayStr, activeCity.tzId || tzId, activeCity.lat, activeCity.lon)
       .then((todayPayload) => {
         if (cancelled) return;
-        setDayView(todayPayload.dayView);
-        setServerTransits(todayPayload.transits);
-        setMonthPeakSummary(todayPayload.monthPeakSummary ?? null);
-        const curHour = nowLocal.getHours();
-        setCurrentScore(todayPayload.dayView?.hourlyScores?.[curHour] || todayPayload.dayView?.hourlyScores?.[12] || null);
+        applyToday(todayPayload);
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [activeCity.name, activeCity.lat, activeCity.lon, activeCity.tzId]);
+  }, [activeCity.name, activeCity.lat, activeCity.lon, activeCity.tzId, todayStr]);
 
   const d1Placements: ChartPlacement[] = useMemo(() => {
     if (!natalChart || !natalChart.lagna) return [];
@@ -1547,6 +1578,9 @@ export default function App() {
             } catch {
               // ignore
             }
+            if (!window.location.hash && !new URLSearchParams(window.location.search).has('tab')) {
+              window.history.replaceState(null, '', '#/life');
+            }
             handleSaveProfile(p, 'add');
           }}
           onRequestSignIn={!authUser ? () => setShowAuthModal(true) : undefined}
@@ -1633,7 +1667,7 @@ export default function App() {
     );
   }
 
-  if (loading || !natalChart || !natalChart.lagna) {
+  if (loading || !natalChart) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100vh', gap: 16 }}>
         <Sparkles style={{ color: 'var(--gold)', width: 36, height: 36 }} className="spin" />
@@ -1653,6 +1687,7 @@ export default function App() {
       serverLevel2={serverLevel2}
     >
       <AppShell
+        milestoneId={backendProfileId ?? activeProfile.localId ?? ['guest', userName, birthDate, birthTime, lat, lon].join('|')}
         userName={userName}
         birthDate={birthDate}
         birthTime={birthTime}

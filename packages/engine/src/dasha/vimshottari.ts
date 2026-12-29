@@ -43,6 +43,19 @@ export interface DashaNode {
   subPeriods?: DashaNode[];
 }
 
+/** ISO civil dates use half-open intervals at every level, including transition days. */
+export function vimshottariAt(tree: VimshottariDashaTree | undefined | null, date: string): DashaNode[] {
+  const active: DashaNode[] = [];
+  let periods = tree?.periods;
+  while (periods) {
+    const node: DashaNode | undefined = periods.find(p => p.startDateIso <= date && date < p.endDateIso);
+    if (!node) break;
+    active.push(node);
+    periods = node.subPeriods;
+  }
+  return active;
+}
+
 export interface VimshottariBalance {
   startingLord: VedicGraha;
   balanceFraction: number; // 0..1 remaining

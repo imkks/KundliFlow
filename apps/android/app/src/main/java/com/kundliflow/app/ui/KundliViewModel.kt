@@ -10,6 +10,7 @@ import com.kundliflow.app.data.local.JournalEntryEntity
 import com.kundliflow.app.data.local.LifeEventEntity
 import com.kundliflow.app.data.local.PreferenceEntity
 import com.kundliflow.app.data.local.StoredAuthUser
+import com.kundliflow.app.data.mapper.LifeTimeline
 import com.kundliflow.app.data.mapper.BundleMappers
 import com.kundliflow.app.data.mapper.NatalSummary
 import com.kundliflow.app.data.mapper.ProfileMeta
@@ -94,6 +95,7 @@ data class KundliAppUiState(
     val showConstructiveRedirect: Boolean = false,
     val chartState: ChartUiState? = null,
     val timeState: TimeTabState? = null,
+    val lifeTimeline: LifeTimeline = LifeTimeline(emptyList()),
     val isCalendarLoading: Boolean = false,
     val journalEntries: List<JournalEntryUi> = emptyList(),
     val milestones: List<MilestoneUi> = emptyList(),
@@ -135,6 +137,11 @@ class KundliViewModel(application: Application) : AndroidViewModel(application) 
     val uiState: StateFlow<KundliAppUiState> = _uiState.asStateFlow()
 
     private var activeBundle: ChartBundleEntity? = null
+    private var lifeSource: String? = null
+    private var lifeTimeline = LifeTimeline(emptyList())
+
+    suspend fun fetchLife(profileId: String, scale: String, year: Int) =
+        repo.fetchLife(profileId, scale, year)
     private var activeTodayJson: String? = null
     private var activeTomorrowJson: String? = null
     private var activeCalendarJson: String? = null
@@ -252,11 +259,15 @@ class KundliViewModel(application: Application) : AndroidViewModel(application) 
                             createdAtMillis = runCatching { Instant.parse(c.createdAt).toEpochMilli() }.getOrDefault(0L),
                         )
                     }
-                    recomputeDerivedState(meta, bundle, orderedNodes, uiEntries, uiMilestones, litIds, uiChats)
+                    val latest = activeBundle?.takeIf { it.profileId == meta.id } ?: return@collect
+                    val profile = BundleMappers.parseProfileMeta(latest.profileJson) ?: meta
+                    recomputeDerivedState(profile, latest, orderedNodes, uiEntries, uiMilestones, litIds, uiChats)
                 }
             }
 
-            // Background live refresh from https://129.225.104.43.sslip.io
+            launch { repo.refreshMilestones(meta.id) }
+
+            // Background live refresh from https://api.astoraya.com
             launch {
                 val refreshedBundle = repo.revalidateBundleIfNeeded(bundle)
                 activeBundle = refreshedBundle
@@ -267,7 +278,7 @@ class KundliViewModel(application: Application) : AndroidViewModel(application) 
                 selectedCalYear = now.year
                 selectedCalMonth = now.monthValue
                 activeCalendarJson = repo.fetchCalendarJson(meta, selectedCalYear, selectedCalMonth)
-                refreshAfterNetwork(meta, refreshedBundle, orderedNodes)
+                refreshAfterNetwork(BundleMappers.parseProfileMeta(refreshedBundle.profileJson) ?: meta, refreshedBundle, orderedNodes)
             }
         }
     }
@@ -331,6 +342,10 @@ class KundliViewModel(application: Application) : AndroidViewModel(application) 
         litIds: Set<String>,
         chats: List<AskUiMessage>,
     ) {
+        if (lifeSource !== bundle.level1Json) {
+            lifeSource = bundle.level1Json
+            lifeTimeline = LifeTimeline.parse(bundle.level1Json)
+        }
         val todaySky = activeTodayJson?.let {
             BundleMappers.mapTodaySkyState(it, activeTomorrowJson, bundle.level2Json, meta.cityName)
         } ?: fallbackOfflineTodaySky(meta.cityName)
@@ -447,6 +462,7 @@ class KundliViewModel(application: Application) : AndroidViewModel(application) 
                 isEveningAfter19 = LocalTime.now().hour >= 19,
                 chartState = chartUi,
                 timeState = timeUi,
+                lifeTimeline = lifeTimeline,
                 journalEntries = entries,
                 milestones = milestones,
                 daysLoggedThisWeek = daysThisWeek,
@@ -593,7 +609,7 @@ class KundliViewModel(application: Application) : AndroidViewModel(application) 
     fun addMilestone(title: String, date: String, category: String) {
         val meta = _uiState.value.activeProfile ?: return
         val entity = LifeEventEntity(
-            id = "ms_${System.currentTimeMillis()}",
+            id = "ms_${java.util.UUID.randomUUID()}",
             profileId = meta.id,
             title = title,
             eventDate = date,

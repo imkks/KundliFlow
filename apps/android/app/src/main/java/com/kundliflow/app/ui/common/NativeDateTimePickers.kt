@@ -137,7 +137,7 @@ fun BirthDatePickerField(
                 )
             }
             Text(
-                text = formatReadableDate(birthDateIso),
+                text = if (birthDateIso.isEmpty()) "Pick date" else formatReadableDate(birthDateIso),
                 style = TelemetryNumberStyle.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
                 color = KundliColors.TextMain,
                 maxLines = 1,
@@ -199,7 +199,7 @@ fun BirthTimePickerField(
                 )
             }
             Text(
-                text = formatReadableTime(birthTimeHms, allowSeconds),
+                text = if (birthTimeHms.isEmpty()) "Pick time" else formatReadableTime(birthTimeHms, allowSeconds),
                 style = TelemetryNumberStyle.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
                 color = KundliColors.TextMain,
                 maxLines = 1,

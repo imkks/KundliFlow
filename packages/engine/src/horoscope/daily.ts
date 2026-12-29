@@ -206,17 +206,24 @@ export function computeDailyHoroscopeReport(
           ? `${hindiMeta.hinglishName} (${hindiMeta.hindiDevanagari}) walon ke liye aaj ka din kaafi positive aur active rahega—Chandra House ${moonH} aur Guru House ${jupH} se kaam, parivaar aur naye samvaad mein accha sahyog milega.`
           : `${hindiMeta.hinglishName} (${hindiMeta.hindiDevanagari}) ke liye aaj ${nakshatraToday} Nakshatra mein soch-samajh kar aage badhna laabhdayak rahega—kaam par focus aur apnon se naram baat-cheet din ko shubh banayegi.`;
 
-    const careerAndFinance = `Transiting Moon energizes your ${moonH}th house while Mercury activates House ${merH} and Jupiter guards House ${jupH}. ${
-      career >= 4
-        ? 'Ideal window for crisp client calls, clearing pending reviews, and organizing budgeting calmly.'
-        : 'Keep deadlines realistic, avoid last-minute speculative risk, and double-check written numbers.'
-    }`;
+    // Four stars is also the rounded minimum. Use the underlying transits
+    // to distinguish mixed days from days when the indicators agree.
+    const work = isFavorableMoon && merBoost
+      ? 'Use a client call or review to ask for a specific decision.'
+      : merBoost ? 'Follow up on an unfinished discussion and confirm the next step in writing.'
+      : isFavorableMoon ? 'Finish one visible piece of work and double-check the details before sharing it.'
+      : 'Leave room in your schedule to revise a deadline or check a detail.';
+    const money = jupBoost ? 'Review progress on a savings goal.' : 'Check one recurring expense against your plans.';
+    const careerAndFinance = 'The Moon is in House ' + moonH + ', Mercury in House ' + merH +
+      ' and Jupiter in House ' + jupH + '. ' + work + ' ' + money;
 
-    const loveAndRelationships = `With Venus moving through your ${venH}th house and Moon in the ${moonH}th from your Rashi, ${
-      love >= 4
-        ? 'warm conversations, date plans, and family diplomacy land naturally when you listen closely first.'
-        : 'give loved ones generous patience around busy schedules rather than forcing heavy emotional debates tonight.'
-    }`;
+    const connection = isFavorableMoon && venBoost
+      ? 'Make a concrete plan together and check that the timing works for both of you.'
+      : venBoost ? 'Show appreciation for something specific a loved one did this week.'
+      : isFavorableMoon ? 'Reach out to someone you miss and leave space for them to respond.'
+      : 'Check whether the other person has time to talk before raising a sensitive subject.';
+    const loveAndRelationships = 'Venus is in House ' + venH + ' and the Moon in House ' + moonH +
+      ' from your sign. ' + connection;
 
     const wellnessAndRemedy = `${
       satH === 1 || satH === 12 || satH === 2
@@ -227,7 +234,7 @@ export function computeDailyHoroscopeReport(
     const faqs = [
       {
         question: `What is today’s ${englishName} (${hindiMeta.hinglishName}) horoscope score & lucky colour?`,
-        answer: `For ${displayDate}, ${englishName} (${hindiMeta.hinglishName}) scores ${overall}% overall momentum with Moon transiting House ${moonH} in ${moonSignToday} (${nakshatraToday} Nakshatra). Lucky colours are ${luckyColor} and lucky number is ${luckyNumber}.`,
+        answer: `For ${displayDate}, ${englishName} (${hindiMeta.hinglishName}) has a daily theme score of ${overall}/100 with Moon transiting House ${moonH} in ${moonSignToday} (${nakshatraToday} Nakshatra). Lucky colours are ${luckyColor} and lucky number is ${luckyNumber}.`,
       },
       {
         question: `Should I read Daily Horoscope by my Vedic Moon Sign (Rashi) or Sun Sign?`,
@@ -235,7 +242,7 @@ export function computeDailyHoroscopeReport(
       },
       {
         question: `Where are Jupiter & Saturn transiting for ${englishName} today?`,
-        answer: `Under today’s Lahiri sky, Jupiter transits your ${jupH}th house (${jupiterSignToday}) and Saturn transits your ${satH}th house (${saturnSignToday}). Pair transits with your running Vimshottari Mahadasha for personal accuracy.`,
+        answer: `Under today’s Lahiri sky, Jupiter transits House ${jupH} (${jupiterSignToday}) and Saturn transits House ${satH} (${saturnSignToday}). Pair transits with your running Vimshottari Mahadasha for personal accuracy.`,
       },
     ];
 

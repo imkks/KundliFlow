@@ -17,7 +17,7 @@ on:
         description: 'Production API base URL'
         required: false
         type: string
-        default: 'https://129.225.104.43.sslip.io'
+        default: 'https://api.astoraya.com'
 
 jobs:
   android-release:

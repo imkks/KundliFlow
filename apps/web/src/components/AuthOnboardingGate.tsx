@@ -124,7 +124,7 @@ export const AuthOnboardingGate: React.FC<AuthOnboardingGateProps> = ({
         {/* Brand Header */}
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 10 }}>
           <img
-            src={`${(import.meta as any).env?.BASE_URL || '/'}astoraya-icon.svg`}
+            src={`${(import.meta as any).env?.BASE_URL || '/'}astoraya-icon.png`}
             alt="Astoraya"
             width={60}
             height={60}

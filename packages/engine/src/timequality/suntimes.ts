@@ -1,5 +1,8 @@
 import * as Astronomy from 'astronomy-engine';
+import { J2000 } from '../time/julian.js';
 import { DateTime } from 'luxon';
+
+export class SunTimesUnavailable extends Error {}
 
 export interface SunTimes {
   sunriseIso: string;
@@ -14,7 +17,7 @@ export interface SunTimes {
 
 /**
  * Calculates accurate Sunrise and Sunset for a given date, geographic location and timezone.
- * Uses standard standard atmospheric refraction and solar upper limb model.
+ * Uses standard atmospheric refraction and solar upper limb model.
  * @param dateStr "YYYY-MM-DD"
  * @param lat Decimal latitude (North positive)
  * @param lon Decimal longitude (East positive)
@@ -52,7 +55,7 @@ export const calculateSunTimes = (
   );
 
   if (!riseTime || !setTime) {
-    throw new Error(`Unable to determine sunrise/sunset for date ${dateStr} at lat ${lat}`);
+    throw new SunTimesUnavailable(`Unable to determine sunrise/sunset for date ${dateStr} at lat ${lat}`);
   }
 
   const riseDt = DateTime.fromJSDate(riseTime.date).setZone(tzId);
@@ -74,7 +77,7 @@ export const calculateSunTimes = (
     sunsetTime: setDt.toFormat('HH:mm:ss'),
     dayDurationHours: durationHours,
     dayDurationFormatted,
-    sunriseJdUt: riseTime.tt + 2451545.0, // convert J2000 AstroTime to JD
-    sunsetJdUt: setTime.tt + 2451545.0,
+    sunriseJdUt: riseTime.ut + J2000,
+    sunsetJdUt: setTime.ut + J2000,
   };
 };

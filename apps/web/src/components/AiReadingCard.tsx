@@ -24,7 +24,41 @@ export interface AiHighlights {
   nextMove?: string;
 }
 
+interface CareerExplanation {
+  scope: 'natal' | 'current' | 'window';
+  asOf: string;
+  windowId?: string;
+  periods: { aligned: number; evaluated: number; missing: number };
+  activity: 'unavailable' | 'indirect' | 'active' | 'reinforced';
+  balance: 'mixed' | 'supportive' | 'limited' | 'neutral';
+  grade: 'High' | 'Moderate' | 'Conditional';
+  observation: string;
+  support?: string;
+  cancellation?: string;
+  limitation: string;
+  alternative: string;
+}
+
+interface ReadingReference {
+  id: string;
+  target: string;
+  kind: 'classical' | 'commentary';
+  relationship: 'supports' | 'qualifies' | 'disagrees';
+  title: string;
+  author: string;
+  school: string;
+  edition: string;
+  locator: string;
+  paraphrase: string;
+  conditions: string;
+  exceptions: string[];
+}
+
 export interface AiChatMessage {
+  references?: ReadingReference[];
+  referencesWithdrawn?: boolean;
+  referencesPending?: boolean;
+  reasoning?: CareerExplanation[];
   id: string;
   role: 'user' | 'assistant';
   text: string;
@@ -34,7 +68,7 @@ export interface AiChatMessage {
   headline?: string;
   verdict?: AiVerdictBadge;
   highlights?: AiHighlights;
-  because?: { claim: string; evidenceIds: string[] }[];
+  because?: { claim: string; evidenceIds: string[]; referenceIds?: string[] }[];
   timing?: { windowId: string; startUtc: string; endUtc: string; summary: string }[];
   uncertainty?: string;
   reflect?: string;
@@ -53,21 +87,16 @@ interface AiReadingCardProps {
   onOpenDossier?: () => void;
 }
 
-const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export function formatCompactDateRange(startUtc: string, endUtc: string): string {
   const s = String(startUtc).slice(0, 10);
   const e = String(endUtc).slice(0, 10);
-  const sMatch = s.match(/^(\d{4})-(\d{2})/);
-  const eMatch = e.match(/^(\d{4})-(\d{2})/);
-  if (!sMatch || !eMatch) return `${s} → ${e}`;
-  const sYear = sMatch[1]!;
-  const sMonth = SHORT_MONTHS[Math.max(0, Math.min(11, Number(sMatch[2]) - 1))]!;
-  const eYear = eMatch[1]!;
-  const eMonth = SHORT_MONTHS[Math.max(0, Math.min(11, Number(eMatch[2]) - 1))]!;
-  if (sYear === eYear && sMonth === eMonth) return `${sMonth} ${sYear}`;
-  if (sYear === eYear) return `${sMonth}–${eMonth} ${sYear}`;
-  return `${sMonth} '${sYear.slice(2)}–${eMonth} '${eYear.slice(2)}`;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || !/^\d{4}-\d{2}-\d{2}$/.test(e)) return s + ' – ' + e;
+  const start = new Date(s), end = new Date(e);
+  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end < start) return s + ' – ' + e;
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric',
+  }).formatRange(start, end);
 }
 
 function renderInlineBold(text: string): React.ReactNode {
@@ -170,16 +199,16 @@ export function renderFormattedProse(text: string, compact: boolean = false): Re
 
 function getTimingBadgeStyle(summary: string): { label: string; color: string; bg: string } {
   const s = summary.toLowerCase();
-  if (s.includes('peak') || s.includes('breakthrough') || s.includes('double transit')) {
+  if (s.includes('peak window') && !s.includes('mixed')) {
     return { label: 'PEAK', color: 'var(--teal)', bg: 'rgba(45, 212, 191, 0.14)' };
   }
-  if (s.includes('caution') || s.includes('consolidat') || s.includes('brake') || s.includes('6/8')) {
+  if (s.includes('mixed') || s.includes('delays') || s.includes('caution') || s.includes('consolidat') || s.includes('brake') || s.includes('6/8')) {
     return { label: 'CAUTION', color: 'var(--amber)', bg: 'rgba(245, 158, 11, 0.14)' };
   }
   if (s.includes('inflection') || s.includes('ingress') || s.includes('shift') || s.includes('transition')) {
     return { label: 'SHIFT', color: 'var(--gold)', bg: 'rgba(212, 175, 55, 0.14)' };
   }
-  return { label: 'BUILD', color: 'var(--periwinkle)', bg: 'rgba(148, 163, 255, 0.14)' };
+  return { label: 'THEME', color: 'var(--periwinkle)', bg: 'rgba(148, 163, 255, 0.14)' };
 }
 
 function getVerdictToneStyle(tone?: AiVerdictBadge['tone']): { color: string; bg: string; border: string } {
@@ -193,6 +222,80 @@ function getVerdictToneStyle(tone?: AiVerdictBadge['tone']): { color: string; bg
     return { color: 'var(--gold)', bg: 'rgba(212, 175, 55, 0.12)', border: 'rgba(212, 175, 55, 0.3)' };
   }
   return { color: 'var(--periwinkle)', bg: 'rgba(148, 163, 255, 0.12)', border: 'rgba(148, 163, 255, 0.28)' };
+}
+
+function ReferenceDetails({ msg }: { msg: AiChatMessage }) {
+  const refs = msg.references ?? [];
+  if (!refs.length && !msg.referencesWithdrawn && !msg.referencesPending) return null;
+  return (
+    <section style={{ fontSize: 12.5, lineHeight: 1.55, color: 'var(--text-secondary)', overflowWrap: 'anywhere' }}>
+      {msg.referencesWithdrawn && (
+        <div style={{ color: 'var(--amber)' }}>A source has changed or been withdrawn since this answer was saved.</div>
+      )}
+      {msg.referencesPending && <div>Reconnect to check the sources for this reading.</div>}
+      {refs.length > 0 && (
+        <details>
+          <summary style={{ color: 'var(--gold)', fontWeight: 600, cursor: 'pointer' }}>References ({refs.length})</summary>
+          <div style={{ marginTop: 6 }}>Review confirms the attribution only. The passage cannot establish an individual outcome.</div>
+          {refs.map((ref) => {
+            const claim = msg.because?.find((b) => b.referenceIds?.includes(ref.id) && b.evidenceIds.includes(ref.target));
+            const role = { supports: 'Supports', qualifies: 'Qualifies', disagrees: 'Disagrees with' }[ref.relationship];
+            return (
+              <div key={ref.id} style={{ marginTop: 9, padding: '8px 12px', borderLeft: '2px solid var(--gold)', background: 'var(--surface-panel)' }}>
+                <strong style={{ color: 'var(--gold)' }}>
+                  {ref.kind === 'classical' ? 'Verified passage' : 'Modern commentary'} · {ref.school}
+                </strong>
+                <div><cite>{ref.title}</cite> · {ref.author}</div>
+                <div style={{ color: 'var(--text-muted)' }}>{ref.edition} · {ref.locator}</div>
+                <div style={{ marginTop: 6 }}>{role} {claim ? <>the interpretation “{claim.claim}”</> : 'the explanation above'}.</div>
+                <div>{ref.paraphrase}</div>
+                <div><strong>Applies when</strong> {ref.conditions}</div>
+                {ref.exceptions.map((exception) => <div key={exception} style={{ color: 'var(--amber)' }}>{exception}</div>)}
+              </div>
+            );
+          })}
+        </details>
+      )}
+    </section>
+  );
+}
+
+function CareerDetails({ msg }: { msg: AiChatMessage }) {
+  const first = msg.reasoning?.[0];
+  if (!first) return null;
+  return (
+    <section style={{ display: 'grid', gap: 7, fontSize: 12.5, lineHeight: 1.5, color: 'var(--text-secondary)' }}>
+      <strong style={{ color: 'var(--text-main)' }}>Career and responsibilities</strong>
+      <div>{first.observation}</div>
+      {first.cancellation && <div>{first.cancellation}</div>}
+      {msg.reasoning!.map((a) => {
+        const timing = msg.timing?.find((t) => t.windowId === a.windowId);
+        const { aligned, evaluated, missing } = a.periods;
+        return (
+          <div key={a.windowId ?? a.scope} style={{ display: 'grid', gap: 3, borderLeft: '2px solid var(--gold)', paddingLeft: 9 }}>
+            <strong>{timing ? formatCompactDateRange(timing.startUtc, timing.endUtc)
+              : a.scope === 'natal' ? 'Birth chart' : 'As of ' + a.asOf} · {a.grade} agreement</strong>
+            <div>
+              {a.scope !== 'natal' && (a.activity === 'reinforced' ? 'Multiple period families point to career activity. '
+                : a.activity === 'active' ? 'One period family points to career activity. '
+                : a.activity === 'indirect' ? 'The timing link is indirect. ' : '')}
+              Overall support is {a.balance}.
+            </div>
+            {a.scope !== 'natal' && (
+              <div style={{ color: 'var(--text-muted)' }}>
+                {timing && <>Sampled {a.asOf} · </>}
+                {evaluated ? <>{aligned} of {evaluated} period methods align</> : 'Period data unavailable'}
+                {missing > 0 && evaluated > 0 ? `, ${missing} unavailable` : ''}
+              </div>
+            )}
+            {a.support && <div>{a.support}</div>}
+            {a.limitation !== a.alternative && <div style={{ color: 'var(--amber)' }}>{a.limitation}</div>}
+          </div>
+        );
+      })}
+      <div>{first.alternative}</div>
+    </section>
+  );
 }
 
 export const AiReadingCard: React.FC<AiReadingCardProps> = ({
@@ -212,7 +315,8 @@ export const AiReadingCard: React.FC<AiReadingCardProps> = ({
   const hasEngine = Boolean(msg.highlights?.engine?.trim());
   const hasBrake = Boolean(msg.highlights?.brake?.trim());
   const hasNextMove = Boolean(msg.highlights?.nextMove?.trim());
-  const hasProof = Boolean((msg.because && msg.because.length > 0) || msg.uncertainty);
+  const hasProof = Boolean(msg.reasoning?.length || msg.because?.length || msg.uncertainty);
+  const limit = msg.reasoning?.[0]?.limitation;
 
   return (
     <article style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: compact ? 9 : 11 }}>
@@ -394,36 +498,34 @@ export const AiReadingCard: React.FC<AiReadingCardProps> = ({
                 style={{
                   display: 'flex',
                   alignItems: 'flex-start',
-                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
                   gap: 8,
                   paddingLeft: 9,
                   borderLeft: `2px solid ${badge.color}`,
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, flexWrap: 'wrap', flex: '1 1 180px' }}>
-                  <span
-                    className="mono-num"
-                    style={{
-                      fontSize: 9.5,
-                      fontWeight: 700,
-                      padding: '1px 5px',
-                      borderRadius: 4,
-                      color: badge.color,
-                      background: badge.bg,
-                    }}
-                  >
-                    {badge.label}
-                  </span>
-                  <span style={{ fontSize: compact ? 12.2 : 13, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                    {t.summary}
-                  </span>
-                </div>
+                <span
+                  className="mono-num"
+                  style={{
+                    fontSize: 9.5,
+                    fontWeight: 700,
+                    padding: '1px 5px',
+                    borderRadius: 4,
+                    color: badge.color,
+                    background: badge.bg,
+                  }}
+                >
+                  {badge.label}
+                </span>
                 <span
                   className="teal-badge mono-num"
                   title={`${String(t.startUtc).slice(0, 10)} → ${String(t.endUtc).slice(0, 10)}`}
-                  style={{ fontSize: 10.5, whiteSpace: 'nowrap' }}
+                  style={{ fontSize: 11, whiteSpace: 'normal' }}
                 >
                   {formatCompactDateRange(t.startUtc, t.endUtc)}
+                </span>
+                <span style={{ flexBasis: '100%', fontSize: compact ? 12.2 : 13, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                  {t.summary}
                 </span>
               </div>
             );
@@ -449,7 +551,7 @@ export const AiReadingCard: React.FC<AiReadingCardProps> = ({
           <Compass size={14} style={{ color: 'var(--gold)', flexShrink: 0 }} />
           <div>
             <strong className="mono-num" style={{ fontSize: 10.5, color: 'var(--gold)', marginRight: 6 }}>
-              YOUR MOVE:
+              NEXT STEP
             </strong>
             <span>{msg.highlights!.nextMove}</span>
           </div>
@@ -509,12 +611,16 @@ export const AiReadingCard: React.FC<AiReadingCardProps> = ({
         </div>
       )}
 
-      {/* 8. Progressive Disclosure: Compact Caveat + "Why your chart says this" Receipt Drawer */}
+      {/* Keep the main limitation in view even with the details closed. */}
+      {limit && !msg.error && !msg.uncertainty?.includes(limit) && !msg.text.includes(limit) && (
+        <div style={{ fontSize: 12, color: 'var(--amber)', lineHeight: 1.5 }}>{limit}</div>
+      )}
       {hasProof && !msg.error && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
             <button
               type="button"
+              aria-expanded={showProof}
               onClick={() => setShowProof((v) => !v)}
               style={{
                 display: 'inline-flex',
@@ -526,7 +632,7 @@ export const AiReadingCard: React.FC<AiReadingCardProps> = ({
               }}
             >
               <Sparkles size={12} />
-              Why your chart says this ({msg.because?.length ?? 0} receipt{msg.because?.length === 1 ? '' : 's'})
+              Why this reading?
               {showProof ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
             </button>
 
@@ -542,8 +648,8 @@ export const AiReadingCard: React.FC<AiReadingCardProps> = ({
           </div>
 
           {!showProof && msg.uncertainty && (
-            <div style={{ fontSize: 11.5, color: 'var(--amber)', lineHeight: 1.45 }}>
-              <strong>Note:</strong> {msg.uncertainty}
+            <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+              {msg.uncertainty}
             </div>
           )}
 
@@ -559,6 +665,7 @@ export const AiReadingCard: React.FC<AiReadingCardProps> = ({
                 gap: 7,
               }}
             >
+              <CareerDetails msg={msg} />
               {msg.because?.slice(0, isQuant ? 6 : 5).map((b, i) => (
                 <div key={i} style={{ fontSize: 12.5, lineHeight: 1.5, color: 'var(--text-secondary)' }}>
                   <span>• {b.claim}</span>
@@ -601,6 +708,8 @@ export const AiReadingCard: React.FC<AiReadingCardProps> = ({
           )}
         </div>
       )}
+
+      {!msg.error && <ReferenceDetails msg={msg} />}
 
       {/* 9. Curiosity-Gap Follow-Up Chips & Recovery Actions */}
       {(msg.followUps?.length || msg.error || msg.mode === 'level2_fallback') && (

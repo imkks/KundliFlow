@@ -18,7 +18,7 @@ android {
         versionName = project.findProperty("versionName")?.toString()?.takeIf { it.isNotBlank() } ?: "1.0.0"
 
         val apiBaseUrl = project.findProperty("apiBaseUrl")?.toString()
-            ?: "https://129.225.104.43.sslip.io"
+            ?: "https://api.astoraya.com"
         val googleMapsKey = project.findProperty("googleMapsApiKey")?.toString()
             ?: System.getenv("GOOGLE_MAPS_API_KEY")
             ?: System.getenv("VITE_GOOGLE_MAPS_API_KEY")
@@ -89,7 +89,7 @@ android {
     sourceSets {
         getByName("main") {
             // Single source of truth for discovery_nodes.json, safety_resources.json & offline cities.json
-            assets.srcDirs("src/main/assets", "../../../packages/content/android", "../../../packages/content/places")
+            assets.srcDirs("src/main/assets", "../../../packages/content/android", "../../../packages/content/places", "../../../packages/content/life")
         }
     }
 }

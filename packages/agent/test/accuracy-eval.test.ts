@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { describe, it, expect, beforeAll } from 'vitest';
 import {
+  buildDay, buildMonth, createNatalDigest, vimshottariAt,
   loadEphemeris,
   resolveBirthTime,
   computePositions,
@@ -123,6 +124,137 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
 
     return { natal, ws, findings, engineSession };
   }
+
+  describe('Prediction consistency', () => {
+    const referenceDateIso = '2026-12-29';
+    const llm: LlmClient = { async runAgentTurn() { throw new Error('offline'); } };
+
+    it('routes the subject and time horizon without matching ill inside will', () => {
+      for (const [question, topicId] of [
+        ['When will I get married?', 'relationships'], ['Meri shaadi kab hogi?', 'relationships'],
+        ['Naukri kab milegi?', 'career'], ['When will I get a job?', 'career'],
+      ] as const) {
+        expect(routeLayer0(question, sharedKb, undefined, referenceDateIso)).toMatchObject({
+          topicId, intent: 'timing_prediction',
+        });
+      }
+      expect(routeLayer0('Explain my 10th house and career', sharedKb).topicId).toBe('career');
+    });
+
+    it('preserves deadlines and shared-year ranges even if the planner only extracts a year', async () => {
+      const planner: LlmClient = { async runAgentTurn() {
+        return { text: JSON.stringify({ intent: 'timing_prediction', isPersonal: true,
+          primarySkill: 'career_vocation', targetYear: 2027, horizon: 'annual', timescale: 'annual_window' }) };
+      } };
+      for (const [when, from, to] of [
+        ['by March 2027', referenceDateIso, '2027-03-31'],
+        ['between March and May 2027', '2027-03-01', '2027-05-31'],
+      ]) {
+        const question = 'Will I change jobs ' + when + '?';
+        expect(routeLayer0(question, sharedKb, undefined, referenceDateIso).timeframe).toMatchObject({ from, to });
+        const { decision } = await routeQueryWithLlm(question, { llm: planner, kb: sharedKb, referenceDateIso });
+        expect(decision.timeframe).toMatchObject({ from, to });
+      }
+    });
+
+    it('keeps a quarter split at a change of subperiod', async () => {
+      const { ws, engineSession } = setupGoldenChart();
+      try {
+        const { phases } = await buildForwardTimeline(ws, engineSession, 'marriage_relationships', {
+          referenceDateIso, timeframe: { from: '2027-07-01', to: '2027-09-30' }, horizon: 'quarter',
+        });
+        expect(phases.some(p => p.startUtc === '2027-07-22')).toBe(true);
+        const lords = (date: string) => vimshottariAt(engineSession.getVimshottari(), date).slice(0, 3).map(p => p.lord);
+        for (const phase of phases) expect(lords(phase.startUtc)).toEqual(lords(phase.endUtc));
+      } finally { ws.close(); }
+    });
+
+    it('gives distinct, qualified responses when the language model is offline', async () => {
+      const { ws, findings, engineSession } = setupGoldenChart();
+      try {
+        for (const [question, headline, action] of [
+          ['Will I get a promotion in Q2 2027?', 'Promotion and recognition', 'review'],
+          ['Will I lose my job in Q2 2027?', 'Job security', 'manager'],
+          ['When should I review my savings and spending in Q2 2027?', 'Spending and savings', 'spending'],
+          ['When will I get married in Q2 2027?', 'Marriage and commitment', 'expectations'],
+        ]) {
+          const { response } = await runAgentQuery({ question, ws, findings, engineSession,
+            kb: sharedKb, referenceDateIso, llm });
+          expect(response.headline).toBe(headline);
+          expect(response.highlights?.nextMove).toContain(action);
+          expect(response.because.length).toBeGreaterThan(0);
+          expect(response.timing.length).toBeLessThanOrEqual(2);
+          for (const w of response.timing) expect(w.startUtc >= '2027-04-01' && w.endUtc <= '2027-06-30').toBe(true);
+        }
+      } finally { ws.close(); }
+    });
+
+    it('answers a single-day timing question from the daily calculation when offline', async () => {
+      const { ws, findings, engineSession } = setupGoldenChart();
+      try {
+        const { response } = await runAgentQuery({ question: 'What is the best time tomorrow?', ws, findings,
+          engineSession, kb: sharedKb, referenceDateIso, llm });
+        const day = await engineSession.getMuhurta('2026-12-30');
+        expect(response.headline).toContain(day.dayBandLabel);
+        expect(response.timing[0]).toMatchObject({ startUtc: day.date, endUtc: day.date });
+        expect(response.because[0].evidenceIds).toContain('muhurta.2026-12-30.overview');
+      } finally { ws.close(); }
+    });
+
+    it('uses the selected location for a travel day without moving the birth chart', async () => {
+      const { natal, ws } = setupGoldenChart();
+      try {
+        const dailyLocation = { lat: 40.71, lon: -74, tzId: 'America/New_York' };
+        const session = new EngineSession({ natal, ephemeris: eph, dailyLocation });
+        const date = '2027-01-03';
+        const there = await session.getMuhurta(date);
+        const today = buildDay(eph, { ...createNatalDigest(natal), ...dailyLocation }, date, dailyLocation.tzId, {
+          dashas: session.getVimshottari(), natalSarvaAshtakvarga: session.getAshtakvarga().sarva,
+        });
+        expect(there.tzId).toBe(dailyLocation.tzId);
+        expect(there.activitySlots).toEqual(today.activitySlots);
+        expect(there.rahuKalam).toEqual(today.rahuKalam);
+        const timeline = await buildForwardTimeline(ws, session, 'daily_muhurta_transits', {
+          referenceDateIso, timeframe: { from: date, to: date }, horizon: 'micro',
+        });
+        expect(timeline.microDigest).toContain('Anchor Day 2027-01-03 (America/New_York)');
+        expect(natal.time.tzId).toBe('Asia/Kolkata');
+      } finally { ws.close(); }
+    });
+
+    it('matches calendar, Today and Ask scores and skips every overlapping caution interval', async () => {
+      const { natal, ws } = setupGoldenChart();
+      try {
+        const session = new EngineSession({ natal, ephemeris: eph });
+        const digest = createNatalDigest(natal);
+        const opts = { dashas: session.getVimshottari(), natalSarvaAshtakvarga: session.getAshtakvarga().sarva };
+        const tz = natal.time.tzId;
+        const month = buildMonth(eph, digest, 2027, 1, tz, opts);
+        expect(month.days).toHaveLength(31);
+        let slots = 0;
+        for (const { date, dayBand, dayScore } of month.days) {
+          const day = buildDay(eph, digest, date, tz, opts);
+          const chat = await session.getMuhurta(date);
+          expect(day.dayBand).toBe(dayBand);
+          expect(day.wakingMeanScore).toBeCloseTo(dayScore);
+          expect(chat.flowingWindows).toEqual(day.flowingWindows);
+          expect(chat.hourlyScores.map(h => h.score)).toEqual(day.hourlyScores.map(h => h.score));
+          const { rahuKalam, yamaganda, gulika } = day.inauspicious!;
+          for (const task of Object.values(day.activitySlots!)) {
+            for (const { hour } of task) {
+              slots++;
+              expect(day.hourlyScores[hour].band).toBe('flowing');
+              const start = Date.parse(date + 'T00:00:00+05:30') + hour * 3600000;
+              for (const w of [rahuKalam, yamaganda, gulika]) {
+                expect(start >= Date.parse(w.endIso) || start + 3600000 <= Date.parse(w.startIso)).toBe(true);
+              }
+            }
+          }
+        }
+        expect(slots).toBeGreaterThan(0);
+      } finally { ws.close(); }
+    });
+  });
 
   // =========================================================================
   // 1. SIMPLIFIED 2-STEP ROUTER: OBVIOUS FAST-GATE + SINGLE CHEAP LLM CALL
@@ -316,6 +448,14 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
           referenceDateIso: '2026-11-18',
         });
         expect(career.skillId).toBe('career_vocation');
+        expect(career.assessment?.claimId).toBe('career.activity');
+        expect(career.assessment?.asOf).toBe('2026-11-18');
+        expect(career.forwardTimeline?.phases.length).toBeGreaterThan(0);
+        for (const phase of career.forwardTimeline!.phases) {
+          expect(phase.assessment?.windowId).toBe(phase.id);
+          expect(phase.assessment!.asOf >= phase.startUtc && phase.assessment!.asOf <= phase.endUtc).toBe(true);
+          expect(phase.assessment!.signals.some((r) => r.factIds.some((id) => id.startsWith('dasha.current')))).toBe(false);
+        }
         expect(career.targetVarga).toBe('D10');
         expect(career.natalPromise.score).toBeGreaterThanOrEqual(5);
         expect(career.natalPromise.score).toBeLessThanOrEqual(98);
@@ -335,6 +475,94 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
       } finally {
         ws.close();
       }
+    });
+
+    it('scopes the Q2 job-change question and withholds dates when the ephemeris is unavailable', async () => {
+      const { ws, findings, engineSession } = setupGoldenChart();
+      const question = 'Will I change jobs in Q2 2027?';
+      const production = loadRuleFile(path.join(ROOT_DIR, 'packages/content/rules/lord_in_house.yaml'));
+      findings.push(...evaluateRules(ws, production.rules, {
+        strengthConfig: loadStrengthConfig(STRENGTH_PATH), contentVersion: production.version, persistToDb: true,
+      }));
+      const opts = {
+        question, ws, findings, engineSession, kb: sharedKb, referenceDateIso: '2026-11-18',
+        llm: { async runAgentTurn() { throw new Error('offline'); } },
+        enablePrefetch: true, enableCritic: false,
+      };
+      try {
+        const route = routeLayer0(question, sharedKb, undefined, opts.referenceDateIso);
+        expect(route.primarySkill.id).toBe('career_vocation');
+        expect(route.timeframe).toEqual({ from: '2027-04-01', to: '2027-06-30' });
+        const reading = await runAgentQuery(opts);
+        expect(reading.response.uncertainty).not.toContain('Subordination Law');
+        expect(reading.response.answer).toContain('current team');
+        expect(reading.response.because[0]?.evidenceIds).toContain('finding.lord.10.in.12');
+        expect(reading.observedEvidenceIds).toContain('finding.lord.10.in.12');
+        expect(reading.response.references).toBeUndefined();
+        expect(reading.response.timing.length).toBeGreaterThan(0);
+        expect(reading.response.timing.length).toBeLessThanOrEqual(2);
+        for (const t of reading.response.timing) {
+          const detail = reading.response.reasoning?.find((item) => item.windowId === t.windowId);
+          expect(detail?.scope).toBe('window');
+          expect(t.startUtc >= route.timeframe.from && t.endUtc <= route.timeframe.to).toBe(true);
+          expect(detail!.asOf >= t.startUtc && detail!.asOf <= t.endUtc).toBe(true);
+        }
+        engineSession.getSlowTransitAtDateSync = () => null;
+        const outage = await runAgentQuery(opts);
+        expect(outage.response.timing).toEqual([]);
+        expect(outage.response.uncertainty).toContain('Transit data is missing');
+        expect(outage.response.uncertainty).toMatch(/could not verify a timing window/);
+        const noTime = await runAgentQuery({ ...opts, engineSession: new EngineSession({
+          natal: { ...engineSession.natal, time: { ...engineSession.natal.time, timeCertainty: 'unknown' } },
+        }) });
+        expect(noTime.response.reasoning).toBeUndefined();
+        expect(noTime.response.timing).toEqual([]);
+        expect(noTime.response.answer).toContain('Without a reliable birth time');
+      } finally { ws.close(); }
+    });
+
+    it('rejects borrowed dates, wrong-topic evidence and unsupported career outcomes, including the headline', async () => {
+      const { ws, findings, engineSession } = setupGoldenChart();
+      try {
+        const report = await computeDomainConvergenceMatrix(ws, engineSession, 'career_vocation', { referenceDateIso: '2026-11-18' });
+        const id = 'timeline.marriage_relationships.2026-11-18';
+        const wrong = { ...report.forwardTimeline!.seededWindows[0]!, id };
+        const draft = ComposedAnswerSchema.parse({
+          headline: 'You will be promoted', answer: 'Career activity is possible.',
+          because: [{ claim: 'Activity', evidenceIds: [id] }],
+          timing: [{ windowId: id, startUtc: wrong.startUtc, endUtc: wrong.endUtc, summary: 'Possible change.' }],
+        });
+        const check = verifyComposedAnswer(draft, { ids: new Set([id]), corpus: '' }, [wrong], ws,
+          { primarySkillId: report.skillId, convergenceReports: [report] });
+        expect(check.errors.join(' ')).toMatch(/cannot predict.*another topic.*another topic/);
+        const partial = verifyComposedAnswer({ ...draft, headline: 'You will get married' },
+          { ids: new Set([id]), corpus: '' }, [wrong], ws,
+          { requestedRange: { from: wrong.endUtc, to: wrong.endUtc } });
+        expect(partial.errors.join(' ')).toContain('without predicting a marriage or job loss');
+        expect(partial.errors.join(' ')).toContain('falls outside the requested period');
+        const eligible = report.forwardTimeline!.seededWindows[0]!;
+        const mismatched = ComposedAnswerSchema.parse({
+          answer: 'Career activity is possible.',
+          because: [{ claim: 'A period in January 2048', evidenceIds: [eligible.id] }],
+          timing: [{ windowId: eligible.id, startUtc: eligible.startUtc, endUtc: eligible.endUtc, summary: 'Possible change.' }],
+        });
+        const mismatch = verifyComposedAnswer(mismatched, { ids: new Set([eligible.id]), corpus: 'january 2048' },
+          [eligible], ws, { primarySkillId: report.skillId, convergenceReports: [report] });
+        expect(mismatch.errors).toContain('Claim cites a different career window.');
+        const switched = routeLayer0('Marriage?', sharedKb, { lastActiveSkills: ['career_vocation'] });
+        expect(switched.primarySkill.id).toBe('marriage_relationships');
+        expect(switched.isFollowUp).toBe(false);
+
+        const result = await runAgentQuery({
+          question: 'How is my career foundation?', ws, findings, engineSession, kb: sharedKb,
+          llm: { async runAgentTurn() { throw new Error('offline'); } },
+          referenceDateIso: '2026-11-18', enablePrefetch: true,
+        });
+        expect(result.mode).toBe('level2_fallback');
+        expect(result.response.reasoning?.[0]).toMatchObject({ scope: 'natal', grade: 'Conditional' });
+        expect(result.response.because[0]?.evidenceIds).toContain('lord.house10');
+        expect(result.response.answer).toContain('cannot distinguish');
+      } finally { ws.close(); }
     });
 
     it('retrospectively calibrates user life_events against exact historical Vimshottari MD/AD', () => {
@@ -920,7 +1148,7 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
     it('pinpoints exact future Jupiter/Saturn sign ingresses and builds a strictly chronological 18-month Forward Timeline', async () => {
       const { ws, engineSession } = setupGoldenChart();
       try {
-        expect(PROMPT_VERSION).toBe('v6.2-lean-agentic');
+        expect(PROMPT_VERSION).toBe('v8.1-prediction-windows');
 
         // 1. Real future slow-mover ingresses between 2026-12-01 and 2028-06-01
         const ingresses = await engineSession.getSlowTransitIngresses('2026-12-01', '2028-06-01');
@@ -1335,6 +1563,7 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
         // 1. Natal portrait -> natal_only prefetch (no TIMELINE PHASE / dasha convergence) & skips Critic on High/no-critical!
         const natalRes = await runAgentQuery({
           question: 'How is my career foundation?',
+          careerReasoning: false, // Preserve the legacy no-critical-disclosure case for comparison.
           ws,
           kb: sharedKb,
           findings,
@@ -1348,6 +1577,7 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
         expect(natalRes.metrics?.intent).toBe('natal_portrait');
         expect(natalRes.metrics?.prefetchedTools).toContain('inspect_convergence(career_vocation:natal_only)');
         expect(natalRes.metrics?.criticTriggered).toBe(false);
+        expect(natalRes.response.reasoning).toBeUndefined();
 
         // 2. Timing prediction -> full convergence prefetch
         const timingRes = await runAgentQuery({
@@ -1362,6 +1592,9 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
           referenceDateIso: '2026-11-18',
         });
         expect(timingRes.mode).toBe('level3_verified');
+        expect(timingRes.response.reasoning?.[0]?.policyVersion).toBe('career-1');
+        expect(timingRes.response.reasoning?.[0]?.cancellation).toContain('Neecha Bhanga');
+        expect(timingRes.response.uncertainty).toContain('Neecha Bhanga');
         expect(timingRes.metrics?.intent).toBe('timing_prediction');
         expect(timingRes.metrics?.prefetchedTools).toContain('inspect_convergence(career_vocation:full)');
 
@@ -2169,7 +2402,7 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
                 responseType: 'conceptual',
                 headline: 'Kemadruma Yoga often cancels through Kendra support',
                 answer:
-                  'Kemadruma Yoga happens when the Moon has no planets beside it, yet Dr. K.S. Charak notes it frequently cancels when planets occupy Kendras from Lagna or Moon.',
+                  'Kemadruma Yoga happens when the Moon has no planets beside it, and some interpretations allow cancellation when planets occupy Kendras from Lagna or Moon.',
                 because: [],
                 timing: [],
                 uncertainty: '',
@@ -2197,7 +2430,7 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
         });
         expect(conceptRes.mode).toBe('conceptual');
         expect(conceptualStatic).not.toContain('charak.yoga.chandra_kemadruma_bhanga');
-        expect(conceptualDynamic).toContain('Classical Treatise Reference (Knowledge Layer)');
+        expect(conceptualDynamic).toContain('Editorial background (Knowledge Layer)');
         expect(conceptualDynamic).toContain('charak.yoga.chandra_kemadruma_bhanga');
         expect(conceptualDynamic).toContain('Writing Layer Voice (Guided Mode)');
 
@@ -2247,7 +2480,7 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
         });
         expect(deepRes.mode).toBe('level3_verified');
         expect(deepStatic).not.toContain('Method Blueprint Only');
-        expect(deepDynamic).toContain('Classical Treatise Rules & Cancellations');
+        expect(deepDynamic).toContain('Editorial rules & cancellations');
         expect(deepDynamic).toContain('Master Case Reasoning Pattern');
         expect(deepDynamic).toContain('Writing Layer Voice (Quant / Deep Jyotish Mode)');
       } finally {
@@ -2374,7 +2607,7 @@ describe('Enterprise Neuro-Symbolic Agent — Golden Accuracy Eval Suite', () =>
         expect(leadDynamic).toContain('Subordinate Specialist Reports (Arbitrate & Synthesize as Lead Astrologer)');
         expect(leadDynamic).toContain('Build Momentum');
         expect(leadDynamic).toContain('Steady Dialogue');
-        expect(leadDynamic).toContain('Classical Treatise Rules & Cancellations');
+        expect(leadDynamic).toContain('Editorial rules & cancellations');
         expect(res.metrics?.criticTriggered).toBe(true);
         expect(criticUserPrompt).toContain('Chart-Triggered Classical Exceptions & Cancellations');
       } finally {

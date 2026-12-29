@@ -1,9 +1,10 @@
+import { buildTodayPayload, DAILY_VERSION } from '../today.js';
+import { currentDateInTz } from '../utils/currentDate.js';
 import {
   createNatalDigest,
-  buildDay,
   buildMonth,
   buildYear,
-  julianDayUt,
+  buildDay,
   computeTransits,
   computeVarshaphal,
   computeArudhaPadas,
@@ -42,7 +43,7 @@ export function registerProfileRoutes(router: AppRouter, ctx: ServerContext) {
         userId: c.authUser?.sub ?? null,
         name: String(body.name || 'Native'),
         birthDate: String(body.birthDate),
-        birthTime: String(body.birthTime),
+        birthTime: body.timeCertainty === 'unknown' ? '12:00:00' : String(body.birthTime),
         tzId: String(body.tzId || 'UTC'),
         cityName: String(body.cityName || 'Unknown'),
         lat: Number(body.lat),
@@ -52,8 +53,8 @@ export function registerProfileRoutes(router: AppRouter, ctx: ServerContext) {
         isActive: body.isActive ?? true,
       };
 
-      appDb.upsertProfile(profile);
       const { level1, level2 } = await aggregateLevel1And2(profile, body.level1);
+      appDb.upsertProfile(profile);
       appDb.saveSnapshot(id, level1, level2);
 
       c.json({
@@ -163,8 +164,9 @@ export function registerProfileRoutes(router: AppRouter, ctx: ServerContext) {
         appDb.saveSnapshot(profileId, agg.level1, agg.level2);
         snap = appDb.getSnapshot(profileId);
       }
-      const dateStr = c.query.date || new Date().toISOString().slice(0, 10);
+      if (!snap) return c.error('Profile calculation is not ready', 409);
       const tz = c.query.tzId || profile.tzId || 'Asia/Kolkata';
+      const dateStr = c.query.date || currentDateInTz(tz);
       const qLat = c.query.lat;
       const qLon = c.query.lon;
       const latVal = qLat !== undefined && Number.isFinite(Number(qLat)) ? Number(qLat) : profile.lat;
@@ -173,54 +175,13 @@ export function registerProfileRoutes(router: AppRouter, ctx: ServerContext) {
       const lonBucket = Math.round(lonVal * 100) / 100;
 
       const cachedDaily = appDb.getDailySky(profileId, dateStr, tz, latBucket, lonBucket);
-      if (cachedDaily) {
+      if (cachedDaily?.dailyVersion === DAILY_VERSION) {
         c.json(cachedDaily);
         return;
       }
 
       const eph = await getServerEphemeris();
-      const baseDigest = createNatalDigest(snap!.level1.natal);
-      const digest = {
-        ...baseDigest,
-        lat: latVal,
-        lon: lonVal,
-      };
-      const activeDashasList = snap!.level2?.standard?.dashas ?? [];
-      const scoringOpts = {
-        ...(activeDashasList[0]?.lord ? { runningMahadashaLord: activeDashasList[0].lord } : {}),
-        ...(activeDashasList[1]?.lord ? { runningAntardashaLord: activeDashasList[1].lord } : {}),
-        ...(Array.isArray(snap!.level1.ashtakvarga?.sarva) ? { natalSarvaAshtakvarga: snap!.level1.ashtakvarga.sarva } : {}),
-      };
-      const dayView = buildDay(eph, digest, dateStr, tz, scoringOpts);
-      const dt = new Date(`${dateStr}T12:00:00Z`);
-      const jd = julianDayUt(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate(), 12, 0, 0);
-      const transits = computeTransits(
-        eph,
-        jd,
-        snap!.level1.natal.lagna?.signIndex ?? 0,
-        snap!.level1.natal.grahas.moon.signIndex,
-        snap!.level1.ashtakvarga?.bhinna,
-        snap!.level1.ashtakvarga?.prastara,
-      );
-      const mv = buildMonth(eph, digest, dt.getUTCFullYear(), dt.getUTCMonth() + 1, tz, scoringOpts);
-      const peakDays = [...mv.days].sort((a, b) => b.dayScore - a.dayScore).slice(0, 3);
-      const cautionDays = [...mv.days].sort((a, b) => a.dayScore - b.dayScore).slice(0, 3);
-
-      const payload = {
-        date: dateStr,
-        tzId: tz,
-        dayView,
-        transits,
-        monthPeakSummary: {
-          peakDays,
-          cautionDays,
-          ingressCount: mv.ingressEvents?.length ?? 0,
-          ingressEvents: mv.ingressEvents ?? [],
-        },
-        activeDashas: activeDashasList,
-        extendedDashas: snap!.level2?.standard?.extendedDashas ?? null,
-      };
-
+      const payload = buildTodayPayload(ctx, eph, snap.level1, dateStr, tz, latVal, lonVal);
       appDb.setDailySky(profileId, dateStr, tz, latBucket, lonBucket, payload);
       c.json(payload);
     } catch (err: any) {
@@ -228,6 +189,8 @@ export function registerProfileRoutes(router: AppRouter, ctx: ServerContext) {
     }
   });
 
+  // Reuse the expensive year calculation when a user selects another day.
+  const years = new Map<string, ReturnType<typeof buildYear>>();
   // --- Calendar ---
   router.get('/api/profiles/:id/calendar', async (c) => {
     try {
@@ -247,24 +210,37 @@ export function registerProfileRoutes(router: AppRouter, ctx: ServerContext) {
         appDb.saveSnapshot(profileId, agg.level1, agg.level2);
         snap = appDb.getSnapshot(profileId);
       }
-      const now = new Date();
-      const year = Number(c.query.year) || now.getFullYear();
-      const month = Number(c.query.month) || now.getMonth() + 1;
-      const selectedDate = c.query.date || `${year}-${String(month).padStart(2, '0')}-15`;
+      if (!snap) return c.error('Profile calculation is not ready', 409);
+      if (!snap.level1.natal.lagna || snap.level1.natal.time.timeCertainty === 'unknown') {
+        return c.json({ limited: true });
+      }
       const tz = c.query.tzId || profile.tzId || 'Asia/Kolkata';
+      const today = currentDateInTz(tz);
+      const year = Number(c.query.year ?? today.slice(0, 4));
+      const month = Number(c.query.month ?? today.slice(5, 7));
+      if (!Number.isInteger(year) || year < 1000 || year > 9999 || !Number.isInteger(month) || month < 1 || month > 12) {
+        return c.error('Choose a valid year and month', 400);
+      }
+      const selectedDate = c.query.date || year + '-' + String(month).padStart(2, '0') + '-15';
 
       const eph = await getServerEphemeris();
-      const digest = createNatalDigest(snap!.level1.natal);
-      const activeDashasList = snap!.level2?.standard?.dashas ?? [];
+      const digest = createNatalDigest(snap.level1.natal);
+      if (c.query.lat !== undefined) digest.lat = Number(c.query.lat);
+      if (c.query.lon !== undefined) digest.lon = Number(c.query.lon);
+      if (!(Math.abs(digest.lat) <= 90 && Math.abs(digest.lon) <= 180)) return c.error('Invalid calendar location', 400);
       const scoringOpts = {
-        ...(activeDashasList[0]?.lord ? { runningMahadashaLord: activeDashasList[0].lord } : {}),
-        ...(activeDashasList[1]?.lord ? { runningAntardashaLord: activeDashasList[1].lord } : {}),
-        ...(Array.isArray(snap!.level1.ashtakvarga?.sarva) ? { natalSarvaAshtakvarga: snap!.level1.ashtakvarga.sarva } : {}),
+        dashas: snap.level1.dashas,
+        natalSarvaAshtakvarga: snap.level1.ashtakvarga?.sarva,
       };
+      const jd = buildDay(eph, digest, selectedDate, tz, scoringOpts).noonJdUt;
       const monthData = buildMonth(eph, digest, year, month, tz, scoringOpts);
-      const yearData = buildYear(eph, digest, year, tz, scoringOpts);
-      const dt = new Date(`${selectedDate}T12:00:00Z`);
-      const jd = julianDayUt(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate(), 12, 0, 0);
+      const key = JSON.stringify([profileId, profile.bundleVersion, snap.computedAt, year, tz, digest.lat, digest.lon]);
+      let yearData = years.get(key);
+      if (!yearData) {
+        yearData = buildYear(eph, digest, year, tz, scoringOpts);
+        if (years.size >= 32) years.delete(years.keys().next().value!);
+        years.set(key, yearData);
+      }
       const transits = computeTransits(
         eph,
         jd,
@@ -272,6 +248,7 @@ export function registerProfileRoutes(router: AppRouter, ctx: ServerContext) {
         snap!.level1.natal.grahas.moon.signIndex,
         snap!.level1.ashtakvarga?.bhinna,
         snap!.level1.ashtakvarga?.prastara,
+        { ayanamsa: snap.level1.natal.ayanamsa.id },
       );
       c.json({ year, month, selectedDate, monthData, yearData, transits });
     } catch (err: any) {
