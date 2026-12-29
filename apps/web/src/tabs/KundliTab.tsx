@@ -55,6 +55,7 @@ import {
 } from '../context/ReadingContext.tsx';
 
 export interface KundliTabProps {
+  milestoneId?: string;
   profileId?: string | null;
   natalChart: NatalChart;
   currentTransits: any;
@@ -149,6 +150,7 @@ function buildVargaPlacements(natalChart: NatalChart, varga: VargaType): { lagna
 
 export const KundliTab: React.FC<KundliTabProps> = ({
   profileId,
+  milestoneId = profileId,
   natalChart,
   currentTransits,
   chalit,
@@ -1262,6 +1264,8 @@ export const KundliTab: React.FC<KundliTabProps> = ({
         {/* MODULE 2: DASHAS (Vimshottari · Yogini · Chara + Life Event Validator) */}
         {kundliModule === 'dashas' && (
           <TimingTab
+            key={milestoneId}
+            milestoneId={milestoneId}
             profileId={profileId ?? null}
             natalChart={natalChart}
             monthPeakSummary={monthPeakSummary}

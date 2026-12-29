@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
+  Route,
   BookOpen,
   User,
   Printer,
@@ -85,6 +86,7 @@ const CommandPaletteModal = React.lazy(() =>
 const GoogleAuthModal = React.lazy(() =>
   import('./components/GoogleAuthModal.tsx').then((m) => ({ default: m.GoogleAuthModal }))
 );
+const LifeTab = React.lazy(() => import('./tabs/LifeTab.tsx'));
 const LifeEventModal = React.lazy(() =>
   import('./components/LifeEventModal.tsx').then((m) => ({ default: m.LifeEventModal }))
 );
@@ -151,6 +153,7 @@ function loadPendingHandoff(): UserProfileInput | null {
 }
 
 interface AppShellProps {
+  milestoneId: string;
   userName: string;
   birthDate: string;
   birthTime: string;
@@ -211,7 +214,7 @@ const AppShell: React.FC<AppShellProps> = (props) => {
     reading,
     apiOffline,
     retryReading,
-    activeTab,
+    activeTab: requestedTab,
     setActiveTab,
     glossaryRequest,
     openGlossaryModal,
@@ -245,10 +248,13 @@ const AppShell: React.FC<AppShellProps> = (props) => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  const limited = !props.natalChart.lagna || props.natalChart.time.timeCertainty === 'unknown';
+  const activeTab = limited ? 'life' : requestedTab;
   const PILLARS: { id: MainTab; label: string; Icon: React.FC<{ size?: number }> }[] = [
     { id: 'today', label: 'Today', Icon: TodayHorizonIcon },
     { id: 'ask', label: 'Ask AI', Icon: AskStarIcon },
     { id: 'kundli', label: 'Kundli', Icon: KundliDiamondIcon },
+    { id: 'life', label: 'Life', Icon: ({ size }) => <Route size={size} /> },
     { id: 'journal', label: 'Journal', Icon: JournalAlmanacIcon },
   ];
 
@@ -281,7 +287,7 @@ const AppShell: React.FC<AppShellProps> = (props) => {
         </button>
 
         <nav className="studio-rail-nav" role="tablist" aria-label="Primary navigation">
-          {PILLARS.map(({ id, label, Icon }) => {
+          {PILLARS.filter(p => !limited || p.id === 'life').map(({ id, label, Icon }) => {
             const isActive = activeTab === id;
             return (
               <button
@@ -757,6 +763,7 @@ const AppShell: React.FC<AppShellProps> = (props) => {
 
           {activeTab === 'kundli' && (
             <KundliTab
+              milestoneId={props.milestoneId}
               profileId={props.backendProfileId}
               natalChart={props.natalChart}
               currentTransits={props.currentTransits}
@@ -789,8 +796,17 @@ const AppShell: React.FC<AppShellProps> = (props) => {
             />
           )}
 
+          {activeTab === 'life' && (
+            <React.Suspense fallback={<p>Opening your timeline…</p>}>
+              <LifeTab key={props.milestoneId} profileId={props.backendProfileId} milestoneId={props.milestoneId}
+                natal={props.natalChart} dashas={props.dashas} onEdit={props.onOpenEditProfile} />
+            </React.Suspense>
+          )}
+
           {activeTab === 'journal' && (
             <JournalTab
+              key={props.milestoneId}
+              milestoneId={props.milestoneId}
               natalChart={props.natalChart}
               currentScore={props.currentScore}
               dayView={props.dayView}
@@ -807,8 +823,8 @@ const AppShell: React.FC<AppShellProps> = (props) => {
       {/* Shared Progressive Disclosure Modals */}
       <React.Suspense fallback={null}>
         <LifeEventModal
-          key={props.backendProfileId}
-          profileId={props.backendProfileId}
+          key={props.milestoneId}
+          profileId={props.milestoneId}
           natalChart={props.natalChart}
           dashas={props.dashas}
           yoginiDashas={props.yoginiDashas}
@@ -873,9 +889,9 @@ const AppShell: React.FC<AppShellProps> = (props) => {
         </React.Suspense>
       )}
 
-      {/* 4-Pillar Obsidian Glass Mobile Bottom Bar */}
+      {/* Mobile navigation */}
       <nav className="studio-mobile-nav" aria-label="Mobile navigation">
-        {PILLARS.map(({ id, label, Icon }) => {
+        {PILLARS.filter(p => !limited || p.id === 'life').map(({ id, label, Icon }) => {
           const isActive = activeTab === id;
           return (
             <button
@@ -1162,6 +1178,9 @@ export default function App() {
   };
 
   const handleSaveProfile = (p: UserProfileInput, mode: 'add' | 'edit' = 'add') => {
+    if (!authUser) {
+      p = { ...p, localId: (mode === 'edit' && activeProfile.localId) || 'guest-' + crypto.randomUUID() };
+    }
     const preservedId = mode === 'edit' ? (selectedServerProfileId ?? backendProfileId ?? null) : null;
     forceRecomputeRef.current = true;
     try {
@@ -1553,6 +1572,9 @@ export default function App() {
             } catch {
               // ignore
             }
+            if (!window.location.hash && !new URLSearchParams(window.location.search).has('tab')) {
+              window.history.replaceState(null, '', '#/life');
+            }
             handleSaveProfile(p, 'add');
           }}
           onRequestSignIn={!authUser ? () => setShowAuthModal(true) : undefined}
@@ -1639,7 +1661,7 @@ export default function App() {
     );
   }
 
-  if (loading || !natalChart || !natalChart.lagna) {
+  if (loading || !natalChart) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100vh', gap: 16 }}>
         <Sparkles style={{ color: 'var(--gold)', width: 36, height: 36 }} className="spin" />
@@ -1659,6 +1681,7 @@ export default function App() {
       serverLevel2={serverLevel2}
     >
       <AppShell
+        milestoneId={backendProfileId ?? activeProfile.localId ?? ['guest', userName, birthDate, birthTime, lat, lon].join('|')}
         userName={userName}
         birthDate={birthDate}
         birthTime={birthTime}

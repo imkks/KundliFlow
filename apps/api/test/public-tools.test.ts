@@ -116,6 +116,9 @@ describe('Public SEO Tools API & AI Auth Gate', () => {
     expect(next.json.activity).not.toBe('unavailable');
     expect(next.json.horas).toHaveLength(24);
     expect(next.json.house).toBe(10);
+    const guest = await invokeHandler(handler, 'POST', '/api/public/life?date=' + transition, profile);
+    expect(guest.json).toEqual(next.json);
+    expect((await invokeHandler(handler, 'GET', '/health')).json.profilesCount).toBe(1);
     expect((await day(transition, 'relationships')).json.house).toBe(7);
     expect((await day('2023-02-29')).status).toBe(400);
     expect((await day('1998-09-06')).status).toBe(400);

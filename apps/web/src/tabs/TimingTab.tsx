@@ -104,6 +104,7 @@ function periodProgress(startIso?: string | null, endIso?: string | null): { pct
 }
 
 interface TimingTabProps {
+  milestoneId?: string;
   profileId?: string | null;
   natalChart: NatalChart;
   monthPeakSummary?: {
@@ -118,6 +119,7 @@ interface TimingTabProps {
 
 export const TimingTab: React.FC<TimingTabProps> = ({
   profileId,
+  milestoneId = profileId,
   natalChart,
   monthPeakSummary,
   dashas,
@@ -139,12 +141,12 @@ export const TimingTab: React.FC<TimingTabProps> = ({
     openPatternDecoder,
   } = useReading();
 
-  const [lifeEvents, setLifeEvents] = useState<LifeEventItem[]>(() => loadLifeEvents(profileId));
+  const [lifeEvents, setLifeEvents] = useState<LifeEventItem[]>(() => loadLifeEvents(milestoneId));
 
   useEffect(() => {
-    const unsub = subscribeLifeEvents(setLifeEvents, profileId);
+    const unsub = subscribeLifeEvents(setLifeEvents, milestoneId);
     return unsub;
-  }, [profileId]);
+  }, [milestoneId]);
 
   const dashaReadings = reading?.dashas ?? [];
   const extendedDashas = reading?.extendedDashas;
@@ -403,7 +405,7 @@ export const TimingTab: React.FC<TimingTabProps> = ({
                         <strong style={{ fontSize: 13, color: 'var(--text-main)' }}>{ev.title}</strong>
                         <button
                           type="button"
-                          onClick={() => setLifeEvents(removeLifeEvent(ev.id, profileId))}
+                          onClick={() => setLifeEvents(removeLifeEvent(ev.id, milestoneId))}
                           aria-label={`Remove ${ev.title}`}
                           style={{ color: 'var(--text-muted)', padding: 3 }}
                         >

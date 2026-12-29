@@ -35,6 +35,7 @@ const CONTEXT_SUGGESTIONS: Record<MainTab, string[]> = {
     'What are the strongest themes in my Lagna and 10th house?',
     'How do my D1 Rashi and D9 Navamsha placements work together?',
   ],
+  life: ['Which periods change next, and where do the different timing systems disagree?'],
   journal: [
     'How do my recent journal reflections line up with my active Dasha?',
     'What patterns should I watch for during this planetary period?',

@@ -1,3 +1,4 @@
+import { createLifeReader } from './life.js';
 import {
   buildDay,
   buildMonth,
@@ -283,6 +284,28 @@ export function registerPublicToolRoutes(router: AppRouter, ctx: ServerContext) 
     }
   });
 
+  // Reuse the anonymous calculation without creating a saved profile or sending a name.
+  const guestLife = createLifeReader(ctx);
+  const guestCharts = new Map<string, any>();
+  const chartKey = (p: ParsedBirthInput) => JSON.stringify([
+    p.birthDate, p.birthTime, p.tzId, p.lat, p.lon, p.ayanamsa, p.timeCertainty,
+  ]);
+  router.post('/api/public/life', async c => {
+    if (!guardRateLimit(c)) return;
+    try {
+      const input = parseBirthInput(c.body);
+      const key = chartKey(input);
+      let level1 = guestCharts.get(key);
+      if (!level1) {
+        level1 = (await aggregateLevel1And2({ ...input, id: 'guest_preview', userId: null, isActive: true })).level1;
+        setLru(guestCharts, key, level1, 32);
+      }
+      await guestLife(c, input, level1, [key]);
+    } catch {
+      c.error('Unable to calculate Life for these birth details', 400);
+    }
+  });
+
   // --- Stateless Kundli Preview & Full Guest Observatory Payload ---
   router.post('/api/public/kundli', async (c) => {
     if (!guardRateLimit(c)) return;
@@ -322,11 +345,13 @@ export function registerPublicToolRoutes(router: AppRouter, ctx: ServerContext) 
       const { level1, level2 } = await aggregateLevel1And2(ephemeralProfile);
 
       if (mode === 'full') {
+        setLru(guestCharts, chartKey(input), level1, 32);
         const eph = await getServerEphemeris();
         const baseDigest = createNatalDigest(level1.natal);
         const digest = { ...baseDigest, lat: todayLat, lon: todayLon };
         const activeDashasList = level2?.standard?.dashas ?? [];
         const scoringOpts = {
+          dashas: level1.dashas,
           ...(activeDashasList[0]?.lord ? { runningMahadashaLord: activeDashasList[0].lord } : {}),
           ...(activeDashasList[1]?.lord ? { runningAntardashaLord: activeDashasList[1].lord } : {}),
           ...(Array.isArray(level1.ashtakvarga?.sarva)

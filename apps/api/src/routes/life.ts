@@ -1,6 +1,7 @@
 import { type CharaPeriod, type YoginiMahadasha, buildDay, computeTransits, createNatalDigest, julianDayUt, vimshottariAt } from '@astro/engine';
 import { buildChartWorkspace } from '@astro/facts';
 import { computeDomainConvergenceMatrix, EngineSession } from '@astro/tools';
+import type { RequestContext } from '../router/types.js';
 import type { AppRouter } from '../router/router.js';
 import type { ServerContext } from '../types.js';
 import { currentDateInTz } from '../utils/currentDate.js';
@@ -21,11 +22,21 @@ function active<T extends { startDateIso: string; endDateIso: string }>(periods:
 /** The complete, offline chapter tree is in the static bundle. Only the selected
  * civil day needs new sky data. Navigation never invokes the language model. */
 export function registerLifeRoutes(router: AppRouter, ctx: ServerContext) {
-  const cache = new Map<string, object>();
+  const readLife = createLifeReader(ctx);
   router.get('/api/profiles/:id/life', async (c) => {
     const profile = ctx.appDb.getProfile(c.params.id);
     if (!profile) return c.error('Profile not found', 404);
     if (!ctx.canAccessProfile(profile, c.authUser)) return c.error('Forbidden', 403);
+    const snapshot = ctx.appDb.getSnapshot(profile.id);
+    if (!snapshot) return c.error('Profile calculation is not ready', 409);
+    return readLife(c, profile, snapshot.level1, [profile.id, profile.bundleVersion, snapshot.computedAt]);
+  });
+}
+
+export function createLifeReader(ctx: ServerContext) {
+  const cache = new Map<string, object>();
+  return async (c: RequestContext, profile: { tzId: string; birthDate: string; timeCertainty: string },
+    level1: any, version: unknown[]) => {
     const date = c.query.date ?? currentDateInTz(profile.tzId);
     const topic = c.query.topic ?? 'career';
     if (!Object.hasOwn(topics, topic)) return c.error('Unknown life area', 400);
@@ -33,13 +44,11 @@ export function registerLifeRoutes(router: AppRouter, ctx: ServerContext) {
         new Date(date).toISOString().slice(0, 10) !== date || date < profile.birthDate) {
       return c.error('Choose a valid date from birth onward', 400);
     }
-    const snapshot = ctx.appDb.getSnapshot(profile.id);
-    if (!snapshot) return c.error('Profile calculation is not ready', 409);
-    const { natal, dashas, yogini, chara, ashtakvarga, shadbala } = snapshot.level1;
+    const { natal, dashas, yogini, chara, ashtakvarga, shadbala } = level1;
     const [maha, antar, pratyantar] = vimshottariAt(dashas, date);
     if (!maha) return c.error('Outside the calculated period sequence', 400);
     c.res.setHeader('Cache-Control', 'private, no-store');
-    const key = JSON.stringify([profile.id, profile.bundleVersion, snapshot.computedAt, topic, date]);
+    const key = JSON.stringify([version, topic, date]);
     const hit = cache.get(key);
     if (hit) return c.json(hit);
     const [skill, label, reflection] = topics[topic as keyof typeof topics];
@@ -94,5 +103,5 @@ export function registerLifeRoutes(router: AppRouter, ctx: ServerContext) {
     } finally {
       ws.close();
     }
-  });
+  };
 }

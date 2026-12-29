@@ -41,6 +41,7 @@ const MOOD_LABELS: Record<number, string> = {
 };
 
 interface JournalTabProps {
+  milestoneId: string;
   natalChart: NatalChart;
   currentScore: HourScore | null;
   dayView: DayView | null;
@@ -68,6 +69,7 @@ export const JournalTab: React.FC<JournalTabProps> = ({
   dayView,
   dashas,
   backendProfileId,
+  milestoneId,
   calibrationLogs,
   onEntriesChange,
 }) => {
@@ -76,7 +78,7 @@ export const JournalTab: React.FC<JournalTabProps> = ({
   const [viewMode, setViewMode] = useState<'almanac' | 'calibration'>('almanac');
   const [filter, setFilter] = useState<StreamFilter>('all');
   const [entries, setEntries] = useState<JournalEntry[]>(() => loadStoredJournal());
-  const [lifeEvents, setLifeEvents] = useState<LifeEventItem[]>(() => loadLifeEvents(backendProfileId));
+  const [lifeEvents, setLifeEvents] = useState<LifeEventItem[]>(() => loadLifeEvents(milestoneId));
 
   const [selectedId, setSelectedId] = useState<string | null>(() => loadStoredJournal()[0]?.id ?? null);
   const [isComposing, setIsComposing] = useState<boolean>(() => loadStoredJournal().length === 0);
@@ -89,7 +91,7 @@ export const JournalTab: React.FC<JournalTabProps> = ({
   const [draftTags, setDraftTags] = useState<string[]>(['focus']);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
 
-  useEffect(() => subscribeLifeEvents(setLifeEvents, backendProfileId), [backendProfileId]);
+  useEffect(() => subscribeLifeEvents(setLifeEvents, milestoneId), [milestoneId]);
 
   // Keep local list fresh if TodayTab logged a quick check-in
   useEffect(() => {
@@ -633,7 +635,7 @@ export const JournalTab: React.FC<JournalTabProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      const next = removeLifeEvent(activeItem.event.id, backendProfileId);
+                      const next = removeLifeEvent(activeItem.event.id, milestoneId);
                       setLifeEvents(next);
                       setSelectedId(entries[0]?.id ?? null);
                     }}

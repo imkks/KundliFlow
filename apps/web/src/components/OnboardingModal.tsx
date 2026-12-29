@@ -13,6 +13,7 @@ import type { AyanamsaId } from '@astro/engine';
 import { GooglePlaceAutocomplete } from './GooglePlaceAutocomplete.tsx';
 
 export interface UserProfileInput {
+  localId?: string;
   name: string;
   birthDate: string; // YYYY-MM-DD
   birthTime: string; // HH:mm:ss

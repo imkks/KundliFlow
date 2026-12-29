@@ -57,6 +57,7 @@ export const FirstVisitOnboarding: React.FC<FirstVisitOnboardingProps> = ({
   const [name, setName] = useState('');
   const [birthDate, setBirthDate] = useState('1995-08-15');
   const [birthTime, setBirthTime] = useState('09:30:00');
+  const [sample, setSample] = useState(1);
   const [timeCertainty, setTimeCertainty] = useState<'exact' | 'approx' | 'unknown'>('exact');
   const [selectedLens, setSelectedLens] = useState<ReadingDepth>('simple');
   const [place, setPlace] = useState<{ cityName: string; lat: number; lon: number; tzId: string }>({
@@ -176,13 +177,27 @@ export const FirstVisitOnboarding: React.FC<FirstVisitOnboardingProps> = ({
             </div>
           </div>
 
+          <details style={{ color: 'var(--text-secondary)', fontSize: 13, lineHeight: 1.55 }}>
+            <summary style={{ cursor: 'pointer', color: 'var(--teal)', fontWeight: 700 }}>Try a sample Life timeline</summary>
+            <p>Fictional example · Select a chapter to see its periods. Nothing here is saved.</p>
+            <div style={{ display: 'flex', gap: 4 }}>
+              {['Saturn', 'Mercury', 'Ketu'].map((name, i) => (
+                <button key={name} type="button" className="btn btn-outline" aria-pressed={sample === i}
+                  style={{ flex: [19, 17, 7][i], borderColor: sample === i ? 'var(--teal)' : undefined }}
+                  onClick={() => setSample(i)}>{name}</button>
+              ))}
+            </div>
+            <p>{['1991 – 2010 · Saturn › Venus', '2010 – 2027 · Mercury › Saturn', '2027 – 2034 · Ketu › Moon'][sample]}</p>
+            <p>Your own timeline starts with birth details. Memories are optional. Without a birth time you can explore the local calendar.</p>
+          </details>
+
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div style={{ padding: 10, borderRadius: 10, background: 'var(--surface-alt)', border: '1px solid var(--border-subtle)', fontSize: 11.5 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--teal)', fontWeight: 700, marginBottom: 3 }}>
-                <ShieldCheck size={14} /> Step 2 of 2 · Saved to Your Account
+                <ShieldCheck size={14} /> Step 2 of 2 · Your birth details
               </div>
               <div style={{ color: 'var(--text-muted)', lineHeight: 1.45 }}>
-                Your chart is calculated once, cached locally on this device, and synced under your signed-in account.
+                Guest milestones stay on this device. Signed-in charts and confirmed milestones sync with your account.
               </div>
             </div>
           </div>
