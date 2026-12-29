@@ -41,6 +41,9 @@ importers:
       '@astro/tools':
         specifier: workspace:*
         version: link:../../packages/tools
+      '@swisseph/browser':
+        specifier: 1.4.0
+        version: 1.4.0
       better-sqlite3:
         specifier: ^11.5.0
         version: 11.10.0
