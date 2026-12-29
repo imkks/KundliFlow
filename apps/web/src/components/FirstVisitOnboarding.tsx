@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import type { UserProfileInput } from './OnboardingModal.tsx';
 import type { ReadingDepth } from '../context/ReadingContext.tsx';
-import { GooglePlaceAutocomplete } from './GooglePlaceAutocomplete.tsx';
+import { GooglePlaceAutocomplete, type PlaceSelection } from './GooglePlaceAutocomplete.tsx';
 
 interface FirstVisitOnboardingProps {
   onComplete: (profile: UserProfileInput, lens: ReadingDepth) => void;
@@ -55,20 +55,17 @@ export const FirstVisitOnboarding: React.FC<FirstVisitOnboardingProps> = ({
   onRequestSignIn,
 }) => {
   const [name, setName] = useState('');
-  const [birthDate, setBirthDate] = useState('1995-08-15');
-  const [birthTime, setBirthTime] = useState('09:30:00');
+  const [birthDate, setBirthDate] = useState('');
+  const [birthTime, setBirthTime] = useState('');
   const [sample, setSample] = useState(1);
   const [timeCertainty, setTimeCertainty] = useState<'exact' | 'approx' | 'unknown'>('exact');
   const [selectedLens, setSelectedLens] = useState<ReadingDepth>('simple');
-  const [place, setPlace] = useState<{ cityName: string; lat: number; lon: number; tzId: string }>({
-    cityName: 'New Delhi, Delhi, India',
-    lat: 28.6139,
-    lon: 77.209,
-    tzId: 'Asia/Kolkata',
-  });
+  const [city, setCity] = useState('');
+  const [place, setPlace] = useState<PlaceSelection | null>(null);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!place || !birthDate || (!birthTime && timeCertainty !== 'unknown')) return;
     onComplete(
       {
         name: name.trim() || 'My Natal Chart',
@@ -102,9 +99,9 @@ export const FirstVisitOnboarding: React.FC<FirstVisitOnboardingProps> = ({
         style={{
           width: 'min(980px, 100%)',
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))',
           gap: 28,
-          padding: 28,
+          padding: 'clamp(14px, 4vw, 28px)',
           border: '1px solid var(--border)',
         }}
       >
@@ -243,6 +240,7 @@ export const FirstVisitOnboarding: React.FC<FirstVisitOnboardingProps> = ({
                 id="onb-time"
                 type="time"
                 step="1"
+                required={timeCertainty !== 'unknown'}
                 disabled={timeCertainty === 'unknown'}
                 value={birthTime}
                 onChange={(e) => setBirthTime(e.target.value)}
@@ -253,14 +251,14 @@ export const FirstVisitOnboarding: React.FC<FirstVisitOnboardingProps> = ({
 
           <div>
             <span style={{ fontSize: 11, color: 'var(--text-muted)', display: 'block', marginBottom: 5 }}>
-              Birth Time Certainty:
+              How certain is your birth time?
             </span>
             <div style={{ display: 'flex', gap: 6 }}>
               {(
                 [
                   { id: 'exact', label: 'Exact' },
                   { id: 'approx', label: 'Approx (±15m)' },
-                  { id: 'unknown', label: 'Unknown (Moon Ref)' },
+                  { id: 'unknown', label: 'Unknown' },
                 ] as const
               ).map((c) => (
                 <button
@@ -289,24 +287,25 @@ export const FirstVisitOnboarding: React.FC<FirstVisitOnboardingProps> = ({
               <MapPin size={12} /> Birth City / Location
             </label>
             <GooglePlaceAutocomplete
-              value={place.cityName}
-              onPlaceSelect={(p) => setPlace(p)}
-              onTextChange={(txt) => setPlace((prev) => ({ ...prev, cityName: txt }))}
+              value={city}
+              onPlaceSelect={p => { setPlace(p); setCity(p.cityName); }}
+              onTextChange={text => { setCity(text); setPlace(null); }}
               placeholder="Search birth city, town, or use GPS…"
               showCurrentLocationBtn={true}
               autoRequestLocation={false}
             />
+            {!place ? <small style={{ color: 'var(--text-muted)' }}>Choose a result to set the coordinates and time zone.</small> :
             <div style={{ display: 'flex', gap: 10, marginTop: 6, fontSize: 11, color: 'var(--text-muted)', flexWrap: 'wrap' }}>
               <span>Lat: <strong style={{ color: 'var(--teal)' }}>{place.lat.toFixed(2)}°</strong></span>
               <span>•</span>
               <span>Lon: <strong style={{ color: 'var(--teal)' }}>{place.lon.toFixed(2)}°</strong></span>
               <span>•</span>
               <span>Timezone: <strong style={{ color: 'var(--teal)' }}>{place.tzId}</strong></span>
-            </div>
+            </div>}
           </div>
 
-          <button type="submit" className="btn btn-primary" style={{ padding: '12px 16px', fontSize: 13.5, marginTop: 4 }}>
-            Generate My Chart <ArrowRight size={15} />
+          <button type="submit" disabled={!place} className="btn btn-primary" style={{ padding: '12px 16px', fontSize: 13.5, marginTop: 4 }}>
+            Open My Timeline <ArrowRight size={15} />
           </button>
           {onRequestSignIn && (
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 4, fontSize: 12 }}>
