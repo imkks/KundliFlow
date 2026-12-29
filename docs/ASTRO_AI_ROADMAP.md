@@ -8,7 +8,7 @@ The design sections describe the starting point at `98f9929`. The implementation
 
 ## Implementation status
 
-The [Life view](LIFE_VIEW.md) ships date navigation, topic evidence, manual comparisons and optional confirmed memories on web and Android. Forecast tracking and empirical evaluation remain open.
+The [Life view](LIFE_VIEW.md) lets people zoom through decades, years and quarters on web and Android. Journal holds confirmed memories. Forecast tracking and empirical evaluation remain open.
 
 Development started at `5274ae9`. The new assessment is enabled for career questions. Other topics keep their existing scoring. To compare with the previous career calculation, set `ASTRO_CAREER_REASONING=legacy` on the API and restart it. Direct callers can pass `careerReasoning: false`. This switch leaves the source review controls and existing history intact.
 

@@ -66,6 +66,7 @@ function StarView({ range, start, chart, edit }: { range: Bounds; start: number;
   const scene = useRef<HTMLDivElement>(null);
   const path = useRef<HTMLDivElement>(null);
   const previousLevel = useRef(level);
+  const focusStar = () => requestAnimationFrame(() => path.current?.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus({ preventScroll: true }));
   const scale = scales[level]!;
   const { points, heading, stars, index, selected, requestYear } = starGroup(scale, focus, range, width);
   const { group, failed, reload } = useReadings(chart, scale, requestYear);
@@ -99,7 +100,12 @@ function StarView({ range, start, chart, edit }: { range: Bounds; start: number;
       if (now - last > 200) sum = 0;
       last = now;
       sum += e.deltaY * (e.ctrlKey ? 4 : 1);
-      if (Math.abs(sum) > 34) { zoom(sum < 0 ? 1 : -1); wheelAfter.current = now + 500; sum = 0; }
+      if (Math.abs(sum) > 34) {
+        zoom(sum < 0 ? 1 : -1);
+        if (path.current?.contains(document.activeElement)) focusStar();
+        wheelAfter.current = now + 500;
+        sum = 0;
+      }
     };
     el.addEventListener('wheel', wheel, { passive: false });
     return () => el.removeEventListener('wheel', wheel);
@@ -119,9 +125,12 @@ function StarView({ range, start, chart, edit }: { range: Bounds; start: number;
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault();
       move(e.key === 'ArrowLeft' ? -1 : 1);
-      requestAnimationFrame(() => path.current?.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus({ preventScroll: true }));
-    } else if (e.key === '+' || e.key === '=') zoom(1);
-    else if (e.key === '-') zoom(-1);
+      focusStar();
+    } else if (e.key === '+' || e.key === '=' || e.key === '-') {
+      e.preventDefault();
+      zoom(e.key === '-' ? -1 : 1);
+      focusStar();
+    }
   }}>
     <div className="ls-sky">
       <div className="ls-scales" role="group" aria-label="Zoom level">
@@ -161,7 +170,7 @@ function StarView({ range, start, chart, edit }: { range: Bounds; start: number;
               onClick={e => {
                 if (e.detail && performance.now() < clickAfter.current) return;
                 if (lit) zoom(1); else setFocus(p.target);
-                if (!e.detail) requestAnimationFrame(() => path.current?.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus({ preventScroll: true }));
+                focusStar();
               }}>
               {(lit || current) && <b>{current ? 'Now' : level === 0 ? 'Decade' : level === 1 ? 'Year' : 'Q' + p.key}</b>}
               <svg viewBox="0 0 60 60" aria-hidden="true">

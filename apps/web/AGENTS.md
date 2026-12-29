@@ -23,7 +23,7 @@ The engine's Level 2 `simple | standard | detailed` payload maps directly to the
 | `'today'` | `Today` | `src/tabs/TodayTab.tsx` | Hourly score curve, Moon Tara/Hora, Caution Windows, Life Topics strip, 1-tap mood check-in |
 | `'ask'` | `Ask AI` | `src/tabs/AskAiTab.tsx` | Signed-in questions and evidence |
 | `'kundli'` | `Kundli` *(featured)* | `src/tabs/KundliTab.tsx` | Hero Natal Banner, Life Topics grid, D1/D9 `NorthIndianChart` / `SouthIndianChart`, sticky Inspector |
-| `'life'` | `Life` | `src/tabs/LifeTab.tsx` | [Zoomable timeline](../../docs/LIFE_VIEW.md), day details, pinned comparison and confirmed milestones. Legacy `#/timing` routes here |
+| `'life'` | `Life` | `src/tabs/LifeTab.tsx` | [Life in stars](../../docs/LIFE_VIEW.md) with grouped decades, years and quarters. Milestones live in Journal. Legacy `#/timing` routes here |
 | Kundli module | `Dashas` | `src/tabs/TimingTab.tsx` | Life Events Validator, active Mahadasha/Antardasha (`Vimshottari`, `Yogini`, `Chara`), Gochar & Double Transit, `CalendarExplorer` |
 | Kundli module | `Yogas & Power` | `src/tabs/StrengthsTab.tsx` | 3 sub-tabs: Yogas & Patterns, Planetary Power (`ShadbalaTable`, `AshtakvargaTable`), Soul Drivers (`Karakas`, `Arudhas`, Harmonics) |
 | `'journal'` | `Journal` | `src/tabs/JournalTab.tsx` | Unified Life Milestones (`lifeEventsStore.ts`), `JournalExplorer`, `CalibrationExplorer` |
