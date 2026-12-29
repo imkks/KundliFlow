@@ -1,3 +1,5 @@
+import { vimshottariAt, type VimshottariDashaTree } from '../dasha/vimshottari.js';
+import type { AyanamsaId } from '../ephemeris/types.js';
 import { DateTime } from 'luxon';
 import type { EphemerisProvider } from '../ephemeris/types.js';
 import type { NatalDigest } from '../natal/digest.js';
@@ -58,6 +60,7 @@ export interface YearView {
 }
 
 export interface ScoringOptions {
+  dashas?: VimshottariDashaTree;
   runningMahadashaLord?: VedicGraha;
   runningAntardashaLord?: VedicGraha;
   natalSarvaAshtakvarga?: number[];
@@ -130,7 +133,9 @@ export const buildDay = (
   const inauspicious = computeInauspiciousWindows(dayOfWeek, sunTimes.sunriseIso, sunTimes.sunsetIso);
 
   const lagnaLord: VedicGraha = digest.lagna ? SIGN_LORDS[digest.lagna.signIndex]! : 'venus';
-  const runningMahaLord: VedicGraha = options?.runningMahadashaLord ?? lagnaLord;
+  const [maha, antar] = vimshottariAt(options?.dashas, dateStr);
+  const runningMahaLord = maha?.lord ?? options?.runningMahadashaLord ?? lagnaLord;
+  const runningAntarLord = antar?.lord ?? options?.runningAntardashaLord;
   const natalSav =
     options?.natalSarvaAshtakvarga && options.natalSarvaAshtakvarga.length === 12
       ? options.natalSarvaAshtakvarga
@@ -143,10 +148,10 @@ export const buildDay = (
   for (let h = 0; h < 24; h++) {
     const curHourDt = DateTime.fromISO(`${dateStr}T${String(h).padStart(2, '0')}:00:00`, { zone: tzId });
     const utcDt = curHourDt.toUTC();
-    const jd = julianDayUt(utcDt.year, utcDt.month, utcDt.day, utcDt.hour, 0, 0);
+    const jd = julianDayUt(utcDt.year, utcDt.month, utcDt.day, utcDt.hour, utcDt.minute, 0);
 
     const bodies = eph.bodies(jd, ['sun', 'moon']);
-    const ay = eph.ayanamsa(jd, 'lahiri');
+    const ay = eph.ayanamsa(jd, digest.ayanamsa as AyanamsaId);
     const sidMoon = norm360(bodies.moon.lon - ay);
     const moonNak = nakshatraOf(sidMoon);
 
@@ -177,7 +182,7 @@ export const buildDay = (
       natalSarvaAshtakvarga: natalSav,
       currentHoraLord: activeHora.lord,
       runningMahadashaLord: runningMahaLord,
-      ...(options?.runningAntardashaLord ? { runningAntardashaLord: options.runningAntardashaLord } : {}),
+      ...(runningAntarLord ? { runningAntardashaLord: runningAntarLord } : {}),
       activeInauspiciousWindow: activeWindow,
     });
 
@@ -199,7 +204,7 @@ export const buildDay = (
   const riseUtc = DateTime.fromISO(sunTimes.sunriseIso).toUTC();
   const riseJd = julianDayUt(riseUtc.year, riseUtc.month, riseUtc.day, riseUtc.hour, riseUtc.minute, riseUtc.second);
   const riseBodies = eph.bodies(riseJd, ['sun', 'moon']);
-  const riseAy = eph.ayanamsa(riseJd, 'lahiri');
+  const riseAy = eph.ayanamsa(riseJd, digest.ayanamsa as AyanamsaId);
   const panchang = computePanchang(
     norm360(riseBodies.sun.lon - riseAy),
     norm360(riseBodies.moon.lon - riseAy),
@@ -246,7 +251,6 @@ export const buildMonth = (
   const ingressEvents: Array<{ date: string; description: string }> = [];
 
   const lagnaLord: VedicGraha = digest.lagna ? SIGN_LORDS[digest.lagna.signIndex]! : 'venus';
-  const runningMahaLord: VedicGraha = options?.runningMahadashaLord ?? lagnaLord;
   const natalSav =
     options?.natalSarvaAshtakvarga && options.natalSarvaAshtakvarga.length === 12
       ? options.natalSarvaAshtakvarga
@@ -257,11 +261,14 @@ export const buildMonth = (
 
   for (let d = 1; d <= daysInMonth; d++) {
     const dStr = startDt.set({ day: d }).toISODate()!;
+    const [maha, antar] = vimshottariAt(options?.dashas, dStr);
+    const runningMahaLord = maha?.lord ?? options?.runningMahadashaLord ?? lagnaLord;
+    const runningAntarLord = antar?.lord ?? options?.runningAntardashaLord;
     // Sample midday for fast calendar heat-map
     const middayUtc = startDt.set({ day: d, hour: 12 }).toUTC();
-    const jd = julianDayUt(middayUtc.year, middayUtc.month, middayUtc.day, 12, 0, 0);
+    const jd = julianDayUt(middayUtc.year, middayUtc.month, middayUtc.day, middayUtc.hour, middayUtc.minute, 0);
     const bodies = eph.bodies(jd, ['moon', ...trackedPlanets]);
-    const ay = eph.ayanamsa(jd, 'lahiri');
+    const ay = eph.ayanamsa(jd, digest.ayanamsa as AyanamsaId);
     const sidMoon = norm360(bodies.moon.lon - ay);
     const moonNak = nakshatraOf(sidMoon);
 
@@ -290,7 +297,7 @@ export const buildMonth = (
       natalSarvaAshtakvarga: natalSav,
       currentHoraLord: 'sun',
       runningMahadashaLord: runningMahaLord,
-      ...(options?.runningAntardashaLord ? { runningAntardashaLord: options.runningAntardashaLord } : {}),
+      ...(runningAntarLord ? { runningAntardashaLord: runningAntarLord } : {}),
     });
 
     days.push({

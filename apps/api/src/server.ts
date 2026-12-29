@@ -50,6 +50,7 @@ import { AppRouter } from './router/router.js';
 import type { ServerContext } from './types.js';
 import { registerHealthRoutes } from './routes/health.js';
 import { registerAuthRoutes } from './routes/auth.js';
+import { registerLifeRoutes } from './routes/life.js';
 import { registerProfileRoutes } from './routes/profiles.js';
 import { registerReadingRoutes } from './routes/reading.js';
 import { registerChatRoutes } from './routes/chat.js';
@@ -402,6 +403,7 @@ export function createApiRequestHandler(opts?: { dbPath?: string; kbDbPath?: str
   registerHealthRoutes(router, context);
   registerAuthRoutes(router, context);
   registerProfileRoutes(router, context);
+  registerLifeRoutes(router, context);
   registerReadingRoutes(router, context);
   registerChatRoutes(router, context);
   registerJournalRoutes(router, context);

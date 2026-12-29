@@ -94,6 +94,39 @@ describe('Public SEO Tools API & AI Auth Gate', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
+  it('Life follows real period boundaries and limits a recalculated unknown-time chart', async () => {
+    const handler = createApiRequestHandler({
+      dbPath: path.join(tmpDir, 'life.db'), kbDbPath: path.join(tmpDir, 'life-kb.sqlite'),
+    });
+    const profile = {
+      id: 'life-test', name: 'Example', birthDate: '1998-09-07', birthTime: '23:20:34',
+      tzId: 'Asia/Kolkata', timeCertainty: 'exact', cityName: 'Jamshedpur', lat: 22.8, lon: 86.166667,
+    };
+    const created = await invokeHandler(handler, 'POST', '/api/profiles', profile);
+    expect(created.status).toBe(200);
+    const periods = created.json.dashboard.level1.dashas.periods;
+    const transition = periods[1].startDateIso;
+    const before = new Date(Date.parse(transition) - 86400000).toISOString().slice(0, 10);
+    const day = (date: string, topic = 'career') =>
+      invokeHandler(handler, 'GET', '/api/profiles/life-test/life?date=' + date + '&topic=' + topic);
+    const first = await day(before);
+    expect(first.json.lords[0]).toBe(periods[0].lord);
+    const next = await day(transition);
+    expect(next.json.lords).toEqual(Array(3).fill(periods[1].lord));
+    expect(next.json.activity).not.toBe('unavailable');
+    expect(next.json.horas).toHaveLength(24);
+    expect(next.json.house).toBe(10);
+    expect((await day(transition, 'relationships')).json.house).toBe(7);
+    expect((await day('2023-02-29')).status).toBe(400);
+    expect((await day('1998-09-06')).status).toBe(400);
+    expect((await day(before, 'constructor')).status).toBe(400);
+    await invokeHandler(handler, 'POST', '/api/profiles', { ...profile, timeCertainty: 'unknown' });
+    const limited = await day(transition);
+    expect(limited.json.limited).toBe(true);
+    expect(limited.json.lords).toBeUndefined();
+    expect(limited.json.tithi).toBeTruthy();
+  }, 30000);
+
   it('extracts X-Forwarded-For behind loopback reverse proxies and enforces sliding window', () => {
     const req = {
       socket: { remoteAddress: '127.0.0.1' },

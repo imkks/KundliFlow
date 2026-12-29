@@ -163,6 +163,7 @@ export function registerProfileRoutes(router: AppRouter, ctx: ServerContext) {
         appDb.saveSnapshot(profileId, agg.level1, agg.level2);
         snap = appDb.getSnapshot(profileId);
       }
+      if (!snap) return c.error('Profile calculation is not ready', 409);
       const dateStr = c.query.date || new Date().toISOString().slice(0, 10);
       const tz = c.query.tzId || profile.tzId || 'Asia/Kolkata';
       const qLat = c.query.lat;
@@ -187,8 +188,7 @@ export function registerProfileRoutes(router: AppRouter, ctx: ServerContext) {
       };
       const activeDashasList = snap!.level2?.standard?.dashas ?? [];
       const scoringOpts = {
-        ...(activeDashasList[0]?.lord ? { runningMahadashaLord: activeDashasList[0].lord } : {}),
-        ...(activeDashasList[1]?.lord ? { runningAntardashaLord: activeDashasList[1].lord } : {}),
+        dashas: snap.level1.dashas,
         ...(Array.isArray(snap!.level1.ashtakvarga?.sarva) ? { natalSarvaAshtakvarga: snap!.level1.ashtakvarga.sarva } : {}),
       };
       const dayView = buildDay(eph, digest, dateStr, tz, scoringOpts);
@@ -201,6 +201,7 @@ export function registerProfileRoutes(router: AppRouter, ctx: ServerContext) {
         snap!.level1.natal.grahas.moon.signIndex,
         snap!.level1.ashtakvarga?.bhinna,
         snap!.level1.ashtakvarga?.prastara,
+        { ayanamsa: snap.level1.natal.ayanamsa.id },
       );
       const mv = buildMonth(eph, digest, dt.getUTCFullYear(), dt.getUTCMonth() + 1, tz, scoringOpts);
       const peakDays = [...mv.days].sort((a, b) => b.dayScore - a.dayScore).slice(0, 3);
@@ -247,6 +248,7 @@ export function registerProfileRoutes(router: AppRouter, ctx: ServerContext) {
         appDb.saveSnapshot(profileId, agg.level1, agg.level2);
         snap = appDb.getSnapshot(profileId);
       }
+      if (!snap) return c.error('Profile calculation is not ready', 409);
       const now = new Date();
       const year = Number(c.query.year) || now.getFullYear();
       const month = Number(c.query.month) || now.getMonth() + 1;
@@ -255,11 +257,9 @@ export function registerProfileRoutes(router: AppRouter, ctx: ServerContext) {
 
       const eph = await getServerEphemeris();
       const digest = createNatalDigest(snap!.level1.natal);
-      const activeDashasList = snap!.level2?.standard?.dashas ?? [];
       const scoringOpts = {
-        ...(activeDashasList[0]?.lord ? { runningMahadashaLord: activeDashasList[0].lord } : {}),
-        ...(activeDashasList[1]?.lord ? { runningAntardashaLord: activeDashasList[1].lord } : {}),
-        ...(Array.isArray(snap!.level1.ashtakvarga?.sarva) ? { natalSarvaAshtakvarga: snap!.level1.ashtakvarga.sarva } : {}),
+        dashas: snap.level1.dashas,
+        natalSarvaAshtakvarga: snap.level1.ashtakvarga?.sarva,
       };
       const monthData = buildMonth(eph, digest, year, month, tz, scoringOpts);
       const yearData = buildYear(eph, digest, year, tz, scoringOpts);
@@ -272,6 +272,7 @@ export function registerProfileRoutes(router: AppRouter, ctx: ServerContext) {
         snap!.level1.natal.grahas.moon.signIndex,
         snap!.level1.ashtakvarga?.bhinna,
         snap!.level1.ashtakvarga?.prastara,
+        { ayanamsa: snap.level1.natal.ayanamsa.id },
       );
       c.json({ year, month, selectedDate, monthData, yearData, transits });
     } catch (err: any) {
