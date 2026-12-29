@@ -290,6 +290,7 @@ fun OnboardingFlow(
                             color = KundliColors.TextMuted,
                             textAlign = TextAlign.Center,
                         )
+                        com.kundliflow.app.ui.time.LifePreview()
                     }
                 } else {
                     Row(

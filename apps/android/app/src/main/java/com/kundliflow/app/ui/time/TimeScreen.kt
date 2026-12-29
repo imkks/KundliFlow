@@ -559,7 +559,7 @@ fun ChaptersSubPage(
             }
         }
 
-        // 7. TIME-MACHINE & MILESTONES Interactive Card (Stitch time_expansive.png)
+        // 7. LIFE & MILESTONES Interactive Card (Stitch time_expansive.png)
         Surface(
             color = KundliColors.Surface,
             border = BorderStroke(1.dp, KundliColors.GoldHairline),
@@ -576,7 +576,7 @@ fun ChaptersSubPage(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("TIME-MACHINE & MILESTONES", style = MaterialTheme.typography.titleLarge, color = KundliColors.TextMain)
-                        Text("Test the math on any year (1950–2060)", style = MaterialTheme.typography.bodySmall, color = KundliColors.TextMuted)
+                        Text("Explore chapters and compare dates", style = MaterialTheme.typography.bodySmall, color = KundliColors.TextMuted)
                     }
                     Text("Open →", style = MaterialTheme.typography.labelMedium, color = KundliColors.Gold)
                 }

@@ -954,12 +954,12 @@ object BundleMappers {
                 antars.forEach { aEl ->
                     val a = aEl.jsonObject
                     val aLord = cap(a.str("lord") ?: "")
-                    val s = (a.str("startUtc") ?: a.str("start") ?: "").take(10)
-                    val e = (a.str("endUtc") ?: a.str("end") ?: "").take(10)
+                    val s = (a.str("startDateIso") ?: a.str("startUtc") ?: a.str("start") ?: "").take(10)
+                    val e = (a.str("endDateIso") ?: a.str("endUtc") ?: a.str("end") ?: "").take(10)
                     if (s.isNotBlank() && e.isNotBlank()) allAntars.add(Triple("$mLord–$aLord", s, e))
                 }
             }
-            val currentIdx = allAntars.indexOfFirst { (_, s, e) -> nowIso >= s && nowIso <= e }
+            val currentIdx = allAntars.indexOfFirst { (_, s, e) -> nowIso >= s && nowIso < e }
             val currentTuple = allAntars.getOrNull(currentIdx)
             val nextTuple = allAntars.getOrNull(currentIdx + 1)
             if (nextTuple != null) {
@@ -1012,14 +1012,14 @@ object BundleMappers {
             antars.forEachIndexed { idx, aEl ->
                 val a = aEl.jsonObject
                 val aLord = cap(a.str("lord") ?: "")
-                val s = (a.str("startUtc") ?: a.str("start") ?: "").take(10)
-                val e = (a.str("endUtc") ?: a.str("end") ?: "").take(10)
+                val s = (a.str("startDateIso") ?: a.str("startUtc") ?: a.str("start") ?: "").take(10)
+                val e = (a.str("endDateIso") ?: a.str("endUtc") ?: a.str("end") ?: "").take(10)
                 if (s.isNotBlank() && e.isNotBlank()) {
                     flat.add(FlatAntar(mLord, aLord, s, e, idx == 0))
                 }
             }
         }
-        val currentIdx = flat.indexOfFirst { nowIso >= it.start && nowIso <= it.end }
+        val currentIdx = flat.indexOfFirst { nowIso >= it.start && nowIso < it.end }
         if (currentIdx < 0) return@runCatching emptyList()
         val currentMaha = flat[currentIdx].mahaLord
 
@@ -1146,34 +1146,8 @@ object BundleMappers {
      * Local zero-latency Dasha lookup for any target year from level1Static.dashas
      * (powers Session-0 Onboarding Step 6 & Time-Machine).
      */
-    fun lookupDashaForYear(level1Json: String, targetYear: Int): String? = runCatching {
-        val l1 = json.parseToJsonElement(level1Json).jsonObject
-        val dashas = l1.obj("dashas") ?: return@runCatching null
-        val targetMid = "$targetYear-06-15"
-        val mahaList = dashas.arr("mahadashas").ifEmpty { dashas.arr("periods") }
-        val activeMaha = mahaList.firstOrNull { el ->
-            val o = el.jsonObject
-            val s = (o.str("startUtc") ?: o.str("start") ?: "").take(10)
-            val e = (o.str("endUtc") ?: o.str("end") ?: "").take(10)
-            s.isNotBlank() && e.isNotBlank() && targetMid >= s && targetMid <= e
-        }?.jsonObject ?: return@runCatching null
-
-        val mahaLord = cap(activeMaha.str("lord") ?: "Unknown")
-        val antarList = activeMaha.arr("antardashas").ifEmpty { activeMaha.arr("subPeriods") }
-        val activeAntar = antarList.firstOrNull { el ->
-            val o = el.jsonObject
-            val s = (o.str("startUtc") ?: o.str("start") ?: "").take(10)
-            val e = (o.str("endUtc") ?: o.str("end") ?: "").take(10)
-            s.isNotBlank() && e.isNotBlank() && targetMid >= s && targetMid <= e
-        }?.jsonObject
-
-        val antarLord = activeAntar?.str("lord")?.let { cap(it) }
-        if (antarLord != null) {
-            "$targetYear: $mahaLord Mahadasha · $antarLord Antardasha"
-        } else {
-            "$targetYear: $mahaLord Mahadasha"
-        }
-    }.getOrNull()
+    fun lookupDashaForYear(level1Json: String, targetYear: Int): String? =
+        LifeTimeline.parse(level1Json).yearSummary(targetYear)
 
     private fun extractRenderedFindings(obj: JsonObject?): List<SubjectFindingItem> =
         obj?.arr("findings")?.take(3)?.map { el ->

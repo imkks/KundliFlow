@@ -130,6 +130,30 @@ describe('Public SEO Tools API & AI Auth Gate', () => {
     expect(limited.json.tithi).toBeTruthy();
   }, 30000);
 
+  it('keeps milestones with their original profile and supplies deletions for offline clients', async () => {
+    const handler = createApiRequestHandler({
+      dbPath: path.join(tmpDir, 'events.db'), kbDbPath: path.join(tmpDir, 'events-kb.sqlite'),
+    });
+    for (const id of ['first', 'second']) {
+      const res = await invokeHandler(handler, 'POST', '/api/profiles', {
+        id, name: id, birthDate: '1998-09-07', birthTime: '23:20:34',
+        tzId: 'Asia/Kolkata', timeCertainty: 'exact', cityName: 'Jamshedpur', lat: 22.8, lon: 86.166667,
+      });
+      expect(res.status).toBe(200);
+    }
+    const sync = (profileId: string, lifeEvents: object[], lastSyncedAt?: string) =>
+      invokeHandler(handler, 'POST', '/api/sync', { profileId, lifeEvents, lastSyncedAt, milestonesOnly: true });
+    const item = { id: 'ev-original', date: '2024-01-31', title: 'No significant change', category: 'career' };
+    expect((await sync('absent', [item])).status).toBe(404);
+    const added = await sync('first', [item]);
+    expect(added.json.lifeEvents[0]).toMatchObject({ eventDate: item.date, title: item.title, confirmed: true });
+    expect((await sync('second', [{ ...item, title: 'Other' }])).json.lifeEvents).toEqual([]);
+    expect((await sync('first', [])).json.lifeEvents[0].title).toBe(item.title);
+    expect((await sync('first', [{ ...item, deleted: true }])).json.lifeEvents).toEqual([]);
+    const delta = await sync('first', [], '1970-01-01T00:00:00Z');
+    expect(delta.json.lifeEvents[0]).toMatchObject({ id: item.id, deleted: true });
+  }, 30000);
+
   it('extracts X-Forwarded-For behind loopback reverse proxies and enforces sliding window', () => {
     const req = {
       socket: { remoteAddress: '127.0.0.1' },

@@ -1,9 +1,9 @@
+import type { LifeEventItem, RemoteEvent } from '../utils/lifeEventsStore.ts';
 import { API_BASE_URL } from '../config.ts';
 
 const AUTH_TOKEN_KEY = 'astro_auth_token_v1';
 const BUNDLE_CACHE_PREFIX = 'astro_server_bundle_v2_';
 const TODAY_CACHE_KEY = 'astro_server_today_v1';
-import type { LifeEventItem, RemoteEvent } from '../utils/lifeEventsStore.ts';
 
 export interface AuthUser {
   id: string;
@@ -419,7 +419,7 @@ export async function syncLifeEvents(profileId: string, lifeEvents: LifeEventIte
   const res = await fetch(API_BASE_URL + '/api/sync', {
     method: 'POST',
     headers: authHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify({ profileId, lifeEvents }),
+    body: JSON.stringify({ profileId, lifeEvents, milestonesOnly: true }),
   });
   if (!res.ok) throw new Error('Could not sync milestones');
   const data = await res.json();

@@ -99,6 +99,7 @@ export function Evidence({ day }: { day: LifeDay }) {
   if (day.limited) return <p>{day.reflection}</p>;
   return <>
     <h3>{day.label}</h3>
+    <p>Astrological interpretation · Outcomes remain uncertain.</p>
     <p>{activity[day.activity ?? 'unavailable']} {day.balance && 'The evidence is ' + day.balance + '.'}</p>
     {day.periods && <p>{day.periods.aligned} of {day.periods.evaluated} period methods align · {day.periods.missing} unavailable</p>}
     <p>{day.limitation}</p>
@@ -144,6 +145,7 @@ export default function LifeTab({ profileId, milestoneId, natal, dashas, onEdit 
   const monthStart = month + '-01';
   const monthSize = Number(shift(monthStart, 1, -1).slice(-2));
   const monthOffset = (new Date(monthStart).getUTCDay() + 6) % 7;
+  const common = pin ? vimshottariAt(tree, pin).filter((p, i) => active[i]?.lord === p.lord) : [];
   const selected = events.filter(e => e.date === date);
   const visibleChanges = transitions.filter(p => p.startDateIso.startsWith(zoom === 'Year' ? year : month));
   function go(value: string, level = zoom) {
@@ -171,6 +173,8 @@ export default function LifeTab({ profileId, milestoneId, natal, dashas, onEdit 
         <input type="date" aria-label="Explore date" min={birth} max={end} value={date}
           onChange={e => { if (e.target.validity.valid && e.target.value) go(e.target.value); }} />
         <button onClick={() => go(today)}>Today</button>
+        {shift(today, -12) >= birth && <button onClick={() => go(shift(today, -12), 'Year')}>A year ago</button>}
+        {shift(today, 12) <= end && <button onClick={() => go(shift(today, 12), 'Year')}>In a year</button>}
         {tree && <button onClick={() => openKundliModule('dashas', true)}>Dasha tools ↗</button>}
       </div>
     </header>
@@ -247,6 +251,9 @@ export default function LifeTab({ profileId, milestoneId, natal, dashas, onEdit 
             : day ? <Evidence day={day}/> : <p role="status">Checking {topics[topic].toLowerCase()}…</p>}
           {pin && <div className="lv-pin">
             <strong>Pinned · {label(pin)}</strong><p>{chain(tree, pin)} {events.filter(e => e.date === pin).map(e => e.title).join(' · ')}</p>
+            {pin !== date && tree && <p>{common.length
+              ? 'Same lord · ' + common.map(p => periodLabels[p.level - 1] + ' (' + title(p.lord) + ')').join(', ')
+              : 'All period lords differ.'}</p>}
             {pin !== date && <button onClick={() => { go(pin); setPin(date); }}>Swap dates</button>}
           </div>}
           <div className="lv-row">

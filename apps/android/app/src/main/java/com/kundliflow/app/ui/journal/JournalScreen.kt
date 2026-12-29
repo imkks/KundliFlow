@@ -398,7 +398,7 @@ fun JournalScreen(
                                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                                         ) {
                                             Icon(Icons.Rounded.History, contentDescription = null, tint = KundliColors.Periwinkle, modifier = Modifier.size(14.dp))
-                                            Text("Validate Date", style = MaterialTheme.typography.labelMedium, color = KundliColors.Periwinkle)
+                                            Text("Open Life", style = MaterialTheme.typography.labelMedium, color = KundliColors.Periwinkle)
                                         }
                                     }
                                 }

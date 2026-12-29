@@ -97,6 +97,9 @@ class KundliApiClient(
         get("/api/profiles/${encode(profileId)}/today?date=${encode(date)}&tzId=${encode(tzId)}&lat=$lat&lon=$lon")
             .map { it.body }
 
+    suspend fun fetchLife(profileId: String, date: String, topic: String): Result<String> =
+        get("/api/profiles/${encode(profileId)}/life?date=${encode(date)}&topic=${encode(topic)}").map { it.body }
+
     suspend fun fetchCalendar(
         profileId: String,
         year: Int,

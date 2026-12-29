@@ -14,7 +14,8 @@ export function registerJournalRoutes(router: AppRouter, ctx: ServerContext) {
         return;
       }
       const profile = appDb.getProfile(profileId);
-      if (profile && !canAccessProfile(profile, c.authUser)) {
+      if (!profile) return c.error('Profile not found', 404);
+      if (!canAccessProfile(profile, c.authUser)) {
         c.error('Forbidden', 403);
         return;
       }
@@ -58,7 +59,7 @@ export function registerJournalRoutes(router: AppRouter, ctx: ServerContext) {
       const serverTime = new Date().toISOString();
       c.json({
         serverTime,
-        journalEntries: appDb.getJournalEntriesSince(profileId, lastSyncedAt),
+        journalEntries: body.milestonesOnly === true ? [] : appDb.getJournalEntriesSince(profileId, lastSyncedAt),
         lifeEvents: appDb.getLifeEventsSince(profileId, lastSyncedAt),
       });
     } catch (err: any) {

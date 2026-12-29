@@ -219,14 +219,11 @@ function parseHashLocation(): { tab: MainTab; module?: KundliModuleId; prompt?: 
     const params = new URLSearchParams(window.location.search);
     const qTab = (params.get('tab') || '').toLowerCase();
     const qPrompt = params.get('prompt') || undefined;
-    if (qTab === 'today' || qTab === 'ask' || qTab === 'kundli' || qTab === 'life' || qTab === 'journal') {
-      return { tab: qTab, ...(qPrompt ? { prompt: qPrompt } : {}) };
-    }
-    const raw = window.location.hash.replace(/^#\/?/, '').toLowerCase();
+    const raw = window.location.hash.replace(/^#\/?/, '').toLowerCase() || qTab;
     if (raw === 'today' || raw === 'ask' || raw === 'kundli' || raw === 'life' || raw === 'journal') {
       return { tab: raw, ...(qPrompt ? { prompt: qPrompt } : {}) };
     }
-    if (raw === 'timing' || qTab === 'timing') return { tab: 'life', ...(qPrompt ? { prompt: qPrompt } : {}) };
+    if (raw === 'timing') return { tab: 'life', ...(qPrompt ? { prompt: qPrompt } : {}) };
     if (raw === 'strengths') return { tab: 'kundli', module: 'strengths', ...(qPrompt ? { prompt: qPrompt } : {}) };
     if (qPrompt) return { tab: 'today', prompt: qPrompt };
   } catch {

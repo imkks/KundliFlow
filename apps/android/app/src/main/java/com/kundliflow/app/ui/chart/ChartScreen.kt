@@ -278,7 +278,7 @@ fun ChartScreen(
                         )
                     }
                     Text(
-                        text = "Rectify ›",
+                        text = "Life calendar ›",
                         style = MaterialTheme.typography.labelMedium,
                         color = KundliColors.Gold,
                     )
@@ -470,7 +470,7 @@ fun ChartScreen(
                         if (isMoonOnlyMode) {
                             UnknownTimeGateCard(
                                 title = "Lagna-Dependent Classical Systems",
-                                message = "KP Cuspal Sub-Lords, Sripati Bhava Chalit, and Tajika Muntha require an accurate birth time. Use Time-Machine rectification or update your birth time in Settings.",
+                                message = "KP Cuspal Sub-Lords, Sripati Bhava Chalit, and Tajika Muntha require an accurate birth time. Explore the Life calendar or update your birth time in Settings.",
                                 onAction = onOpenTimeMachine,
                             )
                         } else if (toolsData != null) {
@@ -1112,8 +1112,8 @@ private fun BasicTimelineView(
             ) {
                 Icon(Icons.Rounded.History, contentDescription = null, tint = KundliColors.Gold, modifier = Modifier.size(22.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Decode any past or future year", style = MaterialTheme.typography.titleSmall, color = KundliColors.TextMain)
-                    Text("Verify life milestones against your 1950–2060 timeline", style = MaterialTheme.typography.labelSmall, color = KundliColors.TextMuted)
+                    Text("Explore your Life timeline", style = MaterialTheme.typography.titleSmall, color = KundliColors.TextMain)
+                    Text("Zoom from chapters to days and compare milestones", style = MaterialTheme.typography.labelSmall, color = KundliColors.TextMuted)
                 }
                 Text("›", style = MaterialTheme.typography.titleLarge, color = KundliColors.Gold)
             }
