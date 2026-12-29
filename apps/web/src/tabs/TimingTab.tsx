@@ -139,12 +139,12 @@ export const TimingTab: React.FC<TimingTabProps> = ({
     openPatternDecoder,
   } = useReading();
 
-  const [lifeEvents, setLifeEvents] = useState<LifeEventItem[]>(() => loadLifeEvents());
+  const [lifeEvents, setLifeEvents] = useState<LifeEventItem[]>(() => loadLifeEvents(profileId));
 
   useEffect(() => {
-    const unsub = subscribeLifeEvents(setLifeEvents);
+    const unsub = subscribeLifeEvents(setLifeEvents, profileId);
     return unsub;
-  }, []);
+  }, [profileId]);
 
   const dashaReadings = reading?.dashas ?? [];
   const extendedDashas = reading?.extendedDashas;
@@ -403,7 +403,7 @@ export const TimingTab: React.FC<TimingTabProps> = ({
                         <strong style={{ fontSize: 13, color: 'var(--text-main)' }}>{ev.title}</strong>
                         <button
                           type="button"
-                          onClick={() => setLifeEvents(removeLifeEvent(ev.id))}
+                          onClick={() => setLifeEvents(removeLifeEvent(ev.id, profileId))}
                           aria-label={`Remove ${ev.title}`}
                           style={{ color: 'var(--text-muted)', padding: 3 }}
                         >

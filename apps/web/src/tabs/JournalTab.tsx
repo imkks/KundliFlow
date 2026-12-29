@@ -76,7 +76,7 @@ export const JournalTab: React.FC<JournalTabProps> = ({
   const [viewMode, setViewMode] = useState<'almanac' | 'calibration'>('almanac');
   const [filter, setFilter] = useState<StreamFilter>('all');
   const [entries, setEntries] = useState<JournalEntry[]>(() => loadStoredJournal());
-  const [lifeEvents, setLifeEvents] = useState<LifeEventItem[]>(() => loadLifeEvents());
+  const [lifeEvents, setLifeEvents] = useState<LifeEventItem[]>(() => loadLifeEvents(backendProfileId));
 
   const [selectedId, setSelectedId] = useState<string | null>(() => loadStoredJournal()[0]?.id ?? null);
   const [isComposing, setIsComposing] = useState<boolean>(() => loadStoredJournal().length === 0);
@@ -89,7 +89,7 @@ export const JournalTab: React.FC<JournalTabProps> = ({
   const [draftTags, setDraftTags] = useState<string[]>(['focus']);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
 
-  useEffect(() => subscribeLifeEvents(setLifeEvents), []);
+  useEffect(() => subscribeLifeEvents(setLifeEvents, backendProfileId), [backendProfileId]);
 
   // Keep local list fresh if TodayTab logged a quick check-in
   useEffect(() => {
@@ -633,7 +633,7 @@ export const JournalTab: React.FC<JournalTabProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      const next = removeLifeEvent(activeItem.event.id);
+                      const next = removeLifeEvent(activeItem.event.id, backendProfileId);
                       setLifeEvents(next);
                       setSelectedId(entries[0]?.id ?? null);
                     }}

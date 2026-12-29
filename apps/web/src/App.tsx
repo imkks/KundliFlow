@@ -59,6 +59,7 @@ import {
 import { TodayTab } from './tabs/TodayTab.tsx';
 import { AskAiTab } from './tabs/AskAiTab.tsx';
 import { KundliTab } from './tabs/KundliTab.tsx';
+import { watchMilestoneSync } from './utils/lifeEventsStore.ts';
 import { JournalTab } from './tabs/JournalTab.tsx';
 import { API_BASE_URL } from './config.ts';
 
@@ -104,7 +105,7 @@ import {
   fetchPublicKundliBundle,
   fetchTodaySky,
   clearTodaySkyCache,
-  syncDeltaWithServer,
+  syncLifeEvents,
   fetchAuthMe,
   logoutAuth,
   deleteProfileOnServer,
@@ -806,6 +807,8 @@ const AppShell: React.FC<AppShellProps> = (props) => {
       {/* Shared Progressive Disclosure Modals */}
       <React.Suspense fallback={null}>
         <LifeEventModal
+          key={props.backendProfileId}
+          profileId={props.backendProfileId}
           natalChart={props.natalChart}
           dashas={props.dashas}
           yoginiDashas={props.yoginiDashas}
@@ -945,6 +948,11 @@ export default function App() {
   const birthDate = activeProfile.birthDate;
   const birthTime = activeProfile.birthTime;
   const tzId = activeProfile.tzId;
+  useEffect(() => {
+    if (!authUser || !backendProfileId || !savedProfiles.some(p => p.id === backendProfileId)) return;
+    return watchMilestoneSync(backendProfileId, events => syncLifeEvents(backendProfileId, events));
+  }, [authUser?.id, backendProfileId, savedProfiles]);
+
   const timeCertainty = activeProfile.timeCertainty;
   const ayanamsa = activeProfile.ayanamsa;
 
@@ -1371,9 +1379,7 @@ export default function App() {
         const curHour = nowLocal.getHours();
         setCurrentScore(todayPayload.dayView?.hourlyScores?.[curHour] || todayPayload.dayView?.hourlyScores?.[12] || null);
 
-        if (fromServerMutation) {
-          syncDeltaWithServer(profileId).catch(() => {});
-        }
+
       } catch (err: any) {
         if (!cancelled) {
           setServerError(err?.message ?? 'Could not connect to Astoraya API server.');
