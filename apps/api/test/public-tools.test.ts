@@ -104,6 +104,27 @@ describe('Public SEO Tools API & AI Auth Gate', () => {
     };
     const created = await invokeHandler(handler, 'POST', '/api/profiles', profile);
     expect(created.status).toBe(200);
+    const group = (scale: string, year: number) => invokeHandler(handler, 'GET',
+      '/api/profiles/life-test/life?scale=' + scale + '&year=' + year);
+    const decades = await group('decades', 2027);
+    expect(decades.json.stars[0].key).toBe(1990);
+    expect(decades.json.stars.length).toBeGreaterThan(10);
+    const keys = (res: any) => res.json.stars.map((s: any) => s.key);
+    expect(keys(await group('years', 1998))).toEqual([1998, 1999]);
+    expect(keys(await group('quarters', 1998))).toEqual([3, 4]);
+    expect(keys(await group('years', 2027))).toEqual(Array.from({ length: 10 }, (_, i) => 2020 + i));
+    const quarters = await group('quarters', 2027);
+    expect(keys(quarters)).toEqual([1, 2, 3, 4]);
+    for (const star of quarters.json.stars) {
+      expect(Object.keys(star).sort()).toEqual(['area', 'key', 'text', 'title']);
+      expect(star.text.length).toBeGreaterThan(16);
+      expect(star.text.length).toBeLessThan(220);
+    }
+    expect((await invokeHandler(handler, 'POST', '/api/public/life?scale=quarters&year=2027', profile)).json)
+      .toEqual(quarters.json);
+    expect((await group('years', 1997)).status).toBe(400);
+    expect((await group('years', 2400)).status).toBe(400);
+    expect((await group('months', 2027)).status).toBe(400);
     const periods = created.json.dashboard.level1.dashas.periods;
     const transition = periods[1].startDateIso;
     const before = new Date(Date.parse(transition) - 86400000).toISOString().slice(0, 10);
@@ -124,6 +145,7 @@ describe('Public SEO Tools API & AI Auth Gate', () => {
     expect((await day('1998-09-06')).status).toBe(400);
     expect((await day(before, 'constructor')).status).toBe(400);
     await invokeHandler(handler, 'POST', '/api/profiles', { ...profile, timeCertainty: 'unknown' });
+    expect((await group('quarters', 2027)).json).toMatchObject({ limited: true, stars: [] });
     const limited = await day(transition);
     expect(limited.json.limited).toBe(true);
     expect(limited.json.lords).toBeUndefined();

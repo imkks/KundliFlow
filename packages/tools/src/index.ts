@@ -12,5 +12,6 @@ export * from './sbc-and-family.js';
 export * from './kn-rao-analysis.js';
 export * from './arudha-extended.js';
 export * from './convergence-engine.js';
+export * from './life-reading.js';
 export * from './career-assessment.js';
 export * from './server.js';

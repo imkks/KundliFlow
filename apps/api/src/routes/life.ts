@@ -1,6 +1,6 @@
 import { type CharaPeriod, type YoginiMahadasha, buildDay, computeTransits, createNatalDigest, julianDayUt, vimshottariAt } from '@astro/engine';
 import { buildChartWorkspace } from '@astro/facts';
-import { computeDomainConvergenceMatrix, EngineSession } from '@astro/tools';
+import { computeDomainConvergenceMatrix, EngineSession, lifeStars } from '@astro/tools';
 import type { RequestContext } from '../router/types.js';
 import type { AppRouter } from '../router/router.js';
 import type { ServerContext } from '../types.js';
@@ -19,8 +19,7 @@ function active<T extends { startDateIso: string; endDateIso: string }>(periods:
   return periods?.find(p => p.startDateIso <= date && date < p.endDateIso);
 }
 
-/** The complete, offline chapter tree is in the static bundle. Only the selected
- * civil day needs new sky data. Navigation never invokes the language model. */
+/** Both clients use grouped star readings. Keep the day response for older clients. */
 export function registerLifeRoutes(router: AppRouter, ctx: ServerContext) {
   const readLife = createLifeReader(ctx);
   router.get('/api/profiles/:id/life', async (c) => {
@@ -37,6 +36,34 @@ export function createLifeReader(ctx: ServerContext) {
   const cache = new Map<string, object>();
   return async (c: RequestContext, profile: { tzId: string; birthDate: string; timeCertainty: string },
     level1: any, version: unknown[]) => {
+    c.res.setHeader('Cache-Control', 'private, no-store');
+    const { natal, dashas, yogini, chara, ashtakvarga, shadbala } = level1;
+    const scale = c.query.scale;
+    if (scale !== undefined) {
+      if (scale !== 'decades' && scale !== 'years' && scale !== 'quarters') {
+        return c.error('Choose decades, years or quarters', 400);
+      }
+      const year = Number(c.query.year);
+      const last = dashas?.periods?.at(-1)?.endDateIso;
+      if (!/^\d{4}$/.test(c.query.year ?? '') || year < Number(profile.birthDate.slice(0, 4)) ||
+          !last || year + '-01-01' >= last) return c.error('Choose a year inside the chart', 400);
+      if (profile.timeCertainty === 'unknown' || natal.time.timeCertainty === 'unknown' || !natal.lagna) {
+        return c.json({ scale, limited: true, stars: [] });
+      }
+      const group = scale === 'decades' ? 0 : scale === 'years' ? Math.floor(year / 10) * 10 : year;
+      const key = JSON.stringify([version, 'life-stars-v1', scale, group]);
+      const cached = cache.get(key);
+      if (cached) return c.json(cached);
+      const engine = new EngineSession({
+        natal, dashas, shadbala, ashtakvarga,
+        ...(scale === 'quarters' ? { ephemeris: await ctx.getServerEphemeris() } : {}),
+      });
+      const body = { scale, limited: false, stars: lifeStars(engine, scale, year) };
+      if (cache.size >= 128) cache.delete(cache.keys().next().value!);
+      cache.set(key, body);
+      return c.json(body);
+    }
+
     const date = c.query.date ?? currentDateInTz(profile.tzId);
     const topic = c.query.topic ?? 'career';
     if (!Object.hasOwn(topics, topic)) return c.error('Unknown life area', 400);
@@ -44,10 +71,8 @@ export function createLifeReader(ctx: ServerContext) {
         new Date(date).toISOString().slice(0, 10) !== date || date < profile.birthDate) {
       return c.error('Choose a valid date from birth onward', 400);
     }
-    const { natal, dashas, yogini, chara, ashtakvarga, shadbala } = level1;
     const [maha, antar, pratyantar] = vimshottariAt(dashas, date);
     if (!maha) return c.error('Outside the calculated period sequence', 400);
-    c.res.setHeader('Cache-Control', 'private, no-store');
     const key = JSON.stringify([version, topic, date]);
     const hit = cache.get(key);
     if (hit) return c.json(hit);
