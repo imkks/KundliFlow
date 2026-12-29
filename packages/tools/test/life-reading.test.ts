@@ -13,3 +13,11 @@ it('counts full duration, including repeated lords, before highlighting a period
   expect(prevailingLord([...spans], 5, 10)).toBe('moon');
   expect(prevailingLord([...spans], 10, 15)).toBeUndefined();
 });
+
+it('rejects a gap even when an overlapping span would make up the missing duration', () => {
+  expect(prevailingLord([
+    { from: 0, until: 4, lord: 'mars' },
+    { from: 3, until: 5, lord: 'moon' },
+    { from: 6, until: 10, lord: 'sun' },
+  ], 0, 10)).toBeUndefined();
+});

@@ -112,9 +112,15 @@ describe('Public SEO Tools API & AI Auth Gate', () => {
     const keys = (res: any) => res.json.stars.map((s: any) => s.key);
     expect(keys(await group('years', 1998))).toEqual([1998, 1999]);
     expect(keys(await group('quarters', 1998))).toEqual([3, 4]);
-    expect(keys(await group('years', 2027))).toEqual(Array.from({ length: 10 }, (_, i) => 2020 + i));
+    const years = await group('years', 2027);
+    expect(keys(years)).toEqual(Array.from({ length: 10 }, (_, i) => 2020 + i));
     const quarters = await group('quarters', 2027);
     expect(keys(quarters)).toEqual([1, 2, 3, 4]);
+    // All three levels point to the same house on this chart, at different time scales.
+    const home = [decades.json.stars[3], years.json.stars[7], quarters.json.stars[1]];
+    expect(home.map(s => s.area)).toEqual(['Home', 'Home', 'Home']);
+    expect(new Set(home.map(s => s.title)).size).toBe(3);
+    expect(new Set(home.map(s => s.text.split('.')[0])).size).toBe(3);
     for (const star of quarters.json.stars) {
       expect(Object.keys(star).sort()).toEqual(['area', 'key', 'text', 'title']);
       expect(star.text.length).toBeGreaterThan(16);

@@ -11,21 +11,81 @@ export interface LifeStar {
   text: string;
 }
 
-// Editorial themes, separate from the chart calculations. Each clause must
-// also read naturally after "Later, ...".
+// One house can stay prominent across several levels. Give the longer arc,
+// an annual development and a quarterly reflection distinct wording.
 const themes = [
-  ['Self', 'A direction of your own', 'your own preferences may carry more weight in the decisions you make', 'Choose one thing you want to do your way.'],
-  ['Resources', 'What feels secure', 'the way you earn and share resources may take on more meaning', 'Notice which everyday choices give you a sense of security.'],
-  ['Learning', 'Finding your voice', 'expressing an idea in your own words may become easier with practice', 'A short conversation could help you put an idea into words.'],
-  ['Home', 'A place to settle', 'home and the people you feel at ease with may need more of your attention', 'Make room for the people and places that help you unwind.'],
-  ['Creativity', 'Room to create', 'an interest you pursue for enjoyment could grow into something you want to share', 'Give an unfinished idea a little time to develop.'],
-  ['Daily life', 'A steadier rhythm', 'small changes to your routine may make demanding work easier to manage', 'Look for one recurring task you can simplify.'],
-  ['Relationships', 'Making decisions together', 'close partnerships may shape the choices you make', 'Talk through what each person expects before making plans together.'],
-  ['Change', 'Rethinking commitments', 'a shared obligation may deserve a second look', 'Revisit an agreement if the balance of responsibility has shifted.'],
-  ['Perspective', 'A wider view', 'a teacher or an unfamiliar perspective could change how you see your path', 'Make time to explore a question outside your usual interests.'],
-  ['Career', 'Taking the lead', 'your work may become more visible as others turn to you for direction', 'Consider how much responsibility you want to take on.'],
-  ['Community', 'A shared ambition', 'people working toward similar goals could play a larger part in your plans', 'Reach out to someone who shares a goal of yours.'],
-  ['Reflection', 'Time to step back', 'time away from familiar demands may help you decide what to let go of', 'Protect a little quiet time before taking on another commitment.'],
+  {
+    area: 'Self',
+    decades: ['A direction of your own', 'your own preferences may carry more weight in the decisions you make'],
+    years: ['Making a personal choice', 'a decision you have put off may bring your own priorities into focus'],
+    quarters: ['A choice of your own', 'Choose one thing you want to do your way.'],
+  },
+  {
+    area: 'Resources',
+    decades: ['What feels secure', 'the way you earn and share resources may take on more meaning'],
+    years: ['Setting priorities', 'you may find yourself weighing what to keep against what to share'],
+    quarters: ['Everyday security', 'Notice which everyday choices give you a sense of security.'],
+  },
+  {
+    area: 'Learning',
+    decades: ['Finding your voice', 'expressing an idea in your own words may become easier with practice'],
+    years: ['An idea takes shape', 'regular practice could give you the confidence to share an idea'],
+    quarters: ['Starting a conversation', 'A short conversation could help you put an idea into words.'],
+  },
+  {
+    area: 'Home',
+    decades: ['A place to settle', 'home and the people you feel at ease with may need more of your attention'],
+    years: ['A sense of belonging', 'a change in family routines may prompt you to rethink what makes a place feel like home'],
+    quarters: ['Space to unwind', 'Make room for the people and places that help you unwind.'],
+  },
+  {
+    area: 'Creativity',
+    decades: ['Room to create', 'an interest you pursue for enjoyment could grow into something you want to share'],
+    years: ['Taking a creative risk', 'a personal project may feel ready for its first audience'],
+    quarters: ['An unfinished idea', 'Give an unfinished idea a little time to develop.'],
+  },
+  {
+    area: 'Daily life',
+    decades: ['A steadier rhythm', 'small changes to your routine may make demanding work easier to manage'],
+    years: ['Managing your workload', 'a recurring demand could prompt you to change how you organize your time'],
+    quarters: ['One simpler routine', 'Look for one recurring task you can simplify.'],
+  },
+  {
+    area: 'Relationships',
+    decades: ['Making decisions together', 'close partnerships may shape the choices you make'],
+    years: ['Agreeing on a direction', 'a shared decision may bring different expectations to the surface'],
+    quarters: ['What each of you needs', 'Talk through what each person expects before making plans together.'],
+  },
+  {
+    area: 'Change',
+    decades: ['Rethinking commitments', 'a shared obligation may deserve a second look'],
+    years: ['Sharing responsibility', 'a change in who does what could affect a long-standing agreement'],
+    quarters: ['A fairer balance', 'Revisit an agreement if the balance of responsibility has shifted.'],
+  },
+  {
+    area: 'Perspective',
+    decades: ['A wider view', 'a teacher or an unfamiliar perspective could change how you see your path'],
+    years: ['Learning from others', 'an unexpected lesson could make a different direction worth considering'],
+    quarters: ['A new question', 'Make time to explore a question outside your usual interests.'],
+  },
+  {
+    area: 'Career',
+    decades: ['Taking the lead', 'your work may become more visible as others turn to you for direction'],
+    years: ['A more visible role', 'a project could give you a greater say in how the work gets done'],
+    quarters: ['Choosing what to lead', 'Consider how much responsibility you want to take on.'],
+  },
+  {
+    area: 'Community',
+    decades: ['A shared ambition', 'people working toward similar goals could play a larger part in your plans'],
+    years: ['Finding collaborators', 'a promising connection could grow into a shared project'],
+    quarters: ['A common goal', 'Reach out to someone who shares a goal of yours.'],
+  },
+  {
+    area: 'Reflection',
+    decades: ['Time to step back', 'time away from familiar demands may help you decide what to let go of'],
+    years: ['Making space', 'a quieter stretch could help you identify which commitments still matter'],
+    quarters: ['A quieter pace', 'Protect a little quiet time before taking on another commitment.'],
+  },
 ] as const;
 
 const accents: Record<VedicGraha, string> = {
@@ -62,14 +122,17 @@ function collect(nodes: DashaNode[], from: number, until: number, levels: Span[]
 /** Duration is measured in civil days. A gap never silently becomes evidence. */
 export function prevailingLord(spans: Span[], from: number, until: number) {
   const duration = new Map<VedicGraha, number>();
-  let covered = 0;
+  let cursor = from;
   for (const span of spans) {
-    const overlap = Math.min(until, span.until) - Math.max(from, span.from);
-    if (overlap <= 0) continue;
-    covered += overlap;
+    const start = Math.max(from, span.from);
+    const end = Math.min(until, span.until);
+    if (end <= start) continue;
+    if (start !== cursor) return undefined;
+    const overlap = end - start;
+    cursor = end;
     duration.set(span.lord, (duration.get(span.lord) ?? 0) + overlap);
   }
-  if (covered !== until - from) return undefined;
+  if (cursor !== until) return undefined;
   return [...duration].sort((a, b) => b[1] - a[1])[0]?.[0];
 }
 
@@ -117,11 +180,11 @@ export function lifeStars(engine: EngineSession, scale: LifeScale, year: number)
     const h = house(lord);
     const theme = h && themes[h - 1];
     if (!theme) continue;
-    const [area, heading, clause, prompt] = theme;
-    const title = heading;
+    const { area } = theme;
+    const [title, clause] = theme[scale];
     let text: string;
     if (quarter) {
-      text = prompt + ' ' + (quarterAccent(engine, h, from, until) ?? accents[lord]);
+      text = clause + ' ' + (quarterAccent(engine, h, from, until) ?? accents[lord]);
     } else {
       // An inner period that runs through most of the latter half may qualify
       // the larger theme. Never infer a transition from a single end date.
@@ -133,7 +196,8 @@ export function lifeStars(engine: EngineSession, scale: LifeScale, year: number)
       const second = other && other !== h && earlier && house(earlier) !== other && themes[other - 1];
       text = upper(clause) + '. ';
       if (second) {
-        text += (decade ? 'In the later years, ' : 'Later in the year, ') + second[2] + '.';
+        const transition = decade && until - from >= 4 * 365 * day ? 'In the later years, ' : 'Later, ';
+        text += transition + second[scale][1] + '.';
       } else {
         text += accents[later ?? lord];
       }
