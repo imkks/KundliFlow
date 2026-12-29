@@ -112,3 +112,14 @@
 @media(max-width: 690px) {
   .studio-topbar:has(~ .studio-main .life-stars) .lens-switcher { display: none; }
 }
+
+.ls-topics { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; margin: 0 auto 16px; }
+.ls-topics button { color: #b9c8e2; border-radius: 24px; padding: 9px 15px; font-size: 13px; }
+.ls-topics button:hover { background: #162642; }
+.ls-topics button[aria-pressed=true] { color: var(--starlight); background: #f3d49b12; box-shadow: inset 0 0 0 1px #f3d49b50; }
+.ls-method { font-size: 13px; color: #b9c8e2; margin-top: 10px; }
+.ls-method summary { color: var(--starlight); padding-block: 5px; cursor: pointer; }
+@container (max-width: 440px) {
+  .ls-topics button { padding: 10px 7px; font-size: 12px; }
+  .ls-topics { gap: 0; }
+}

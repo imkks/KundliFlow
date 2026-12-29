@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import {
-  loadEphemeris,
+  loadEphemeris, calculateSunTimes, julianDayFromIso, computeDailyHoroscopeReport,
   resolveBirthTime,
   computePositions,
   createNatalDigest,
@@ -39,6 +39,37 @@ describe('M4 Scoring, Builders & Safety Linter Suite', () => {
       { ayanamsa: 'lahiri', nodeType: 'mean' },
     );
     digest = createNatalDigest(natal);
+  });
+
+  it('rejects malformed, skipped and repeated local birth times', () => {
+    const ny = { ...birthInput, tzId: 'America/New_York' };
+    for (const time of ['24:00', '02:30', '01:12:00x']) {
+      expect(resolveBirthTime({ ...ny, date: '2024-03-10', time })).toMatchObject({ success: false, error: 'INVALID_INPUT' });
+    }
+    const repeated = resolveBirthTime({ ...ny, date: '2024-11-03', time: '01:30' });
+    expect(repeated).toMatchObject({ success: false, error: 'AMBIGUOUS_LOCAL_TIME' });
+    if (!repeated.success) expect(repeated.candidates).toHaveLength(2);
+    expect(resolveBirthTime({ ...ny, date: '2024-11-03', time: '02:30' }).success).toBe(true);
+  });
+
+  it('uses the same UT instant as the sunrise and sunset clocks and carries the night across midnight', () => {
+    const date = '2027-01-01';
+    const sun = calculateSunTimes(date, birthInput.lat, birthInput.lon, birthInput.tzId);
+    expect(sun.sunriseJdUt).toBeCloseTo(julianDayFromIso(sun.sunriseIso), 6);
+    expect(sun.sunsetJdUt).toBeCloseTo(julianDayFromIso(sun.sunsetIso), 6);
+    const day = buildDay(eph, digest, date);
+    expect(day.hourlyScores[6].horaRuler).toBe('sun');
+    expect(day.hourlyScores[7].horaRuler).toBe('venus');
+    const saturday = buildDay(eph, digest, '2027-01-02');
+    expect(saturday.flowingWindows.some(w => w.startHour < '08:00' && w.endHour > '06:00')).toBe(false);
+  });
+
+  it('uses different guidance for supported and quieter sign transits', () => {
+    const entries = computeDailyHoroscopeReport(eph, { dateStr: '2027-01-01' }).signs;
+    for (const field of ['careerAndFinance', 'loveAndRelationships'] as const) {
+      expect(new Set(entries.map(e => e[field].split('. ')[1])).size).toBeGreaterThan(1);
+      for (const e of entries) expect(e[field]).not.toMatch(/\b[123]th\b/);
+    }
   });
 
   describe('1. Hour Scoring & Factor Attribution', () => {
@@ -117,6 +148,13 @@ describe('M4 Scoring, Builders & Safety Linter Suite', () => {
       for (const d of monthView.days) {
         expect(['flowing', 'steady', 'go_gently']).toContain(d.dayBand);
       }
+    });
+
+    it('keeps available days in a month that overlaps polar night', () => {
+      const tromso = { ...digest, lat: 69.65, lon: 18.96 };
+      const january = buildMonth(eph, tromso, 2027, 1, 'Europe/Oslo');
+      expect(january.days.some(d => d.date === '2027-01-01')).toBe(false);
+      expect(january.days.at(-1)?.date).toBe('2027-01-31');
     });
 
     it('builds Year View in under 3 seconds (§2.4 performance target)', () => {

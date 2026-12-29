@@ -87,21 +87,16 @@ interface AiReadingCardProps {
   onOpenDossier?: () => void;
 }
 
-const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export function formatCompactDateRange(startUtc: string, endUtc: string): string {
   const s = String(startUtc).slice(0, 10);
   const e = String(endUtc).slice(0, 10);
-  const sMatch = s.match(/^(\d{4})-(\d{2})/);
-  const eMatch = e.match(/^(\d{4})-(\d{2})/);
-  if (!sMatch || !eMatch) return `${s} → ${e}`;
-  const sYear = sMatch[1]!;
-  const sMonth = SHORT_MONTHS[Math.max(0, Math.min(11, Number(sMatch[2]) - 1))]!;
-  const eYear = eMatch[1]!;
-  const eMonth = SHORT_MONTHS[Math.max(0, Math.min(11, Number(eMatch[2]) - 1))]!;
-  if (sYear === eYear && sMonth === eMonth) return `${sMonth} ${sYear}`;
-  if (sYear === eYear) return `${sMonth}–${eMonth} ${sYear}`;
-  return `${sMonth} '${sYear.slice(2)}–${eMonth} '${eYear.slice(2)}`;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || !/^\d{4}-\d{2}-\d{2}$/.test(e)) return s + ' – ' + e;
+  const start = new Date(s), end = new Date(e);
+  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end < start) return s + ' – ' + e;
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric',
+  }).formatRange(start, end);
 }
 
 function renderInlineBold(text: string): React.ReactNode {
@@ -204,16 +199,16 @@ export function renderFormattedProse(text: string, compact: boolean = false): Re
 
 function getTimingBadgeStyle(summary: string): { label: string; color: string; bg: string } {
   const s = summary.toLowerCase();
-  if (s.includes('peak') || s.includes('breakthrough') || s.includes('double transit')) {
+  if (s.includes('peak window') && !s.includes('mixed')) {
     return { label: 'PEAK', color: 'var(--teal)', bg: 'rgba(45, 212, 191, 0.14)' };
   }
-  if (s.includes('caution') || s.includes('consolidat') || s.includes('brake') || s.includes('6/8')) {
+  if (s.includes('mixed') || s.includes('delays') || s.includes('caution') || s.includes('consolidat') || s.includes('brake') || s.includes('6/8')) {
     return { label: 'CAUTION', color: 'var(--amber)', bg: 'rgba(245, 158, 11, 0.14)' };
   }
   if (s.includes('inflection') || s.includes('ingress') || s.includes('shift') || s.includes('transition')) {
     return { label: 'SHIFT', color: 'var(--gold)', bg: 'rgba(212, 175, 55, 0.14)' };
   }
-  return { label: 'BUILD', color: 'var(--periwinkle)', bg: 'rgba(148, 163, 255, 0.14)' };
+  return { label: 'THEME', color: 'var(--periwinkle)', bg: 'rgba(148, 163, 255, 0.14)' };
 }
 
 function getVerdictToneStyle(tone?: AiVerdictBadge['tone']): { color: string; bg: string; border: string } {
@@ -503,36 +498,34 @@ export const AiReadingCard: React.FC<AiReadingCardProps> = ({
                 style={{
                   display: 'flex',
                   alignItems: 'flex-start',
-                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
                   gap: 8,
                   paddingLeft: 9,
                   borderLeft: `2px solid ${badge.color}`,
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, flexWrap: 'wrap', flex: '1 1 180px' }}>
-                  <span
-                    className="mono-num"
-                    style={{
-                      fontSize: 9.5,
-                      fontWeight: 700,
-                      padding: '1px 5px',
-                      borderRadius: 4,
-                      color: badge.color,
-                      background: badge.bg,
-                    }}
-                  >
-                    {badge.label}
-                  </span>
-                  <span style={{ fontSize: compact ? 12.2 : 13, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                    {t.summary}
-                  </span>
-                </div>
+                <span
+                  className="mono-num"
+                  style={{
+                    fontSize: 9.5,
+                    fontWeight: 700,
+                    padding: '1px 5px',
+                    borderRadius: 4,
+                    color: badge.color,
+                    background: badge.bg,
+                  }}
+                >
+                  {badge.label}
+                </span>
                 <span
                   className="teal-badge mono-num"
                   title={`${String(t.startUtc).slice(0, 10)} → ${String(t.endUtc).slice(0, 10)}`}
-                  style={{ fontSize: 10.5, whiteSpace: 'nowrap' }}
+                  style={{ fontSize: 11, whiteSpace: 'normal' }}
                 >
                   {formatCompactDateRange(t.startUtc, t.endUtc)}
+                </span>
+                <span style={{ flexBasis: '100%', fontSize: compact ? 12.2 : 13, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                  {t.summary}
                 </span>
               </div>
             );
@@ -558,7 +551,7 @@ export const AiReadingCard: React.FC<AiReadingCardProps> = ({
           <Compass size={14} style={{ color: 'var(--gold)', flexShrink: 0 }} />
           <div>
             <strong className="mono-num" style={{ fontSize: 10.5, color: 'var(--gold)', marginRight: 6 }}>
-              YOUR MOVE:
+              NEXT STEP
             </strong>
             <span>{msg.highlights!.nextMove}</span>
           </div>
@@ -655,8 +648,8 @@ export const AiReadingCard: React.FC<AiReadingCardProps> = ({
           </div>
 
           {!showProof && msg.uncertainty && (
-            <div style={{ fontSize: 11.5, color: 'var(--amber)', lineHeight: 1.45 }}>
-              <strong>Note:</strong> {msg.uncertainty}
+            <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+              {msg.uncertainty}
             </div>
           )}
 

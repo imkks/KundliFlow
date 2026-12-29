@@ -460,10 +460,10 @@ export class ToolServer {
 
       // Multi-dasha convergence check (Yogini + Chara)
       const yogMatch = yoginiPeriods.find(
-        (y) => y.endDateIso >= pStart && y.startDateIso <= pEnd && y.lord === lord,
+        (y) => y.endDateIso > pStart && y.startDateIso <= pEnd && y.lord === lord,
       );
       const charaMatch = charaPeriods.find(
-        (c) => c.endDateIso >= pStart && c.startDateIso <= pEnd && SIGN_LORDS[c.signIndex] === lord,
+        (c) => c.endDateIso > pStart && c.startDateIso <= pEnd && SIGN_LORDS[c.signIndex] === lord,
       );
       if (yogMatch) score += 12;
       if (charaMatch) score += 12;
@@ -2040,6 +2040,17 @@ export class ToolServer {
       ghatakWarnings.push(`Ghatak Tithi (${ghatak.badTithi})`);
     }
 
+    const now = new Date();
+    const zone = day.tzId ?? this.engineSession.natal.time.tzId;
+    const localDate = new Intl.DateTimeFormat('sv-SE', { timeZone: zone }).format(now);
+    const firstHour = targetDate === localDate
+      ? Number(new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', hourCycle: 'h23' }).format(now)) : 0;
+    const activities = Object.entries(day.activitySlots ?? {}).flatMap(([task, slots]) => {
+      const first = slots.find(slot => slot.hour >= firstHour);
+      if (!first) return [];
+      const label = String(first.hour).padStart(2, '0') + ':00–' + String(first.hour + 1).padStart(2, '0') + ':00';
+      return [task + ' ' + label + ' (' + first.ruler + ')'];
+    });
     const rahuStr = day.inauspicious?.rahuKalam
       ? `${day.inauspicious.rahuKalam.startFormatted}–${day.inauspicious.rahuKalam.endFormatted}`
       : `${day.rahuKalam.start}–${day.rahuKalam.end}`;
@@ -2069,6 +2080,11 @@ export class ToolServer {
         tokens: 30,
       },
     ];
+    if (activities.length) {
+      const id = 'muhurta.' + targetDate + '.tasks';
+      const text = 'Suggested local hours in ' + day.tzId + ' on ' + targetDate + ' — ' + activities.join(', ');
+      items.push({ id, kind: 'muhurta', text, evidence: [id], tokens: estimateTokens(text) });
+    }
     this.seedScannedWindows([
       {
         id: `muhurta.${targetDate}.windows`,

@@ -189,7 +189,6 @@ export function buildLevel2Extras(
   const natal: NatalChart = level1.natal;
   const lagnaIdx = natal.lagna?.signIndex ?? 0;
   const moonIdx = natal.grahas.moon.signIndex;
-  const moonNakIdx = natal.grahas.moon.nakshatraIndex;
 
   // 1. Yogas & Doshas with real presence, strength, planets & cancellation notes
   const yogas = (level1.yogas ?? detectYogasAndDoshas(natal)).map((y: any) => ({
@@ -308,32 +307,7 @@ export function buildLevel2Extras(
     upagrahas,
   };
 
-  // 4. Transits enriched with Gochar + BAV + Tarabala + Chandrabala
-  const tr = level1.transits;
-  const transitMoon = tr?.transits?.moon;
-  const transitMoonLon =
-    transitMoon && typeof transitMoon.signIndex === 'number'
-      ? (transitMoon.signIndex * 30 + (transitMoon.degInSign ?? 0)) % 360
-      : null;
-  const transitMoonNak =
-    typeof transitMoon?.nakshatraIndex === 'number'
-      ? transitMoon.nakshatraIndex
-      : transitMoonLon !== null
-      ? Math.floor(transitMoonLon / (360 / 27)) % 27
-      : 0;
-  const taraIdx = ((transitMoonNak - moonNakIdx + 27) % 9);
-  const transitReadings = tr
-    ? Object.values(tr.transits).map((t: any) => ({
-        planet: t.graha,
-        sign: t.sign,
-        houseFromLagna: t.houseFromLagna,
-        houseFromMoon: t.houseFromMoon,
-        retrograde: t.retrograde,
-        bindus: t.ashtakvargaBindus,
-        bavQuality: t.ashtakvargaBindus >= 5 ? 'supportive' : t.ashtakvargaBindus === 4 ? 'neutral' : 'cautious',
-        plainMeaning: gocharText(t.graha, t.houseFromMoon, t.ashtakvargaBindus, Boolean(t.retrograde)),
-      }))
-    : [];
+  const { transitReadings, todayMoon, extendedDashas } = buildDailyExtras(level1, nowDate);
 
   // 5. Natal Panchang & Avakahada
   const rawDow = natal.time?.birthLocal
@@ -363,51 +337,7 @@ export function buildLevel2Extras(
           nadiMeaning: NADI_MEANINGS[avkNatal.nadi] ?? '',
         }
       : null,
-    todayMoon: transitMoon
-      ? {
-          sign: transitMoon.sign,
-          houseFromMoon: transitMoon.houseFromMoon,
-          chandraBalaSupportive: ![6, 8, 12].includes(transitMoon.houseFromMoon),
-          taraName: TARA_NAMES[taraIdx] ?? 'Unknown',
-          taraSupportive: ![2, 4, 6].includes(taraIdx),
-        }
-      : null,
-  };
-
-  // 6. Extended Dashas: Yogini & Chara
-  const yoginiRes =
-    level1.yogini ?? computeYoginiDashas(moonNakIdx, natal.grahas.moon.elapsedInNakshatra, natal.time.birthLocal);
-  const charaRes = level1.chara ?? computeCharaDashas(lagnaIdx, natal.time.birthLocal, natal.grahas);
-  const yoginiPeriods = yoginiRes?.periods ?? [];
-  const charaPeriods = charaRes?.periods ?? [];
-  const activeYoginiMaha = yoginiPeriods.find((m: any) => nowDate >= m.startDateIso && nowDate < m.endDateIso);
-  const activeYoginiAntar = activeYoginiMaha?.subPeriods?.find((a: any) => nowDate >= a.startDateIso && nowDate < a.endDateIso);
-  const activeCharaMaha = charaPeriods.find((m: any) => nowDate >= m.startDateIso && nowDate < m.endDateIso);
-  const activeCharaAntar = activeCharaMaha?.subPeriods?.find((a: any) => nowDate >= a.startDateIso && nowDate < a.endDateIso);
-
-  const extendedDashas = {
-    yogini: activeYoginiMaha
-      ? {
-          maha: activeYoginiMaha.name,
-          mahaLord: activeYoginiMaha.lord,
-          mahaEnd: activeYoginiMaha.endDateIso.slice(0, 10),
-          antar: activeYoginiAntar?.name ?? null,
-          antarLord: activeYoginiAntar?.lord ?? null,
-          antarEnd: activeYoginiAntar?.endDateIso?.slice(0, 10) ?? null,
-          plainSummary: `${activeYoginiMaha.name} (${activeYoginiMaha.lord.toUpperCase()}): ${YOGINI_THEMES[activeYoginiMaha.name]?.theme ?? ''}${activeYoginiAntar ? ` Sub-period ${activeYoginiAntar.name} colors daily pace.` : ''}`,
-        }
-      : null,
-    chara: activeCharaMaha
-      ? {
-          mahaSign: activeCharaMaha.sign,
-          mahaHouse: ((activeCharaMaha.signIndex - lagnaIdx + 12) % 12) + 1,
-          mahaEnd: activeCharaMaha.endDateIso.slice(0, 10),
-          antarSign: activeCharaAntar?.sign ?? null,
-          antarHouse: activeCharaAntar ? ((activeCharaAntar.signIndex - lagnaIdx + 12) % 12) + 1 : null,
-          antarEnd: activeCharaAntar?.endDateIso?.slice(0, 10) ?? null,
-          plainSummary: `Jaimini Chara Dasha activates ${activeCharaMaha.sign} (your natal House ${((activeCharaMaha.signIndex - lagnaIdx + 12) % 12) + 1})${activeCharaAntar ? `, with ${activeCharaAntar.sign} sub-period focusing House ${((activeCharaAntar.signIndex - lagnaIdx + 12) % 12) + 1}` : ''}.`,
-        }
-      : null,
+    todayMoon,
   };
 
   // 7. Kundli Extras: Chalit shifts, KP key cusps, Varshaphal
@@ -502,4 +432,85 @@ export function buildLevel2Extras(
       varshaphal: varshaphalSummary,
     },
   };
+}
+
+export function buildDailyExtras(level1: any, nowDate: string) {
+  const natal: NatalChart = level1.natal;
+  const lagnaIdx = natal.lagna?.signIndex ?? 0;
+  const moonNakIdx = natal.grahas.moon.nakshatraIndex;
+  // 4. Transits enriched with Gochar + BAV + Tarabala + Chandrabala
+  const tr = level1.transits;
+  const transitMoon = tr?.transits?.moon;
+  const transitMoonLon =
+    transitMoon && typeof transitMoon.signIndex === 'number'
+      ? (transitMoon.signIndex * 30 + (transitMoon.degInSign ?? 0)) % 360
+      : null;
+  const transitMoonNak =
+    typeof transitMoon?.nakshatraIndex === 'number'
+      ? transitMoon.nakshatraIndex
+      : transitMoonLon !== null
+      ? Math.floor(transitMoonLon / (360 / 27)) % 27
+      : 0;
+  const taraIdx = ((transitMoonNak - moonNakIdx + 27) % 9);
+  const transitReadings = tr
+    ? Object.values(tr.transits).map((t: any) => ({
+        planet: t.graha,
+        sign: t.sign,
+        houseFromLagna: t.houseFromLagna,
+        houseFromMoon: t.houseFromMoon,
+        retrograde: t.retrograde,
+        bindus: t.ashtakvargaBindus,
+        bavQuality: t.ashtakvargaBindus >= 5 ? 'supportive' : t.ashtakvargaBindus === 4 ? 'neutral' : 'cautious',
+        plainMeaning: gocharText(t.graha, t.houseFromMoon, t.ashtakvargaBindus, Boolean(t.retrograde)),
+      }))
+    : [];
+
+  const todayMoon = transitMoon
+      ? {
+          nakshatra: transitMoon.nakshatra,
+          sign: transitMoon.sign,
+          houseFromMoon: transitMoon.houseFromMoon,
+          chandraBalaSupportive: [1, 3, 6, 7, 10, 11].includes(transitMoon.houseFromMoon),
+          taraName: TARA_NAMES[taraIdx] ?? 'Unknown',
+          taraSupportive: ![2, 4, 6].includes(taraIdx),
+        }
+      : null;
+
+  // 6. Extended Dashas: Yogini & Chara
+  const yoginiRes =
+    level1.yogini ?? computeYoginiDashas(moonNakIdx, natal.grahas.moon.elapsedInNakshatra, natal.time.birthLocal);
+  const charaRes = level1.chara ?? computeCharaDashas(lagnaIdx, natal.time.birthLocal, natal.grahas);
+  const yoginiPeriods = yoginiRes?.periods ?? [];
+  const charaPeriods = charaRes?.periods ?? [];
+  const activeYoginiMaha = yoginiPeriods.find((m: any) => nowDate >= m.startDateIso && nowDate < m.endDateIso);
+  const activeYoginiAntar = activeYoginiMaha?.subPeriods?.find((a: any) => nowDate >= a.startDateIso && nowDate < a.endDateIso);
+  const activeCharaMaha = charaPeriods.find((m: any) => nowDate >= m.startDateIso && nowDate < m.endDateIso);
+  const activeCharaAntar = activeCharaMaha?.subPeriods?.find((a: any) => nowDate >= a.startDateIso && nowDate < a.endDateIso);
+
+  const extendedDashas = {
+    yogini: activeYoginiMaha
+      ? {
+          maha: activeYoginiMaha.name,
+          mahaLord: activeYoginiMaha.lord,
+          mahaEnd: activeYoginiMaha.endDateIso.slice(0, 10),
+          antar: activeYoginiAntar?.name ?? null,
+          antarLord: activeYoginiAntar?.lord ?? null,
+          antarEnd: activeYoginiAntar?.endDateIso?.slice(0, 10) ?? null,
+          plainSummary: `${activeYoginiMaha.name} (${activeYoginiMaha.lord.toUpperCase()}): ${YOGINI_THEMES[activeYoginiMaha.name]?.theme ?? ''}${activeYoginiAntar ? ` Sub-period ${activeYoginiAntar.name} colors daily pace.` : ''}`,
+        }
+      : null,
+    chara: activeCharaMaha
+      ? {
+          mahaSign: activeCharaMaha.sign,
+          mahaHouse: ((activeCharaMaha.signIndex - lagnaIdx + 12) % 12) + 1,
+          mahaEnd: activeCharaMaha.endDateIso.slice(0, 10),
+          antarSign: activeCharaAntar?.sign ?? null,
+          antarHouse: activeCharaAntar ? ((activeCharaAntar.signIndex - lagnaIdx + 12) % 12) + 1 : null,
+          antarEnd: activeCharaAntar?.endDateIso?.slice(0, 10) ?? null,
+          plainSummary: `Jaimini Chara Dasha activates ${activeCharaMaha.sign} (your natal House ${((activeCharaMaha.signIndex - lagnaIdx + 12) % 12) + 1})${activeCharaAntar ? `, with ${activeCharaAntar.sign} sub-period focusing House ${((activeCharaAntar.signIndex - lagnaIdx + 12) % 12) + 1}` : ''}.`,
+        }
+      : null,
+  };
+
+  return { transitReadings, todayMoon, extendedDashas };
 }

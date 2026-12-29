@@ -498,6 +498,14 @@ export function renderPlanet(
   };
 }
 
+const periodTopics: Record<string, string> = {
+  self: 'personal priorities', money_speech: 'money and communication', courage_siblings: 'initiative and siblings',
+  home_mother: 'home life', mind_emotion: 'emotional needs', education_children: 'learning and children',
+  health_routine: 'daily routines', partnership: 'partnerships', transformation_secrets: 'private changes',
+  luck_dharma: 'values and direction', career_status: 'career development', gains_network: 'goals and connections',
+  losses_retreat: 'expenses and time alone',
+};
+
 export function renderPeriod(
   periodId: string,
   ws: ChartWorkspace,
@@ -526,9 +534,12 @@ export function renderPeriod(
     .map((f) => renderFinding(f, level, ws));
 
   const activatedThemes = Array.from(themeSet);
-  const summary = `Running ${row.lord} period activates house ${placedHouse}${
-    ownedHouses.length > 0 ? ` and houses ${ownedHouses.join(', ')}` : ''
-  }, emphasizing ${activatedThemes.slice(0, 3).map((t) => t.replace(/_/g, ' ')).join(', ')}.`;
+  const topics = activatedThemes.slice(0, 3).map(t => periodTopics[t] ?? t.replaceAll('_', ' '));
+  const name = lord.charAt(0).toUpperCase() + lord.slice(1);
+  const areas = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' }).format(topics);
+  const summary = 'This ' + name + ' period highlights ' + areas + '. ' +
+    name + ' occupies house ' + placedHouse + (ownedHouses.length ? ' and rules ' +
+      (ownedHouses.length === 1 ? 'house ' : 'houses ') + ownedHouses.join(' and ') : '') + '.';
 
   return {
     periodId: row.id,

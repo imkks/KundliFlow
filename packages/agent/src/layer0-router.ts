@@ -2,7 +2,7 @@ import type { KnowledgeBase } from '@astro/kb';
 import type { TimelineHorizon } from '@astro/tools';
 import { AGENT_SKILL_MAP } from './skills/registry.js';
 import type { AgentSkill, SkillId, SkillTimescale } from './skills/types.js';
-import { explicitDates, namedMonths } from './calendar-dates.js';
+import { explicitDates, monthRange, namedMonths } from './calendar-dates.js';
 import { extractJsonObject } from './llm.js';
 import type { LlmClient, RouterResult } from './types.js';
 
@@ -307,6 +307,9 @@ function calendarFocus(question: string, today: string, year?: number):
     const date = dates[0]!;
     if (isDate(date)) return day(date);
   }
+  if (dates.length === 1 && isDate(dates[0]) && /\b(?:by|until|through)\b/i.test(question)) {
+    return calendarRange(today, dates[0]);
+  }
   if (dates.length) return;
   const relative = question.match(/\b(today|tonight|tomorrow|yesterday|aaj)\b/gi);
   if (relative?.length === 1 && !/\b(since|until|after|before|from|by|through|next \d+)\b/i.test(question)) {
@@ -340,7 +343,13 @@ function calendarFocus(question: string, today: string, year?: number):
     }
     return monthSpan(addMonthsToIso(first, offset), 1, 'micro');
   }
+  const span = monthRange(question);
+  if (span) return calendarRange(span.from, addDaysToIso(addMonthsToIso(span.last, 1), -1));
   const named = namedMonths(question);
+  if (named.length === 1 && /\b(?:by|until|through|before)\b/i.test(question)) {
+    const first = named[0].ym + '-01';
+    return calendarRange(today, addDaysToIso(/\bbefore\b/i.test(question) ? first : addMonthsToIso(first, 1), -1));
+  }
   if (named.length === 1 && !/\b(since|until|after|before|from|by|born|dob)\b/i.test(question)) {
     return monthSpan(named[0].ym + '-01', 1, 'micro');
   }
@@ -547,7 +556,8 @@ export function routeLayer0(
     .map((id) => AGENT_SKILL_MAP.get(id))
     .filter((s): s is AgentSkill => Boolean(s && s.id !== carriedPrimary.id));
 
-  const hasTimingCue = entities.years.length > 0 || entities.dates.length > 0 || Boolean(inferredHorizon);
+  const hasTimingCue = entities.years.length > 0 || entities.dates.length > 0 || Boolean(inferredHorizon)
+    || /\b(when|kab|which month|which year|timing|right now|upcoming shift|will i|will my)\b/i.test(q);
   const timescale: SkillTimescale =
     inferredHorizon?.horizon === 'micro'
       ? 'micro_daily'
@@ -560,7 +570,7 @@ export function routeLayer0(
     lane: kbSkillId || continuing ? 'skill_prefetched' : 'ambiguous_llm_route',
     intent,
     topicId: SKILL_TO_TOPIC[carriedPrimary.id] ?? threadMemory?.lastTopicId ?? 'self_personality',
-    riskClass: hasTimingCue ? 'timing' : 'reflective',
+    riskClass: carriedPrimary.id === 'health_vitality' ? 'health_non_diagnostic' : hasTimingCue ? 'timing' : 'reflective',
     primarySkill: carriedPrimary,
     secondarySkills: carriedSecondary,
     timescale,

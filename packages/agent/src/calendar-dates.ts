@@ -26,3 +26,17 @@ export function namedMonths(text: string): Array<{ label: string; ym: string }> 
     label, ym: `${yr}-${monthNumber(name)}`,
   }));
 }
+
+// A single trailing year applies to both months. December to February ends in the named year.
+const sharedYearRange = new RegExp(
+  '\\b' + month + '\\.?\\s*(?:to|through|until|and|[-–])\\s*' + month + '\\.?\\s+' + year + '\\b', 'i',
+);
+
+export function monthRange(text: string) {
+  const match = text.match(sharedYearRange);
+  if (!match) return;
+  const start = monthNumber(match[1]);
+  const end = monthNumber(match[2]);
+  const year = Number(match[3]);
+  return { from: (start > end ? year - 1 : year) + '-' + start + '-01', last: year + '-' + end + '-01' };
+}

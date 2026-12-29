@@ -18,6 +18,9 @@ import type {
   YearView,
   TransitOverview,
 } from '@astro/engine';
+import { useAppStore } from '../store/useAppStore.ts';
+import { authHeaders } from '../services/apiClient.ts';
+import { cityClock } from '../utils/daily.ts';
 import { API_BASE_URL } from '../config.ts';
 
 interface CalendarExplorerProps {
@@ -26,35 +29,45 @@ interface CalendarExplorerProps {
 }
 
 export const CalendarExplorer: React.FC<CalendarExplorerProps> = ({
-  profileId,
+  profileId, natalChart,
 }) => {
-  const nowDate = new Date();
+  const city = useAppStore(state => state.todayLocation);
+  const today = cityClock(city.tzId || natalChart.time.tzId).date;
   const [viewMode, setViewMode] = useState<'month' | 'year'>('month');
-  const [year, setYear] = useState<number>(nowDate.getFullYear());
-  const [month, setMonth] = useState<number>(nowDate.getMonth() + 1);
-  const [selectedDateStr, setSelectedDateStr] = useState<string>(nowDate.toISOString().slice(0, 10));
+  const [year, setYear] = useState<number>(Number(today.slice(0, 4)));
+  const [month, setMonth] = useState<number>(Number(today.slice(5, 7)));
+  const [selectedDateStr, setSelectedDateStr] = useState<string>(today);
   const [muhurtaFilter, setMuhurtaFilter] = useState<'all' | 'career' | 'travel' | 'finance' | 'rest'>('all');
   const [dateNote, setDateNote] = useState('');
   const [journalTick, setJournalTick] = useState(0);
+  const [failed, setFailed] = useState(false);
   const [serverCal, setServerCal] = useState<{ monthData: MonthView; yearData: YearView; transits: TransitOverview } | null>(null);
 
   useEffect(() => {
     if (!profileId) return;
     let cancelled = false;
+    setFailed(false);
+    setServerCal(prev => prev?.monthData.year === year && prev.monthData.month === month ? prev : null);
+    const params = new URLSearchParams({
+      year: String(year), month: String(month), date: selectedDateStr,
+      tzId: city.tzId, lat: String(city.lat), lon: String(city.lon),
+    });
     fetch(
-      `${API_BASE_URL}/api/profiles/${encodeURIComponent(profileId)}/calendar?year=${year}&month=${month}&date=${encodeURIComponent(selectedDateStr)}`,
+      `${API_BASE_URL}/api/profiles/${encodeURIComponent(profileId)}/calendar?${params}`,
+      { headers: authHeaders() },
     )
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (!cancelled && data?.monthData && data?.yearData && data?.transits) {
+        if (cancelled) return;
+        if (data?.monthData && data?.yearData && data?.transits) {
           setServerCal({ monthData: data.monthData, yearData: data.yearData, transits: data.transits });
-        }
+        } else setFailed(true);
       })
-      .catch(() => {});
+      .catch(() => { if (!cancelled) setFailed(true); });
     return () => {
       cancelled = true;
     };
-  }, [profileId, year, month, selectedDateStr]);
+  }, [profileId, year, month, selectedDateStr, city]);
 
   const journalByDate = useMemo(() => {
     const map = new Map<string, any[]>();
@@ -121,6 +134,11 @@ export const CalendarExplorer: React.FC<CalendarExplorerProps> = ({
   const yearData: YearView | null = serverCal?.yearData ?? null;
   const transits: TransitOverview | null = serverCal?.transits ?? null;
 
+  if (!profileId || failed) {
+    return <div className="card" role="status">{!profileId
+      ? 'Sign in to view the calendar for a saved chart.'
+      : 'The calendar is unavailable for this location and date.'}</div>;
+  }
   if (!monthData || !yearData || !transits) {
     return (
       <div className="card" style={{ padding: 24, textAlign: 'center', fontSize: 13, color: 'var(--text-muted)' }}>
@@ -134,22 +152,11 @@ export const CalendarExplorer: React.FC<CalendarExplorerProps> = ({
     'July', 'August', 'September', 'October', 'November', 'December',
   ];
 
-  const handlePrevMonth = () => {
-    if (month === 1) {
-      setMonth(12);
-      setYear(year - 1);
-    } else {
-      setMonth(month - 1);
-    }
-  };
-
-  const handleNextMonth = () => {
-    if (month === 12) {
-      setMonth(1);
-      setYear(year + 1);
-    } else {
-      setMonth(month + 1);
-    }
+  const changeMonth = (delta: number) => {
+    const first = new Date(Date.UTC(year, month - 1 + delta, 1));
+    setYear(first.getUTCFullYear());
+    setMonth(first.getUTCMonth() + 1);
+    setSelectedDateStr(first.toISOString().slice(0, 10));
   };
 
   // Find selected day summary
@@ -223,7 +230,7 @@ export const CalendarExplorer: React.FC<CalendarExplorerProps> = ({
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <button
-                  onClick={handlePrevMonth}
+                  onClick={() => changeMonth(-1)}
                   style={{
                     background: 'var(--surface-alt)',
                     border: '1px solid var(--border)',
@@ -239,7 +246,7 @@ export const CalendarExplorer: React.FC<CalendarExplorerProps> = ({
                   {monthNames[month - 1]} {year}
                 </h3>
                 <button
-                  onClick={handleNextMonth}
+                  onClick={() => changeMonth(1)}
                   style={{
                     background: 'var(--surface-alt)',
                     border: '1px solid var(--border)',
@@ -333,6 +340,7 @@ export const CalendarExplorer: React.FC<CalendarExplorerProps> = ({
                     key={day.date}
                     onClick={() => setSelectedDateStr(day.date)}
                     style={{
+                      gridColumnStart: new Date(day.date).getUTCDay() + 1,
                       background: isSelected
                         ? 'rgba(227, 173, 70, 0.25)'
                         : isMuhurtaMatch
@@ -389,7 +397,7 @@ export const CalendarExplorer: React.FC<CalendarExplorerProps> = ({
                         color: isFlowing ? 'var(--teal)' : isGoGently ? 'var(--amber)' : 'var(--text-muted)',
                       }}
                     >
-                      {day.dayScore > 0 ? `+${day.dayScore}` : day.dayScore}
+                      {day.dayScore > 0 ? '+' + day.dayScore.toFixed(1) : day.dayScore.toFixed(1)}
                     </div>
                   </div>
                 );
@@ -418,7 +426,7 @@ export const CalendarExplorer: React.FC<CalendarExplorerProps> = ({
                         textTransform: 'capitalize',
                       }}
                     >
-                      {selectedDaySummary.dayBand} ({selectedDaySummary.dayScore > 0 ? `+${selectedDaySummary.dayScore}` : selectedDaySummary.dayScore})
+                      {selectedDaySummary.dayBand} ({selectedDaySummary.dayScore > 0 ? '+' + selectedDaySummary.dayScore.toFixed(1) : selectedDaySummary.dayScore.toFixed(1)})
                     </strong>
                   </div>
                 </div>

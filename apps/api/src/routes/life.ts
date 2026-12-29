@@ -43,6 +43,10 @@ export function createLifeReader(ctx: ServerContext) {
       if (scale !== 'decades' && scale !== 'years' && scale !== 'quarters') {
         return c.error('Choose decades, years or quarters', 400);
       }
+      const focus = c.query.topic;
+      if (focus !== undefined && focus !== 'career' && focus !== 'relationships' && focus !== 'wealth') {
+        return c.error('Choose career, relationships or wealth', 400);
+      }
       const year = Number(c.query.year);
       const last = dashas?.periods?.at(-1)?.endDateIso;
       if (!/^\d{4}$/.test(c.query.year ?? '') || year < Number(profile.birthDate.slice(0, 4)) ||
@@ -51,14 +55,14 @@ export function createLifeReader(ctx: ServerContext) {
         return c.json({ scale, limited: true, stars: [] });
       }
       const group = scale === 'decades' ? 0 : scale === 'years' ? Math.floor(year / 10) * 10 : year;
-      const key = JSON.stringify([version, 'life-stars-v1', scale, group]);
+      const key = JSON.stringify([version, 'life-stars-v2', scale, group, focus]);
       const cached = cache.get(key);
       if (cached) return c.json(cached);
       const engine = new EngineSession({
         natal, dashas, shadbala, ashtakvarga,
         ...(scale === 'quarters' ? { ephemeris: await ctx.getServerEphemeris() } : {}),
       });
-      const body = { scale, limited: false, stars: lifeStars(engine, scale, year) };
+      const body = { scale, limited: false, stars: lifeStars(engine, scale, year, focus) };
       if (cache.size >= 128) cache.delete(cache.keys().next().value!);
       cache.set(key, body);
       return c.json(body);

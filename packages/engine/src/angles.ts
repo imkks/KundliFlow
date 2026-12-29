@@ -62,12 +62,16 @@ export const nakshatraOf = (lon: number): NakshatraPosition => {
 
 /** Parse "27-40-54", "27°40'54\"", "27.40.54" or [27, 40, 54] into decimal degrees. */
 export const dmsToDeg = (input: string | readonly [number, number, number]): number => {
-  const parts =
-    typeof input === 'string'
-      ? input.split(/[^0-9.]+/).filter(Boolean).map(Number)
-      : [...input];
+  const text = typeof input === 'string' ? input.trim() : '';
+  // Dots separate all three fields in the fixture format. Keep decimal
+  // seconds intact in the degree-symbol and hyphen formats.
+  const dotted = text.match(/^[+-]?(\d+)\.(\d+)\.(\d+(?:\.\d+)?)$/);
+  const parts = typeof input === 'string'
+    ? (dotted ? dotted.slice(1) : text.split(/[^0-9.]+/).filter(Boolean)).map(Number)
+    : input;
   const [d = 0, m = 0, s = 0] = parts;
-  return d + m / 60 + s / 3600;
+  const negative = text.startsWith('-') || d < 0 || Object.is(d, -0);
+  return (negative ? -1 : 1) * (Math.abs(d) + m / 60 + s / 3600);
 };
 
 /** Format decimal degrees as D°MM'SS" (rounded to the second). */

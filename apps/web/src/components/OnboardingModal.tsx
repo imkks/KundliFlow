@@ -330,7 +330,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                       style={{ width: '100%', background: 'var(--surface-alt)', border: '1px solid var(--border)', borderRadius: 8, padding: 8, fontSize: 12, color: 'var(--text-main)' }}
                     >
                       <option value="lahiri">Lahiri (Chitra Paksha — Vedic Default)</option>
-                      <option value="kp_new">KP New (Krishnamurti Padhdhati)</option>
+                      <option value="kp_new">KP New (same calculation as KP Original)</option>
                       <option value="kp_old">KP Original (Krishnamurti Traditional)</option>
                       <option value="raman">B.V. Raman</option>
                       <option value="yukteshwar">Sri Yukteshwar</option>

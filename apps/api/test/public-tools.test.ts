@@ -128,6 +128,13 @@ describe('Public SEO Tools API & AI Auth Gate', () => {
     }
     expect((await invokeHandler(handler, 'POST', '/api/public/life?scale=quarters&year=2027', profile)).json)
       .toEqual(quarters.json);
+    for (const [topic, area] of [['career', 'Career'], ['relationships', 'Relationships'], ['wealth', 'Money']]) {
+      const query = '?scale=quarters&year=2027&topic=' + topic;
+      const focus = await invokeHandler(handler, 'GET', '/api/profiles/life-test/life' + query);
+      expect(focus.json.stars.map((s: any) => s.area)).toEqual(Array(4).fill(area));
+      expect((await invokeHandler(handler, 'POST', '/api/public/life' + query, profile)).json).toEqual(focus.json);
+    }
+    expect((await invokeHandler(handler, 'GET', '/api/profiles/life-test/life?scale=years&year=2027&topic=invalid')).status).toBe(400);
     expect((await group('years', 1997)).status).toBe(400);
     expect((await group('years', 2400)).status).toBe(400);
     expect((await group('months', 2027)).status).toBe(400);
@@ -157,6 +164,42 @@ describe('Public SEO Tools API & AI Auth Gate', () => {
     expect(limited.json.lords).toBeUndefined();
     expect(limited.json.tithi).toBeTruthy();
   }, 30000);
+
+  it('uses the requested date for saved and guest daily periods and the same lunar day as Panchang', async () => {
+    const handler = createApiRequestHandler({ dbPath: ':memory:', kbDbPath: ':memory:' });
+    const profile = {
+      id: 'fixture', name: 'Example', birthDate: '1998-09-07', birthTime: '23:20:34',
+      tzId: 'Asia/Kolkata', timeCertainty: 'exact', cityName: 'Jamshedpur', lat: 22.8, lon: 86.166667,
+    };
+    expect((await invokeHandler(handler, 'POST', '/api/profiles', profile)).status).toBe(200);
+    const today = (date: string) => invokeHandler(handler, 'GET', '/api/profiles/fixture/today?date=' + date);
+    const target = '2027-07-30';
+    const saved = await today(target);
+    const guest = await invokeHandler(handler, 'POST', '/api/public/kundli', { ...profile, mode: 'full', todayDate: target });
+    for (const payload of [saved.json, guest.json.todayPayload]) {
+      expect(payload.date).toBe(target);
+      expect(payload.activeDashas.map((d: any) => d.lord)).toEqual(['ketu', 'venus', 'venus']);
+      expect(payload.dayView.activitySlots).toBeDefined();
+    }
+    const calendar = await invokeHandler(handler, 'GET', '/api/profiles/fixture/calendar?year=2027&month=7&date=' + target);
+    expect(calendar.status).toBe(200);
+    expect(calendar.json.monthData.days[29].dayBand).toBe(saved.json.dayView.dayBand);
+    expect(calendar.json.transits.transits.moon.lon).toBeCloseTo(saved.json.transits.transits.moon.lon, 8);
+    const lunarDay = await today('2027-08-14');
+    const panchang = await invokeHandler(handler, 'GET',
+      '/api/public/panchang?date=2027-08-14&lat=22.8&lon=86.166667&tzId=Asia/Kolkata');
+    expect(lunarDay.json.dayView.panchang.tithi.index).toBe(12);
+    expect(panchang.json.panchang.tithi.index).toBe(12);
+    const unknown = await invokeHandler(handler, 'POST', '/api/public/kundli',
+      { ...profile, mode: 'full', todayDate: target, timeCertainty: 'unknown' });
+    expect(unknown.json.level2Static.standard).toMatchObject({ limited: true, houses: [], planets: [] });
+    expect(unknown.json.todayPayload).toMatchObject({ limited: true, activeDashas: [] });
+    expect(unknown.json.todayPayload.dayView.activitySlots).toBeUndefined();
+    const direct = await invokeHandler(handler, 'POST', '/api/reading', { natal: unknown.json.level1Static.natal });
+    expect(direct.json).toMatchObject({ limited: true, houses: [], planets: [] });
+    await invokeHandler(handler, 'POST', '/api/profiles', { ...profile, timeCertainty: 'unknown' });
+    expect((await today(target)).json).toMatchObject({ limited: true, activeDashas: [] });
+  }, 15000);
 
   it('keeps milestones with their original profile and supplies deletions for offline clients', async () => {
     const handler = createApiRequestHandler({

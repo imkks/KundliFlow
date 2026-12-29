@@ -1,4 +1,4 @@
-import type { DashaNode, VedicGraha } from '@astro/engine';
+import { SIGN_LORDS, type DashaNode, type VedicGraha } from '@astro/engine';
 import type { EngineSession } from './engine-session.js';
 import { evaluateDoubleTransit } from './kn-rao-analysis.js';
 
@@ -153,8 +153,72 @@ function quarterAccent(engine: EngineSession, house: number, from: number, until
   return null;
 }
 
+const focuses = {
+  career: {
+    area: 'Career', houses: [10, 6, 11],
+    titles: ['Responsibility at work', 'A changing workload', 'Professional connections'],
+    steps: ['Ask who will own the next project and how success will be measured.',
+      'List what you could hand over before accepting more work.',
+      'Contact a former colleague and ask what their team is looking for.'],
+  },
+  relationships: {
+    area: 'Relationships', houses: [7, 2, 11],
+    titles: ['Commitment', 'Family expectations', 'Shared plans'],
+    steps: ['Compare what commitment means to each of you before setting a date.',
+      'Talk about which family expectations you want to keep.',
+      'Make a small plan together and notice how both people follow through.'],
+  },
+  wealth: {
+    area: 'Money', houses: [2, 11, 9],
+    titles: ['Daily spending', 'Changing income', 'Learning and resources'],
+    steps: ['Check which recurring expense still serves a purpose.',
+      'Separate regular income from one-off payments in your plans.',
+      'Compare the time and cost of two ways to learn a useful skill.'],
+  },
+};
+export type LifeFocus = keyof typeof focuses;
+
+function focusedReading(engine: EngineSession, topic: LifeFocus, spans: Span[], from: number, until: number,
+  scale: LifeScale, mainArea: string) {
+  const { natal } = engine;
+  const focus = focuses[topic];
+  const label = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'UTC', ...(scale === 'decades' ? { month: 'short', year: 'numeric' } :
+      { day: 'numeric', month: 'short' }),
+  });
+  // Select the longest uninterrupted link. A match says which subject is active,
+  // without assigning a positive outcome or turning a boundary into an event date.
+  const links = spans.flatMap(span => {
+    const start = Math.max(from, span.from);
+    const end = Math.min(until, span.until);
+    if (end <= start) return [];
+    const placed = natal.grahas[span.lord].houses.houseFromLagna;
+    const index = focus.houses.findIndex(h =>
+      placed === h || SIGN_LORDS[(natal.lagna!.signIndex + h - 1) % 12] === span.lord);
+    if (index < 0) return [];
+    return [{ start, end, index, lord: span.lord, placed: placed === focus.houses[index] }];
+  });
+  const best = links.sort((a, b) => (b.end - b.start) - (a.end - a.start))[0];
+  const area = focus.area;
+  if (!best) return {
+    area, title: 'An indirect link',
+    text: 'The main theme is ' + mainArea.toLowerCase() + '. The periods here give no direct timing signal for ' +
+      area.toLowerCase() + '. Use your own milestones to decide when to act.',
+  };
+  const first = label.format(best.start);
+  const last = label.format(best.end - day);
+  const when = first === last ? first : first + ' – ' + last;
+  const h = focus.houses[best.index]!;
+  const reason = upper(best.lord) + (best.placed ? ' occupies' : ' rules') + ' house ' + h + ' in your birth chart.';
+  const check = scale === 'quarters' ? quarterAccent(engine, h, best.start, best.end) : null;
+  return {
+    area, title: focus.titles[best.index] + ' · ' + when,
+    text: [reason, check, focus.steps[best.index]].filter(Boolean).join(' '),
+  };
+}
+
 /** Each client requests the enclosing group once and chooses a star locally. */
-export function lifeStars(engine: EngineSession, scale: LifeScale, year: number): LifeStar[] {
+export function lifeStars(engine: EngineSession, scale: LifeScale, year: number, topic?: LifeFocus): LifeStar[] {
   const { natal } = engine;
   if (!natal.lagna || natal.time.timeCertainty === 'unknown') return [];
   const chapters = engine.getVimshottari().periods;
@@ -181,6 +245,13 @@ export function lifeStars(engine: EngineSession, scale: LifeScale, year: number)
     const theme = h && themes[h - 1];
     if (!theme) continue;
     const { area } = theme;
+    if (topic) {
+      const relevant = spans[decade ? 1 : 2]!;
+      if (prevailingLord(relevant, from, until)) {
+        result.push({ key, ...focusedReading(engine, topic, relevant, from, until, scale, area) });
+      }
+      continue;
+    }
     const [title, clause] = theme[scale];
     let text: string;
     if (quarter) {

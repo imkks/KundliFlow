@@ -1,7 +1,6 @@
+import { buildTodayPayload } from '../today.js';
 import { createLifeReader } from './life.js';
 import {
-  buildDay,
-  buildMonth,
   calculateSunTimes,
   computeAshtakoota,
   computeChoghadiya,
@@ -12,11 +11,8 @@ import {
   computePanchakaRahita,
   computePanchang,
   computePositions,
-  computeTransits,
-  createNatalDigest,
   detectYogasAndDoshas,
   evaluateSpecialMuhurtas,
-  julianDayUt,
   resolveBirthTime,
   siderealSnapshot,
   SIGNS,
@@ -312,15 +308,15 @@ export function registerPublicToolRoutes(router: AppRouter, ctx: ServerContext) 
     try {
       const input = parseBirthInput(c.body);
       const mode = c.body?.mode === 'full' ? 'full' : 'teaser';
+      const todayTzId = String(c.body?.todayTzId || input.tzId || 'Asia/Kolkata');
       const todayDate =
         typeof c.body?.todayDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(c.body.todayDate)
           ? c.body.todayDate
-          : currentDateInTz(input.tzId);
-      const todayTzId = String(c.body?.todayTzId || input.tzId || 'Asia/Kolkata');
+          : currentDateInTz(todayTzId);
       const todayLat = Number.isFinite(Number(c.body?.todayLat)) ? Number(c.body.todayLat) : input.lat;
       const todayLon = Number.isFinite(Number(c.body?.todayLon)) ? Number(c.body.todayLon) : input.lon;
 
-      const cacheKey = `${mode}|${input.birthDate}|${input.birthTime}|${input.tzId}|${input.lat.toFixed(4)}|${input.lon.toFixed(4)}|${input.ayanamsa}|${input.timeCertainty}|${mode === 'full' ? `${todayDate}|${todayTzId}|${todayLat.toFixed(2)}|${todayLon.toFixed(2)}` : ''}`;
+      const cacheKey = `${mode}|${input.birthDate}|${input.birthTime}|${input.tzId}|${input.lat.toFixed(4)}|${input.lon.toFixed(4)}|${input.ayanamsa}|${input.timeCertainty}|${todayDate}|${mode === 'full' ? `${todayTzId}|${todayLat.toFixed(2)}|${todayLon.toFixed(2)}` : ''}`;
       const cached = kundliCache.get(cacheKey);
       if (cached) {
         c.json({ ...cached, profile: { ...cached.profile, name: input.name } });
@@ -347,53 +343,13 @@ export function registerPublicToolRoutes(router: AppRouter, ctx: ServerContext) 
       if (mode === 'full') {
         setLru(guestCharts, chartKey(input), level1, 32);
         const eph = await getServerEphemeris();
-        const baseDigest = createNatalDigest(level1.natal);
-        const digest = { ...baseDigest, lat: todayLat, lon: todayLon };
-        const activeDashasList = level2?.standard?.dashas ?? [];
-        const scoringOpts = {
-          dashas: level1.dashas,
-          ...(activeDashasList[0]?.lord ? { runningMahadashaLord: activeDashasList[0].lord } : {}),
-          ...(activeDashasList[1]?.lord ? { runningAntardashaLord: activeDashasList[1].lord } : {}),
-          ...(Array.isArray(level1.ashtakvarga?.sarva)
-            ? { natalSarvaAshtakvarga: level1.ashtakvarga.sarva }
-            : {}),
-        };
-        const dayView = buildDay(eph, digest, todayDate, todayTzId, scoringOpts);
-        const dt = new Date(`${todayDate}T12:00:00Z`);
-        const jd = julianDayUt(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate(), 12, 0, 0);
-        const transits = computeTransits(
-          eph,
-          jd,
-          level1.natal.lagna?.signIndex ?? 0,
-          level1.natal.grahas.moon.signIndex,
-          level1.ashtakvarga?.bhinna,
-          level1.ashtakvarga?.prastara,
-          { ayanamsa: level1.natal.ayanamsa?.id ?? input.ayanamsa },
-        );
-        const mv = buildMonth(eph, digest, dt.getUTCFullYear(), dt.getUTCMonth() + 1, todayTzId, scoringOpts);
-        const peakDays = [...mv.days].sort((a, b) => b.dayScore - a.dayScore).slice(0, 3);
-        const cautionDays = [...mv.days].sort((a, b) => a.dayScore - b.dayScore).slice(0, 3);
-
         const fullPayload = {
           mode: 'full',
           profile: ephemeralProfile,
           level1Static: level1,
           level2Static: level2,
-          kp: computeKpChart(level1.natal, eph),
-          todayPayload: {
-            date: todayDate,
-            tzId: todayTzId,
-            dayView,
-            transits,
-            monthPeakSummary: {
-              peakDays,
-              cautionDays,
-              ingressCount: mv.ingressEvents?.length ?? 0,
-              ingressEvents: mv.ingressEvents ?? [],
-            },
-            activeDashas: activeDashasList,
-            extendedDashas: level2?.standard?.extendedDashas ?? null,
-          },
+          kp: level1.natal.lagna ? computeKpChart(level1.natal, eph) : null,
+          todayPayload: buildTodayPayload(ctx, eph, level1, todayDate, todayTzId, todayLat, todayLon),
         };
         setLru(kundliCache, cacheKey, fullPayload, 120);
         c.json(fullPayload);
@@ -402,7 +358,7 @@ export function registerPublicToolRoutes(router: AppRouter, ctx: ServerContext) 
 
       const natal = level1.natal;
       const moon = natal.grahas.moon;
-      const activeMaha = level1.dashas?.periods?.find(
+      const activeMaha = natal.lagna && level1.dashas?.periods?.find(
         (p: any) => todayDate >= p.startDateIso.slice(0, 10) && todayDate < p.endDateIso.slice(0, 10),
       );
       const activeAntar = activeMaha?.subPeriods?.find(
@@ -454,7 +410,7 @@ export function registerPublicToolRoutes(router: AppRouter, ctx: ServerContext) 
             ? { lord: activePratyantar.lord, startDate: activePratyantar.startDateIso.slice(0, 10), endDate: activePratyantar.endDateIso.slice(0, 10) }
             : null,
         },
-        mahadashaTimeline: (level1.dashas?.periods ?? []).slice(0, 9).map((p: any) => ({
+        mahadashaTimeline: (natal.lagna && level1.dashas?.periods || []).slice(0, 9).map((p: any) => ({
           lord: p.lord,
           startDate: p.startDateIso.slice(0, 10),
           endDate: p.endDateIso.slice(0, 10),

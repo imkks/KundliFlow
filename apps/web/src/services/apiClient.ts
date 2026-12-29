@@ -48,6 +48,8 @@ export interface TodayPayloadResponse {
     cautionDays: Array<{ date: string; dayScore: number; dayBand: string }>;
     ingressCount: number;
   };
+  transitReadings?: any[];
+  todayMoon?: any;
   activeDashas: any[];
   extendedDashas: any;
 }
@@ -348,7 +350,7 @@ export async function fetchTodaySky(
     const raw = localStorage.getItem(storageKey);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed?.cacheKey === cacheKey && parsed?.data) {
+      if (parsed?.cacheKey === cacheKey && parsed?.data?.dailyVersion === 2) {
         return parsed.data as TodayPayloadResponse;
       }
     }

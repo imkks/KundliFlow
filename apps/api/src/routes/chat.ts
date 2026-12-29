@@ -417,6 +417,14 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
 
     try {
       const body = c.body;
+      const dailyLocation = body.dailyLocation;
+      if (dailyLocation != null) {
+        const { lat, lon, tzId } = dailyLocation;
+        if (!Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lon) || Math.abs(lon) > 180 ||
+            typeof tzId !== 'string' || !tzId.trim()) return c.error('Invalid daily location', 400);
+        try { new Intl.DateTimeFormat('en', { timeZone: tzId }); }
+        catch { return c.error('Invalid daily time zone', 400); }
+      }
       const question = String(body.question ?? '').trim();
       if (!question) {
         c.error('Question is required', 400);
@@ -626,7 +634,7 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
         // 2) ONE cheap LLM router call for everything else (uses ANTHROPIC_ROUTER_MODEL / LLM_ROUTER_MODEL if set)
         const routerLlm = getRouterLlmClient ? getRouterLlmClient() : primaryLlm;
         // Resolve relative dates in the same zone used by EngineSession.getMuhurta.
-        const referenceDateIso = currentDateInTz(level1Data.natal?.time?.tzId, new Date(reqStartedAt));
+        const referenceDateIso = currentDateInTz(dailyLocation?.tzId ?? level1Data.natal?.time?.tzId, new Date(reqStartedAt));
         const historySnippet = storedHistory
           .slice(-4)
           .map((m) => `${m.role === 'user' ? 'U' : 'A'}: ${m.content.slice(0, 140)}`)
@@ -939,6 +947,7 @@ export function registerChatRoutes(router: AppRouter, ctx: ServerContext) {
             transits: liveTransits,
             avasthas: level1Data.avasthas ?? null,
             ephemeris: liveEphemeris,
+            dailyLocation: dailyLocation ? { lat: dailyLocation.lat, lon: dailyLocation.lon, tzId: dailyLocation.tzId } : undefined,
             journalEntries,
             lifeEvents,
           });

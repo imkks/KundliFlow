@@ -384,6 +384,9 @@ export function verifyComposedAnswer(
   const lowerQuestion = (options.userQuestion ?? '').toLowerCase();
 
   const skill = options.primarySkillId;
+  if (/\b(?:you(?:['’]ll| will| are likely to) (?:get married|marry|lose your job|be fired|be laid off)|(?:your )?(?:marriage|wedding|layoff) (?:is certain|will happen|will take place))\b/i.test(narrativeText)) {
+    errors.push('Explain the relationship or work theme without predicting a marriage or job loss.');
+  }
   const career = options.convergenceReports?.find((r) => r.assessment && r.skillId === skill);
   const selected = new Set(answer.timing.map((t) => t.windowId));
   if (career) {
@@ -488,7 +491,7 @@ export function verifyComposedAnswer(
       tw.endUtc !== match.endUtc.slice(0, 10)
     ) {
       errors.push(`Timing dates for "${tw.windowId}" were altered from window_scan output.`);
-    } else if (options.requestedRange && (tw.endUtc < options.requestedRange.from || tw.startUtc > options.requestedRange.to)) {
+    } else if (options.requestedRange && (tw.startUtc < options.requestedRange.from || tw.endUtc > options.requestedRange.to)) {
       errors.push(`Timing window "${tw.windowId}" falls outside the requested period.`);
     }
   }

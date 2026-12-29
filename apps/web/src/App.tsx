@@ -57,6 +57,7 @@ import {
   type MainTab,
   type ReadingDepth,
 } from './context/ReadingContext.tsx';
+import { cityClock, withDailyReading } from './utils/daily.ts';
 import { TodayTab } from './tabs/TodayTab.tsx';
 import { AskAiTab } from './tabs/AskAiTab.tsx';
 import { KundliTab } from './tabs/KundliTab.tsx';
@@ -113,6 +114,7 @@ import {
   deleteProfileOnServer,
   type AuthUser,
   type ServerProfileSummary,
+  type TodayPayloadResponse,
 } from './services/apiClient.ts';
 
 import {
@@ -663,6 +665,10 @@ const AppShell: React.FC<AppShellProps> = (props) => {
               })}
             </div>
 
+            <select className="lens-select" aria-label="Reading mode" value={depth}
+              onChange={event => setDepth(event.target.value as ReadingDepth)}>
+              {DEPTH_LEVELS.map(id => <option key={id} value={id}>{LENS_META[id].shortLabel}</option>)}
+            </select>
             <ThemeToggle />
 
             {isQuant && (
@@ -994,10 +1000,16 @@ export default function App() {
     appStore.setState((s) => ({ retryTick: updater(s.retryTick) }));
   const setServerLevel1 = (l: any) => appStore.setState({ serverLevel1: l });
   const setServerLevel2 = (l: any) => appStore.setState({ serverLevel2: l });
-  const setServerTransits = (t: any) => appStore.setState({ serverTransits: t });
-  const setDayView = (d: any) => appStore.setState({ dayView: d });
-  const setCurrentScore = (s: any) => appStore.setState({ currentScore: s });
-  const setMonthPeakSummary = (m: any) => appStore.setState({ monthPeakSummary: m });
+  const applyToday = (payload: TodayPayloadResponse) => {
+    const { hour } = cityClock(payload.tzId);
+    appStore.setState(prev => ({
+      dayView: payload.dayView,
+      currentScore: payload.dayView?.hourlyScores?.[hour] ?? null,
+      serverTransits: payload.transits,
+      monthPeakSummary: payload.monthPeakSummary ?? null,
+      serverLevel2: withDailyReading(prev.serverLevel2, payload),
+    }));
+  };
   const setAvakahada = (a: any) => appStore.setState({ avakahada: a });
   const setDashas = (d: any) => appStore.setState({ dashas: d });
   const setYoginiDashas = (y: any) => appStore.setState({ yoginiDashas: y });
@@ -1296,8 +1308,7 @@ export default function App() {
       setServerError(null);
       const forceRecompute = forceRecomputeRef.current;
       forceRecomputeRef.current = false;
-      const nowLocal = new Date();
-      const todayStr = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, '0')}-${String(nowLocal.getDate()).padStart(2, '0')}`;
+      const todayStr = cityClock(activeCity.tzId || tzId).date;
 
       try {
         if (!authUser) {
@@ -1337,11 +1348,7 @@ export default function App() {
           setAshtakvarga(l1.ashtakvarga ?? null);
           setChalit(l1.chalit ?? null);
           setShadbala(l1.shadbala ?? null);
-          setDayView(todayPayload.dayView);
-          setServerTransits(todayPayload.transits);
-          setMonthPeakSummary(todayPayload.monthPeakSummary ?? null);
-          const curHour = nowLocal.getHours();
-          setCurrentScore(todayPayload.dayView?.hourlyScores?.[curHour] || todayPayload.dayView?.hourlyScores?.[12] || null);
+          applyToday(todayPayload);
           return;
         }
 
@@ -1392,13 +1399,7 @@ export default function App() {
         );
         if (cancelled) return;
 
-        setDayView(todayPayload.dayView);
-        setServerTransits(todayPayload.transits);
-        setMonthPeakSummary(todayPayload.monthPeakSummary ?? null);
-        const curHour = nowLocal.getHours();
-        setCurrentScore(todayPayload.dayView?.hourlyScores?.[curHour] || todayPayload.dayView?.hourlyScores?.[12] || null);
-
-
+        applyToday(todayPayload);
       } catch (err: any) {
         if (!cancelled) {
           setServerError(err?.message ?? 'Could not connect to Astoraya API server.');
@@ -1414,12 +1415,25 @@ export default function App() {
     };
   }, [authChecked, savedProfile, selectedServerProfileId, authUser?.id, userName, birthDate, birthTime, cityName, lat, lon, tzId, timeCertainty, ayanamsa, retryTick]);
 
-  // Refresh ONLY /today when the user changes their current location city (never mutates birth profile!)
+  const [clock, setClock] = useState(() => new Date());
   useEffect(() => {
-    if (!natalChart) return;
+    const tick = () => setClock(new Date());
+    const timer = window.setInterval(tick, 60000);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, []);
+  const { date: todayStr, hour } = cityClock(activeCity.tzId || tzId, clock);
+  useEffect(() => {
+    if (dayView) appStore.setState({ currentScore: dayView.date === todayStr ? dayView.hourlyScores[hour] ?? null : null });
+  }, [dayView, todayStr, hour]);
+
+  // Refresh the sky on a local date or location change without rewriting the birth profile.
+  useEffect(() => {
+    if (!natalChart || loading) return;
     let cancelled = false;
-    const nowLocal = new Date();
-    const todayStr = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, '0')}-${String(nowLocal.getDate()).padStart(2, '0')}`;
     if (!backendProfileId) {
       fetchPublicKundliBundle(
         {
@@ -1442,11 +1456,7 @@ export default function App() {
       )
         .then((res) => {
           if (cancelled) return;
-          setDayView(res.todayPayload.dayView);
-          setServerTransits(res.todayPayload.transits);
-          setMonthPeakSummary(res.todayPayload.monthPeakSummary ?? null);
-          const curHour = nowLocal.getHours();
-          setCurrentScore(res.todayPayload.dayView?.hourlyScores?.[curHour] || res.todayPayload.dayView?.hourlyScores?.[12] || null);
+          applyToday(res.todayPayload);
         })
         .catch(() => {});
       return () => {
@@ -1456,17 +1466,13 @@ export default function App() {
     fetchTodaySky(backendProfileId, todayStr, activeCity.tzId || tzId, activeCity.lat, activeCity.lon)
       .then((todayPayload) => {
         if (cancelled) return;
-        setDayView(todayPayload.dayView);
-        setServerTransits(todayPayload.transits);
-        setMonthPeakSummary(todayPayload.monthPeakSummary ?? null);
-        const curHour = nowLocal.getHours();
-        setCurrentScore(todayPayload.dayView?.hourlyScores?.[curHour] || todayPayload.dayView?.hourlyScores?.[12] || null);
+        applyToday(todayPayload);
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [activeCity.name, activeCity.lat, activeCity.lon, activeCity.tzId]);
+  }, [activeCity.name, activeCity.lat, activeCity.lon, activeCity.tzId, todayStr]);
 
   const d1Placements: ChartPlacement[] = useMemo(() => {
     if (!natalChart || !natalChart.lagna) return [];

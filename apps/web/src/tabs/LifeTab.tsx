@@ -10,12 +10,15 @@ import './life.css';
 interface Chart { profileId: string | null; natal: NatalChart }
 interface Props extends Chart { dashas: VimshottariDashaTree | null; onEdit: () => void }
 
-function useReadings(chart: Chart | undefined, scale: Scale, year: number) {
+const topics = { all: 'Overview', career: 'Career', relationships: 'Relationships', wealth: 'Money' };
+type Topic = keyof typeof topics;
+
+function useReadings(chart: Chart | undefined, scale: Scale, year: number, topic: Topic) {
   const [retry, setRetry] = useState(0);
   const id = chart?.profileId;
   const natal = chart?.natal;
   const cache = useMemo(() => new Map<string, Group>(), [id, natal]);
-  const key = scale + '-' + year;
+  const key = scale + '-' + year + '-' + topic;
   const [result, setResult] = useState<{ cache: typeof cache; key: string; data?: Group }>();
   useEffect(() => {
     if (!natal || cache.has(key)) return;
@@ -24,7 +27,9 @@ function useReadings(chart: Chart | undefined, scale: Scale, year: number) {
       const { time, ayanamsa, place } = natal;
       const endpoint = id ? '/api/profiles/' + encodeURIComponent(id) + '/life' : '/api/public/life';
       try {
-        const res = await fetch(API_BASE_URL + endpoint + '?scale=' + scale + '&year=' + year, {
+        const params = new URLSearchParams({ scale, year: String(year) });
+        if (topic !== 'all') params.set('topic', topic);
+        const res = await fetch(API_BASE_URL + endpoint + '?' + params, {
           signal: abort.signal,
           ...(id ? { headers: authHeaders() } : {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -45,7 +50,7 @@ function useReadings(chart: Chart | undefined, scale: Scale, year: number) {
       }
     }, 180);
     return () => { clearTimeout(timer); abort.abort(); };
-  }, [id, natal, scale, year, cache, key, retry]);
+  }, [id, natal, scale, year, topic, cache, key, retry]);
   const failed = result?.cache === cache && result.key === key && !result.data;
   return { group: cache.get(key), failed, reload: () => { cache.delete(key); setResult(undefined); setRetry(n => n + 1); } };
 }
@@ -69,7 +74,8 @@ function StarView({ range, start, chart, edit }: { range: Bounds; start: number;
   const focusStar = () => requestAnimationFrame(() => path.current?.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus({ preventScroll: true }));
   const scale = scales[level]!;
   const { points, heading, stars, index, selected, requestYear } = starGroup(scale, focus, range, width);
-  const { group, failed, reload } = useReadings(chart, scale, requestYear);
+  const [topic, setTopic] = useState<Topic>('all');
+  const { group, failed, reload } = useReadings(chart, scale, requestYear, topic);
   const reading = chart ? group?.stars.find(s => s.key === selected.key) : example(scale, requestYear, selected.key);
   const limited = Boolean(edit || group?.limited);
   const zoom = (by: number) => setLevel(l => Math.min(2, Math.max(0, l + by)));
@@ -187,12 +193,21 @@ function StarView({ range, start, chart, edit }: { range: Bounds; start: number;
         </div>
       </div>
     </div>
+    {chart && <div className="ls-topics" role="group" aria-label="Focus your reading">
+      {(Object.keys(topics) as Topic[]).map(id => <button key={id} type="button"
+        aria-pressed={topic === id} onClick={() => setTopic(id)}>{topics[id]}</button>)}
+    </div>}
     <div className="ls-reading">
       <div className="ls-copy" aria-live="polite">
         <div className="ls-label">{selected.period}{reading && '  ·  ' + reading.area}</div>
         {reading ? <><h2>{reading.title}</h2><p>{reading.text}</p></>
           : failed || group ? <p>Reading unavailable. <button type="button" onClick={reload}>Try again</button></p>
           : <p role="status">Reading this period…</p>}
+        {topic !== 'all' && <details className="ls-method">
+          <summary>Why this period?</summary>
+          {scale === 'decades' ? 'Subperiods' : 'Shorter subperiods'} are compared within this {scale.slice(0, -1)}.
+          Dates appear when a period’s ruling planet occupies or rules a house linked to your topic. The longest matching period is shown. The timing of real events may differ.
+        </details>}
       </div>
       <div className="ls-actions">
         {level < 2 && <button type="button" className="ls-primary" onClick={() => zoom(1)}>

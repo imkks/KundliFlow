@@ -46,12 +46,19 @@ export function registerReadingRoutes(router: AppRouter, ctx: ServerContext) {
     try {
       const body = c.body;
       const level: DetailLevel = body.level ?? 'standard';
+      const limited = { limited: true, houses: [], planets: [], findingsCount: 0 };
       if (body.profileId) {
         const snap = appDb.getSnapshot(String(body.profileId));
+        if (snap && (!snap.level1.natal.lagna || snap.level1.natal.time.timeCertainty === 'unknown')) {
+          return c.json(limited);
+        }
         if (snap?.level2?.[level]) {
           c.json({ cached: true, ...snap.level2[level], findingsCount: snap.level2.findingsCount });
           return;
         }
+      }
+      if (body.natal && (!body.natal.lagna || body.natal.time?.timeCertainty === 'unknown')) {
+        return c.json(limited);
       }
       const input: ChartWorkspaceInput = {
         natal: body.natal,

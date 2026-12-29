@@ -224,7 +224,7 @@ export function buildChartOrientationCard(
   const satTr = ws.getFact('transit.saturn');
   const sadeSati = ws.getFact('transit.sade_sati');
 
-  const liveParts: string[] = [`Today: ${referenceDateIso} (${engineSession?.natal.time.tzId ?? 'UTC'})`];
+  const liveParts: string[] = [`Today: ${referenceDateIso} (${engineSession?.dailyLocation?.tzId ?? engineSession?.natal.time.tzId ?? 'UTC'})`];
   seededCorpusLines.push(liveParts[0]!);
   for (const [period, level] of [[maha, 'MD'], [antar, 'AD'], [praty, 'PD']] as const) {
     if (!period) continue;
@@ -934,14 +934,26 @@ export async function buildForwardTimeline(
     const endMs = Date.parse(`${toIso}T12:00:00Z`);
     const totalDays = Math.round((endMs - startMs) / 86400000) + 1;
     const bucketCount = Math.min(totalDays, totalDays <= 15 ? 3 : 4);
-    let prevAdKey = '';
+    const boundaries = new Set<string>();
     for (let i = 0; i < bucketCount; i++) {
-      const wStartOffset = Math.floor((i * totalDays) / bucketCount);
-      const wEndOffset = Math.floor(((i + 1) * totalDays) / bucketCount) - 1;
-      const wStart = addDaysIso(fromIso, wStartOffset);
-      const wEnd = i === bucketCount - 1 ? toIso : addDaysIso(fromIso, wEndOffset);
-      const mid = midpointIso(wStart, wEnd);
-      const active = findDashaAtDate(mid);
+      boundaries.add(addDaysIso(fromIso, Math.floor((i * totalDays) / bucketCount)));
+    }
+    // A short request can still straddle a subperiod change.
+    for (const m of vim.periods) {
+      if (m.endDateIso <= fromIso || m.startDateIso > toIso) continue;
+      for (const a of m.subPeriods ?? []) {
+        if (a.endDateIso <= fromIso || a.startDateIso > toIso) continue;
+        for (const p of [a, ...(a.subPeriods ?? [])]) {
+          if (p.startDateIso > fromIso && p.startDateIso <= toIso) boundaries.add(p.startDateIso);
+        }
+      }
+    }
+    let prevAdKey = '';
+    let previousMaha: PlanetId | undefined;
+    const starts = [...boundaries].sort();
+    for (const [i, wStart] of starts.entries()) {
+      const wEnd = starts[i + 1] ? addDaysIso(starts[i + 1]!, -1) : toIso;
+      const active = findDashaAtDate(wStart);
       if (!active) continue;
       const adKey = `${active.mahaLord}-${active.antarLord}`;
       const isAdTransition = prevAdKey !== '' && prevAdKey !== adKey;
@@ -957,9 +969,10 @@ export async function buildForwardTimeline(
         level: 4,
         isCurrent: wStart <= refIso && wEnd >= refIso,
         isAdTransition,
-        isMdTransition: false,
+        isMdTransition: !!previousMaha && previousMaha !== active.mahaLord,
         hasIngress: ing,
       });
+      previousMaha = active.mahaLord;
     }
   } else if (spec.granularity === 'ad_macro') {
     // Multi-year macro zoom: slice strictly by Level-2 Antardasha / Mahadasha chapters (skipping noisy Level-3 PDs)
@@ -1060,42 +1073,24 @@ export async function buildForwardTimeline(
       }
     }
 
-    // If a quarter/half_year span falls inside 1–2 long PDs, subdivide into 3–4 sharp tactical arcs inside [fromIso, toIso]
-    if (spec.granularity === 'pd_tactical' && slices.length > 0 && slices.length < 3) {
-      const startMs = Date.parse(`${fromIso}T12:00:00Z`);
-      const endMs = Date.parse(`${toIso}T12:00:00Z`);
-      const totalDays = Math.max(30, Math.round((endMs - startMs) / 86400000));
-      const subCount = spec.horizon === 'quarter' ? 3 : 4;
-      const subdivided: RawSlice[] = [];
-      let prevSubAdKey = '';
-      for (let i = 0; i < subCount; i++) {
-        const wStartOffset = Math.floor((i * totalDays) / subCount);
-        const wEndOffset = i === subCount - 1 ? totalDays : Math.max(wStartOffset + 1, Math.floor(((i + 1) * totalDays) / subCount) - 1);
-        const wStart = addDaysIso(fromIso, wStartOffset);
-        const wEnd = i === subCount - 1 ? toIso : addDaysIso(fromIso, wEndOffset);
-        const mid = midpointIso(wStart, wEnd);
-        const active = findDashaAtDate(mid);
-        if (!active) continue;
-        const adKey = `${active.mahaLord}-${active.antarLord}`;
-        const isAdTransition = prevSubAdKey !== '' && prevSubAdKey !== adKey;
-        prevSubAdKey = adKey;
-        const ing = ingresses.find((ig) => ig.dateIso >= wStart && ig.dateIso <= wEnd) ?? null;
-        subdivided.push({
-          id: `timeline.${domainSkillId}.tac.${wStart}`,
-          startUtc: wStart,
-          endUtc: wEnd,
-          mahaLord: active.mahaLord,
-          antarLord: active.antarLord,
-          pratyantarLord: active.pratyantarLord,
-          level: 3,
-          isCurrent: wStart <= refIso && wEnd >= refIso,
-          isAdTransition,
-          isMdTransition: false,
-          hasIngress: ing,
+    // Subdivide within real periods so an entire phase always has the stated lords.
+    if (spec.granularity === 'pd_tactical' && slices.length < 3) {
+      const count = spec.horizon === 'quarter' ? 3 : 4;
+      while (slices.length && slices.length < count) {
+        const days = slices.map(s => (Date.parse(s.endUtc) - Date.parse(s.startUtc)) / 86400000 + 1);
+        const longest = Math.max(...days);
+        if (longest < 2) break;
+        const index = days.indexOf(longest);
+        const original = slices[index]!;
+        const split = addDaysIso(original.startUtc, Math.floor(longest / 2));
+        const part = (startUtc: string, endUtc: string): RawSlice => ({
+          ...original, startUtc, endUtc, id: 'timeline.' + domainSkillId + '.tac.' + startUtc,
+          isCurrent: startUtc <= refIso && refIso <= endUtc,
+          isAdTransition: startUtc === original.startUtc && original.isAdTransition,
+          isMdTransition: startUtc === original.startUtc && original.isMdTransition,
+          hasIngress: ingresses.find(ig => ig.dateIso >= startUtc && ig.dateIso <= endUtc) ?? null,
         });
-      }
-      if (subdivided.length >= 3) {
-        slices.splice(0, slices.length, ...subdivided);
+        slices.splice(index, 1, part(original.startUtc, addDaysIso(split, -1)), part(split, original.endUtc));
       }
     }
   }
@@ -1154,7 +1149,7 @@ export async function buildForwardTimeline(
     // Cross-system dasha convergence at slice midpoint
     const activeLord = s.pratyantarLord ?? s.antarLord;
     // Periods share boundaries. At a transition, the new lord owns the day.
-    const spansMid = (start: string, end: string) => start <= mid && (opts.careerBasis ? end > mid : end >= mid);
+    const spansMid = (start: string, end: string) => start <= mid && end > mid;
     const yogMatch = yoginiPeriods.find((y) => spansMid(y.startDateIso, y.endDateIso) && (y.lord === activeLord || y.lord === s.antarLord));
     const charaMatch = charaPeriods.find(
       (c) => spansMid(c.startDateIso, c.endDateIso) && targetHouseSet.has(houseFromSign(c.signIndex, lagnaIdx)),
@@ -1420,9 +1415,9 @@ export async function buildForwardTimeline(
       const dayView = await engineSession.getMuhurta(fromIso);
       const bestFlow = dayView.flowingWindows[0]
         ? `flow ${dayView.flowingWindows[0].startHour}-${dayView.flowingWindows[0].endHour}`
-        : 'steady day';
+        : 'no clear flowing hour';
       parts.push(
-        `Anchor Day ${fromIso} (${natal.time.tzId}): ${dayView.dayBandLabel} (score ${Math.round(dayView.wakingMeanScore)}), ${dayView.panchang.tithi.name} / ${dayView.panchang.yoga.name} (${dayView.panchang.wara.name}), Rahu Kalam ${dayView.rahuKalam.start}-${dayView.rahuKalam.end}, ${bestFlow}`,
+        `Anchor Day ${fromIso} (${dayView.tzId ?? natal.time.tzId}): ${dayView.dayBandLabel} (score ${dayView.wakingMeanScore.toFixed(1)}), ${dayView.panchang.tithi.name} / ${dayView.panchang.yoga.name} (${dayView.panchang.wara.name}), Rahu Kalam ${dayView.rahuKalam.start}-${dayView.rahuKalam.end}, ${bestFlow}`,
       );
     } catch {
       // Muhurta fallback

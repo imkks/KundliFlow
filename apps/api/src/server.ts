@@ -317,6 +317,16 @@ export function createApiRequestHandler(opts?: { dbPath?: string; kbDbPath?: str
       );
     }
 
+    if (!level1.natal.lagna || level1.natal.time.timeCertainty === 'unknown') {
+      // A sample clock time cannot establish houses or personal timing.
+      const limited = {
+        limited: true, houses: [], planets: [], dashas: [], yogas: [],
+        overview: { currentChapter: 'Add a birth time to read personal periods.' },
+        transits: { planets: [] }, extendedDashas: null,
+      };
+      return { level1, level2: { findingsCount: 0, simple: limited, standard: limited, detailed: limited } };
+    }
+
     const referenceDateIso = currentDateInTz(level1.natal.time.tzId);
     const ws = buildChartWorkspace({
       natal: level1.natal,

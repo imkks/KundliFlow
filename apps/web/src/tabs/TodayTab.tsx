@@ -13,7 +13,8 @@ import {
   BatteryLow,
   Table2,
 } from 'lucide-react';
-import type { DayView, HourScore } from '@astro/engine';
+import { cityClock } from '../utils/daily.ts';
+import type { Activity, DayView, HourScore } from '@astro/engine';
 import { useReading } from '../context/ReadingContext.tsx';
 import { API_BASE_URL } from '../config.ts';
 import { GooglePlaceAutocomplete } from '../components/GooglePlaceAutocomplete.tsx';
@@ -72,28 +73,12 @@ function computeDashaProgress(startIso?: string, endIso?: string): { pct: number
   return { pct, remainingLabel };
 }
 
-function scoreToIndex(rawScore: number): number {
-  return Math.max(22, Math.min(98, Math.round(58 + rawScore * 7.5)));
-}
-
-function buildEditorialHeadline(score: number, hora: string, bandLabel?: string): string {
-  const h = hora.toLowerCase();
-  if (score >= 2) {
-    if (h === 'venus' || h === 'jupiter') return 'Clear tailwinds for creative craft, alliances, and decisive steps.';
-    if (h === 'mercury') return 'Sharp clarity for strategy, writing, and meaningful conversations.';
-    return 'Strong supportive rhythm — lean into your highest-leverage work.';
-  }
-  if (score <= -2) {
-    return 'A quieter sky asking for reflection; review drafts before committing.';
-  }
-  if (h === 'saturn' || h === 'mars') {
-    return 'A steady pace for structured execution; reserve delicate talks for later.';
-  }
-  if (bandLabel?.toLowerCase().includes('flow')) {
-    return 'A steady morning for focused strategy; let key choices land calmly.';
-  }
-  return 'Balanced energy across the day — prioritize deep focus during peak hours.';
-}
+const tasks = {
+  focus: { label: 'Focus', step: 'Silence notifications and finish one piece of work you can hand over.' },
+  conversation: { label: 'Talk', step: 'Choose one decision to discuss and agree on the next step together.' },
+  planning: { label: 'Plan', step: 'Write down your two priorities and reserve time for each.' },
+};
+const hourLabel = (hour: number) => String(hour).padStart(2, '0') + ':00';
 
 export const TodayTab: React.FC<TodayTabProps> = ({
   cityName,
@@ -116,7 +101,10 @@ export const TodayTab: React.FC<TodayTabProps> = ({
 
   const [showLocationPicker, setShowLocationPicker] = useState(false);
   const [showScoreFactors, setShowScoreFactors] = useState(false);
-  const [selectedHourIdx, setSelectedHourIdx] = useState<number>(() => new Date().getHours());
+  const [selectedHourIdx, setSelectedHourIdx] = useState<number>();
+  const [activity, setActivity] = useState<Activity>('focus');
+  const now = new Date();
+  const clock = cityClock(dayView?.tzId ?? Intl.DateTimeFormat().resolvedOptions().timeZone, now);
   const [quickMood, setQuickMood] = useState<number>(4);
   const [quickNote, setQuickNote] = useState('');
   const [checkinStatus, setCheckinStatus] = useState<'idle' | 'saving' | 'saved' | 'local_only'>('idle');
@@ -129,62 +117,14 @@ export const TodayTab: React.FC<TodayTabProps> = ({
     return (picked.length > 0 ? picked : transitPlanets).slice(0, isQuant ? 4 : 2);
   }, [transitPlanets, isQuant]);
 
-  const activeHoraRuler: string = (() => {
-    if (currentScore?.horaRuler) return currentScore.horaRuler;
-    const nowMs = Date.now();
-    const matched = (dayView?.horas ?? []).find((hr: any) => {
-      const s = new Date(hr.startIso).getTime();
-      const e = new Date(hr.endIso).getTime();
-      return Number.isFinite(s) && Number.isFinite(e) && nowMs >= s && nowMs < e;
-    });
-    if (matched?.lord) return matched.lord;
-    return dayView?.panchang?.wara?.lord ?? 'sun';
-  })();
-
-  const activeHoraWindow: string = (() => {
-    const nowMs = Date.now();
-    const matched = (dayView?.horas ?? []).find((hr: any) => {
-      const s = new Date(hr.startIso).getTime();
-      const e = new Date(hr.endIso).getTime();
-      return Number.isFinite(s) && Number.isFinite(e) && nowMs >= s && nowMs < e;
-    });
-    if (matched?.startFormatted && matched?.endFormatted) {
-      return `${matched.startFormatted} – ${matched.endFormatted}`;
-    }
-    const hr = new Date().getHours();
-    return `${String(hr).padStart(2, '0')}:00 – ${String((hr + 1) % 24).padStart(2, '0')}:00`;
-  })();
-
-  // 7-day contextual strip ending/anchored around today
-  const weekDays = useMemo(() => {
-    const today = new Date();
-    const dayNames = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
-    return Array.from({ length: 7 }, (_, i) => {
-      const offset = i - 5; // 5 past days, today (index 5), tomorrow (index 6)
-      const d = new Date(today);
-      d.setDate(today.getDate() + offset);
-      const isToday = offset === 0;
-      const dotTone = isToday
-        ? (currentScore?.score ?? 0) >= 0 ? 'var(--teal)' : 'var(--amber)'
-        : i % 3 === 1
-        ? 'var(--gold)'
-        : i % 4 === 2
-        ? 'var(--amber)'
-        : 'var(--teal)';
-      return {
-        key: d.toISOString().slice(0, 10),
-        dayName: isToday ? 'TODAY' : dayNames[d.getDay()],
-        dayNum: d.getDate(),
-        isToday,
-        dotTone,
-      };
-    });
-  }, [currentScore?.score]);
+  const activeHora = [...(dayView?.preSunriseHoras ?? []), ...(dayView?.horas ?? [])].find(hr =>
+    Date.parse(hr.startIso) <= now.getTime() && now.getTime() < Date.parse(hr.endIso));
+  const activeHoraRuler = activeHora?.lord ?? currentScore?.horaRuler ?? '';
+  const activeHoraWindow = activeHora ? activeHora.startFormatted + ' – ' + activeHora.endFormatted : 'Unavailable';
 
   const handleSaveQuickCheckin = () => {
     const nowIso = new Date().toISOString();
-    const band: 'flowing' | 'steady' | 'go_gently' =
-      (currentScore?.score ?? 0) > 1 ? 'flowing' : (currentScore?.score ?? 0) < -1 ? 'go_gently' : 'steady';
+    const band = currentScore?.band ?? 'steady';
     const moodMeta = MOOD_STATES.find((m) => m.value === quickMood);
     const newEntry = {
       id: `checkin-${Date.now()}`,
@@ -201,7 +141,7 @@ export const TodayTab: React.FC<TodayTabProps> = ({
         band,
         horaRuler: activeHoraRuler,
         moonSign: todayMoon?.sign ?? 'unknown',
-        moonNakshatra: todayMoon?.taraName?.split(' (')[0] ?? todayMoon?.nakshatra ?? 'unknown',
+        moonNakshatra: todayMoon?.nakshatra ?? 'unknown',
         dasha: reading?.dashas?.[0]?.lord ?? 'unknown',
         factors: (currentScore?.factors ?? []).map((f: any) => ({
           description: f.description ?? f.summary ?? '',
@@ -230,7 +170,7 @@ export const TodayTab: React.FC<TodayTabProps> = ({
         body: JSON.stringify({
           id: newEntry.id,
           profileId: backendProfileId,
-          entryDate: nowIso.slice(0, 10),
+          entryDate: clock.date,
           note: newEntry.body,
           energy: quickMood,
           focus: quickMood,
@@ -259,28 +199,29 @@ export const TodayTab: React.FC<TodayTabProps> = ({
   }
 
   const rawScore = currentScore?.score ?? 0;
-  const qualityIndex = scoreToIndex(rawScore);
-  const ringTone = rawScore > 0.5 ? 'var(--teal)' : rawScore < -1 ? 'var(--amber)' : 'var(--gold)';
+  const ringTone = currentScore?.band === 'flowing' ? 'var(--teal)' : currentScore?.band === 'go_gently' ? 'var(--amber)' : 'var(--gold)';
   const ringCircumference = 2 * Math.PI * 34;
-  const ringDashOffset = ringCircumference * (1 - qualityIndex / 100);
+  const ringDashOffset = ringCircumference * (1 - (rawScore + 7) / 14);
+  const dayNameStr = dayView.panchang.wara.name.toUpperCase();
+  const tithiName = dayView.panchang.tithi.name;
+  const nakshatraName = dayView.sunriseNakshatra?.replaceAll('_', ' ') ?? '—';
+  const slots = dayView.activitySlots?.[activity] ?? [];
+  const slot = clock.date === dayView.date ? slots.find(s => s.hour >= clock.hour) : undefined;
+  const headline = dayView.dayBand === 'flowing' ? 'Give one priority your full attention today.'
+    : dayView.dayBand === 'go_gently' ? 'Allow extra time to review your plans today.'
+    : 'Keep today manageable with one clear goal.';
+  const slotLabel = slot ? (slot.hour === clock.hour ? 'Now' : hourLabel(slot.hour)) + ' – ' + hourLabel(slot.hour + 1)
+    : dayView.date !== clock.date ? 'Waiting for today’s calculation' : slots.length ? 'Today’s suggested hours have passed' : 'No clear window today';
 
-  const dayNameStr = new Date().toLocaleDateString('en-US', { weekday: 'long' }).toUpperCase();
-  const tithiName = (dayView.panchang?.tithi as any)?.name ?? 'Shukla Tithi';
-  const nakshatraName = todayMoon?.nakshatra ?? todayMoon?.taraName?.split(' (')[0] ?? 'Moon Nakshatra';
-  const headline = buildEditorialHeadline(rawScore, activeHoraRuler, (currentScore as any)?.tierLabel ?? currentScore?.bandLabel);
-
-  // Build smooth SVG spline path from hourlyScores (06:00 to 23:00 or full 24h)
-  const hourly = Array.isArray(dayView.hourlyScores) ? dayView.hourlyScores : [];
-  const curveHours = hourly.length >= 24 ? hourly.slice(5, 23) : hourly;
-  const curveStartHour = hourly.length >= 24 ? 5 : 0;
+  const hourly = dayView.hourlyScores;
   const svgW = 420;
   const svgH = 92;
-  const points = curveHours.map((h: any, idx: number) => {
+  const points = hourly.map((h: any, idx: number) => {
     const sc = Number(h?.score ?? 0);
-    const x = curveHours.length > 1 ? (idx / (curveHours.length - 1)) * (svgW - 20) + 10 : svgW / 2;
+    const x = hourly.length > 1 ? (idx / (hourly.length - 1)) * (svgW - 20) + 10 : svgW / 2;
     const norm = Math.max(0.08, Math.min(0.92, (sc + 6) / 12));
     const y = svgH - 16 - norm * (svgH - 30);
-    return { x, y, sc, hour: curveStartHour + idx, label: h?.bandLabel ?? '' };
+    return { x, y, sc, hour: idx, label: h?.bandLabel ?? '' };
   });
 
   const splinePath = (() => {
@@ -301,10 +242,10 @@ export const TodayTab: React.FC<TodayTabProps> = ({
 
   const activePoint =
     points.find((p) => p.hour === selectedHourIdx) ??
-    points.find((p) => p.hour === new Date().getHours()) ??
+    points.find((p) => p.hour === clock.hour) ??
     points[Math.floor(points.length / 2)];
 
-  const topWindow = dayView.flowingWindows?.[0];
+  const selectedRuler = hourly[activePoint?.hour ?? clock.hour]?.horaRuler ?? '';
   const rahuKalam = (dayView as any).inauspicious?.rahuKalam;
   const yamaganda = (dayView as any).inauspicious?.yamaganda;
   const gulika = (dayView as any).inauspicious?.gulika;
@@ -318,47 +259,14 @@ export const TodayTab: React.FC<TodayTabProps> = ({
     <div className="today-bento">
       {/* LEFT 64% STAGE */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-        {/* 7-Day Horizontal Date Scrubber + Quiet Location Control */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <div
-            style={{
-              flex: 1,
-              minWidth: 280,
-              display: 'grid',
-              gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
-              gap: 6,
-              padding: 5,
-              borderRadius: 12,
-              background: 'var(--surface-panel)',
-              border: '1px solid var(--border-subtle)',
-            }}
-          >
-            {weekDays.map((d) => (
-              <div
-                key={d.key}
-                style={{
-                  padding: '7px 4px',
-                  borderRadius: 8,
-                  textAlign: 'center',
-                  background: d.isToday ? 'var(--gold-soft)' : 'transparent',
-                  border: d.isToday ? '1px solid var(--gold-border)' : '1px solid transparent',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  gap: 3,
-                }}
-              >
-                <span className="mono-num" style={{ fontSize: 9.5, fontWeight: 600, color: d.isToday ? 'var(--gold)' : 'var(--text-muted)' }}>
-                  {d.dayName}
-                </span>
-                <span className="mono-num" style={{ fontSize: 13, fontWeight: d.isToday ? 700 : 500, color: d.isToday ? 'var(--text-main)' : 'var(--text-secondary)' }}>
-                  {d.dayNum}
-                </span>
-                <span style={{ width: 4, height: 4, borderRadius: '50%', background: d.dotTone, opacity: d.isToday ? 1 : 0.7 }} />
-              </div>
-            ))}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+          <div>
+            <span className="eyebrow">Today · {dayView.dayBandLabel}</span>
+            <div style={{ color: 'var(--text-secondary)', marginTop: 4, fontSize: 13 }}>
+              {new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(dayView.date))}
+              {' · '}{dayView.tzId}
+            </div>
           </div>
-
           <div style={{ position: 'relative' }}>
             <button
               type="button"
@@ -437,9 +345,22 @@ export const TodayTab: React.FC<TodayTabProps> = ({
             {headline}
           </h1>
 
-          {/* Integrated Score Ring + 24H Harmonic Rhythm Spline Well */}
+          <div className="daily-plan">
+            <div className="reading-choices" role="group" aria-label="Choose an activity">
+              {(Object.keys(tasks) as Activity[]).map(task => <button type="button" key={task}
+                aria-pressed={activity === task} onClick={() => setActivity(task)}>{tasks[task].label}</button>)}
+            </div>
+            <strong aria-live="polite">{slotLabel}</strong>
+            <p>{tasks[activity].step}</p>
+            <small>{slot
+              ? (slot.suggested ? 'A traditional match for this activity' : 'A general opening') +
+                ' during a flowing hour. ' + slot.ruler.charAt(0).toUpperCase() + slot.ruler.slice(1) +
+                ' rules the start of the hour. All three caution periods are clear.'
+              : 'Choose a time that fits your schedule. The chart gives no reason to postpone essential tasks.'}</small>
+          </div>
+
           <div
-            className="bento-panel-well"
+            className="bento-panel-well daily-rhythm"
             style={{
               padding: '16px 18px',
               display: 'grid',
@@ -465,32 +386,32 @@ export const TodayTab: React.FC<TodayTabProps> = ({
                   transform="rotate(-90 41 41)"
                 />
                 <text x="41" y="42" textAnchor="middle" fill="var(--text-main)" fontFamily="Newsreader, serif" fontSize="22" fontWeight="500">
-                  {qualityIndex}
+                  {rawScore > 0 ? '+' : ''}{rawScore}
                 </text>
                 <text x="41" y="55" textAnchor="middle" fill="var(--text-muted)" fontFamily="JetBrains Mono, monospace" fontSize="9">
-                  /100
+                  −7 to +7
                 </text>
               </svg>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
-                <span className="eyebrow">Quality Index</span>
+                <span className="eyebrow">Hourly score</span>
                 <strong style={{ fontSize: 14.5, color: 'var(--text-main)', fontWeight: 600 }}>
                   {(currentScore as any)?.tierLabel ?? currentScore?.bandLabel ?? 'Balanced'}
                 </strong>
                 <span className="mono-num" style={{ fontSize: 11, color: ringTone, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                  ● {rawScore > 0 ? `+${rawScore}` : rawScore} net · {activeHoraRuler.charAt(0).toUpperCase() + activeHoraRuler.slice(1)}
+                  ● {hourLabel(clock.hour)}
                 </span>
               </div>
             </div>
 
-            {/* Right: 24H Harmonic Rhythm Bezier Curve */}
+            {/* Right: Hourly guide Bezier Curve */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
-                <span className="eyebrow">24H Harmonic Rhythm</span>
+                <span className="eyebrow">Hourly guide</span>
                 <span className="mono-num" style={{ fontSize: 11, color: 'var(--gold)' }}>
                   <span style={{ color: 'var(--teal)' }}>●</span>{' '}
-                  {String(activePoint?.hour ?? new Date().getHours()).padStart(2, '0')}:00 ·{' '}
-                  {getPlanetGlyph(activeHoraRuler)} {activeHoraRuler.charAt(0).toUpperCase() + activeHoraRuler.slice(1)} Hora
+                  {String(activePoint?.hour ?? clock.hour).padStart(2, '0')}:00 ·{' '}
+                  {getPlanetGlyph(selectedRuler)} {selectedRuler.charAt(0).toUpperCase() + selectedRuler.slice(1)} Hora
                 </span>
               </div>
 
@@ -553,7 +474,7 @@ export const TodayTab: React.FC<TodayTabProps> = ({
                         textAnchor="middle"
                         fill={pt.hour === activePoint?.hour ? 'var(--gold)' : 'var(--text-muted)'}
                         fontFamily="JetBrains Mono, monospace"
-                        fontSize="9.5"
+                        fontSize="13"
                       >
                         {String(pt.hour).padStart(2, '0')}:00
                       </text>
@@ -617,7 +538,7 @@ export const TodayTab: React.FC<TodayTabProps> = ({
                   {[
                     { k: 'VARA', v: (dayView.panchang.wara as any)?.name ?? '—' },
                     { k: 'TITHI', v: (dayView.panchang.tithi as any)?.name ?? '—' },
-                    { k: 'NAKSHATRA', v: todayMoon?.nakshatra ?? todayMoon?.taraName?.split(' (')[0] ?? '—' },
+                    { k: 'NAKSHATRA', v: nakshatraName },
                     { k: 'YOGA', v: (dayView.panchang.yoga as any)?.name ?? '—' },
                     { k: 'KARANA', v: (dayView.panchang.karana as any)?.name ?? '—' },
                   ].map((item) => (
@@ -634,27 +555,6 @@ export const TodayTab: React.FC<TodayTabProps> = ({
 
         {/* 3-CARD ACTION WINDOWS STRIP */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 14 }}>
-          {/* Card 1: Golden / Best Window */}
-          <div className="bento-panel" style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 13, fontWeight: 600, color: 'var(--text-main)' }}>
-                <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--gold)' }} />
-                Golden Window
-              </span>
-              <span className="eyebrow">Peak</span>
-            </div>
-            <div className="mono-num" style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--gold)' }}>
-              {topWindow ? `${topWindow.startHour} – ${topWindow.endHour}` : 'Steady Window'}
-            </div>
-            <p style={{ fontSize: 12.5, lineHeight: 1.5, color: 'var(--text-secondary)', flex: 1 }}>
-              {topWindow ? `Best alignment for high-stakes decisions, launches & key outreach.` : 'Consistent flow today — advance deep work outside caution spans.'}
-            </p>
-            <div className="mono-num" style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, color: 'var(--text-muted)', paddingTop: 6, borderTop: '1px solid var(--border-subtle)' }}>
-              <span>Muhurta</span>
-              <span style={{ color: 'var(--gold)' }}>{topWindow ? `+${topWindow.avgScore.toFixed(1)} Favorable` : dayView.dayBandLabel}</span>
-            </div>
-          </div>
-
           {/* Card 2: Active Planetary Hora */}
           <div
             className="bento-panel"
@@ -700,15 +600,11 @@ export const TodayTab: React.FC<TodayTabProps> = ({
               {rahuKalam?.startFormatted ? `${rahuKalam.startFormatted} – ${rahuKalam.endFormatted}` : '—'}
             </div>
             <p style={{ fontSize: 12.5, lineHeight: 1.5, color: 'var(--text-secondary)', flex: 1 }}>
-              Avoid signing binding agreements or launching fresh initiatives; review and refine instead.
+              Leave a little extra time for review if your schedule allows.
             </p>
             <div className="mono-num" style={{ display: 'flex', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap', fontSize: 10.5, color: 'var(--text-muted)', paddingTop: 6, borderTop: '1px solid var(--border-subtle)' }}>
-              {!isGuided && yamaganda?.startFormatted ? (
-                <span>Yama {yamaganda.startFormatted} · Gulika {gulika?.startFormatted ?? '—'}</span>
-              ) : (
-                <span>Inauspicious Span</span>
-              )}
-              <span style={{ color: 'var(--amber)' }}>Guardrail</span>
+              <span>Yamaganda {yamaganda?.startFormatted} – {yamaganda?.endFormatted}</span>
+              <span>Gulika {gulika?.startFormatted} – {gulika?.endFormatted}</span>
             </div>
           </div>
         </div>
@@ -743,7 +639,7 @@ export const TodayTab: React.FC<TodayTabProps> = ({
           )}
 
           <p style={{ fontSize: 13, lineHeight: 1.55, color: 'var(--text-secondary)' }}>
-            {reading?.overview?.currentChapter ?? activeMaha?.summary ?? 'Your active planetary chapter shapes where momentum compounds with least friction.'}
+            {activeAntar?.summary ?? activeMaha?.summary ?? 'No active period is available for this day.'}
           </p>
 
           <button
@@ -807,7 +703,7 @@ export const TodayTab: React.FC<TodayTabProps> = ({
                         {tp.planet} in {tp.sign}
                       </strong>
                       <span className="mono-num" style={{ fontSize: 10.5, color: tp.planet === 'moon' ? 'var(--gold)' : 'var(--teal)' }}>
-                        H{tp.houseFromLagna}
+                        H{tp.houseFromLagna} from Lagna
                       </span>
                     </div>
                     <div style={{ fontSize: 11.5, color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', marginTop: 2 }}>

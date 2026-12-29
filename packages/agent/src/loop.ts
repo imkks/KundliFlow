@@ -1,3 +1,4 @@
+import { questionFocus, describeWindow, windowTheme } from './prediction.js';
 import type { ChartWorkspace } from '@astro/facts';
 import type { KnowledgeBase } from '@astro/kb';
 import { renderHouse, type Finding } from '@astro/rules';
@@ -1051,6 +1052,9 @@ function buildLevel2Fallback(
   topicId: string = 'self_personality',
   primaryHouses?: number[],
   context?: {
+    focus?: ReturnType<typeof questionFocus>;
+    daily?: Awaited<ReturnType<EngineSession['getMuhurta']>>;
+    tasks?: string;
     missingAscendant: boolean;
     approximateTime: boolean;
     report?: DomainConvergenceReport;
@@ -1084,9 +1088,25 @@ function buildLevel2Fallback(
     };
   }
 
-  const { report, requestedRange } = context ?? {};
+  const { report, requestedRange, focus, daily, tasks } = context ?? {};
+  if (daily) {
+    const id = 'muhurta.' + daily.date;
+    const claim = daily.panchang.wara.name + ' falls on ' + daily.panchang.tithi.paksha + ' ' + daily.panchang.tithi.name + ' at sunrise.';
+    return {
+      responseType: 'chart_reading', headline: daily.dayBandLabel + ' · ' + daily.date,
+      answer: tasks ?? 'There is no clear suggested hour for this date. Choose a time that fits your schedule.',
+      highlights: { nextMove: tasks ? 'Choose one task for the suggested hour and leave a little time to review it.'
+        : 'Keep your essential plans and allow extra time between tasks.' },
+      because: [{ claim, evidenceIds: [id + '.overview'] }],
+      timing: [{ windowId: id + '.windows', startUtc: daily.date, endUtc: daily.date,
+        summary: daily.dayBandLabel + ' in ' + daily.tzId + '. Rahu Kalam runs from ' + daily.rahuKalam.start + ' to ' + daily.rahuKalam.end + '.' }],
+      uncertainty: note + ' Hourly scores describe traditional timing preferences. Outcomes depend on your circumstances.',
+      reflect: '', followUps: ['What does a planetary hour mean?'],
+    };
+  }
   const phases = (report?.forwardTimeline?.phases ?? [])
-    .filter((p) => !p.assessment?.withholdTiming && requestedRange && p.startUtc >= requestedRange.from && p.endUtc <= requestedRange.to)
+    .filter((p) => !p.assessment?.withholdTiming &&
+      (!focus || topicId === 'career' || (p.activatedHouses.length && !p.transitNote.includes('unavailable'))) && requestedRange && p.startUtc >= requestedRange.from && p.endUtc <= requestedRange.to)
     .sort((a, b) => b.score - a.score);
   const best = phases[0];
   const contrast = [...phases].reverse().find((p) => p.phaseTag !== best?.phaseTag ||
@@ -1101,17 +1121,40 @@ function buildLevel2Fallback(
         : p.doubleTransitActive ? ' Jupiter and Saturn both activate this area.' : '';
       return {
         windowId: p.id, startUtc: p.startUtc, endUtc: p.endUtc,
-        summary: p.assessment ? `${p.dashaLabel.replace(/\b[a-z]/g, (c) => c.toUpperCase())}. ${link}${qualification} Overall support is ${p.assessment.balance}.`
+        summary: focus ? describeWindow(p, topicId) : p.assessment ? `${p.dashaLabel.replace(/\b[a-z]/g, (c) => c.toUpperCase())}. ${link}${qualification} Overall support is ${p.assessment.balance}.`
           : `${p.dashaLabel} (${p.phaseTag}). ${link}${qualification}`,
       };
     });
   const limits = [note];
   if (context?.approximateTime) limits.push('Approximate birth time makes house placements and dates sensitive to small shifts.');
-  if (requestedRange) limits.push(timing.length
+  if (requestedRange && (!focus || !timing.length)) limits.push(timing.length
     ? 'These periods describe changes in emphasis. An outcome or exact event date cannot be inferred.'
     : 'I could not verify a timing window for the requested dates.');
   for (const item of report?.mustDisclose ?? []) {
     if (item.severity === 'critical') limits.push(item.summary);
+  }
+  const focusLead = focus && requestedRange
+    ? best ? focus.opening + ' The chart highlights ' + windowTheme(best, topicId).toLowerCase() + '.'
+      : 'I can’t identify a clear period for this question within the requested dates.'
+    : undefined;
+  const actions = focus ? {
+    highlights: { nextMove: focus.move, brake: focus.watch },
+    followUps: [focus.followUp],
+  } : {};
+  if (focus && (topicId === 'relationships' || topicId === 'money') && requestedRange) {
+    const money = topicId === 'money';
+    const lord = ws.getFact(money ? 'lord.house2' : 'lord.house7');
+    if (lord) {
+      const subject = money ? 'The second house describes resources.' : 'The seventh house describes partnerships.';
+      const claim = subject + ' Its ruler, ' + lord.value + ', is in house ' + lord.args.placedHouseLagna + '.';
+      return {
+        responseType: 'chart_reading', headline: focus.title,
+        verdict: { label: money ? 'Money themes' : 'Relationship themes', tone: 'neutral', confidence: 'Conditional' },
+        answer: [focusLead, focus.limit].join(' '),
+        because: [{ claim, evidenceIds: [lord.id] }],
+        timing, uncertainty: limits.join(' '), reflect: '', followUps: [], ...actions,
+      };
+    }
   }
   if (report?.assessment) {
     const a = best?.assessment ?? report.assessment;
@@ -1125,13 +1168,13 @@ function buildLevel2Fallback(
     const limitation = (missing ?? a).limitation;
     if (limitation !== careerOutcomeLimit) limits.push(limitation);
     return {
-      responseType: 'chart_reading', headline: 'Career and responsibilities',
+      responseType: 'chart_reading', headline: focus?.title ?? 'Career and responsibilities',
       verdict: { label: 'Career themes', tone: 'neutral', confidence: 'Conditional' },
-      answer: [lead, lord.reason, best ? 'A larger assignment on your current team could fit the same pattern.' : careerOutcomeLimit,
+      answer: focus && requestedRange ? [focusLead, focus.limit, lord.reason].join(' ') : [lead, lord.reason, best ? 'A larger assignment on your current team could fit the same pattern.' : careerOutcomeLimit,
         'Compare the scope of any new role with your current responsibilities.'].join(' '),
       because: [{ claim: lord.reason, evidenceIds: [...lord.factIds, ...(lord.findingIds ?? [])] }],
       timing, uncertainty: [...new Set(limits)].join(' '),
-      reflect: 'Are you exploring a new employer or a change within your team?', followUps: [],
+      reflect: focus ? '' : 'Are you exploring a new employer or a change within your team?', followUps: [], ...actions,
     };
   }
   const houses = Array.from(
@@ -1506,7 +1549,11 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
   ]);
 
   const missingAscendant = !!engineSession && (!engineSession.natal.lagna || engineSession.natal.time.timeCertainty === 'unknown');
+  const focus = questionFocus(routeDecision.topicId, question);
+  let daily: Awaited<ReturnType<EngineSession['getMuhurta']>> | undefined;
+  let tasks: string | undefined;
   const fallbackContext = () => ({
+    focus, daily, tasks,
     missingAscendant,
     approximateTime: engineSession?.natal.time.timeCertainty === 'approx',
     report: server.getConvergenceReports().find((r) => r.skillId === routeDecision.primarySkill.id),
@@ -1581,6 +1628,26 @@ export async function runAgentQuery(opts: RunDeepAgentOptions): Promise<AskResul
       dynamicBlocks.push(`## Resolved Intent Query (Follow-Up Clarification)\n${routeDecision.rewrittenQuery}`);
     }
     if (skillBriefing) dynamicBlocks.push(skillBriefing);
+    if (enablePrefetch && engineSession && !missingAscendant && routeDecision.topicId === 'decision_timing' &&
+        requestedRange && requestedRange.from === requestedRange.to) {
+      try {
+        const result = await server.inspect_muhurta(requestedRange.from);
+        if (result.items.length) {
+          daily = await engineSession.getMuhurta(requestedRange.from);
+          tasks = result.items.find(item => item.id.endsWith('.tasks'))?.text.split('\n')[0];
+          dynamicBlocks.push('Use these local hours for daily guidance. Only suggest the listed task hours.\n' +
+            result.items.map(item => item.id + ' ' + item.text).join('\n'));
+        }
+      } catch {
+        dynamicBlocks.push('No daily calculation is available for this location. Do not suggest hours.');
+      }
+    }
+    if (focus && !missingAscendant) dynamicBlocks.push([
+      'Address the specific question about ' + focus.title + ' in the opening sentence.',
+      focus.limit, 'Use at most two eligible periods. Distinguish the chart theme from the actual outcome.',
+      'Give one observable sign and a practical next step in highlights.nextMove. Adapt these examples to the person’s situation.',
+      focus.watch, focus.move,
+    ].join(' '));
     if (requestedRange && !missingAscendant) {
       dynamicBlocks.push([
         `## Requested period ${requestedRange.from} to ${requestedRange.to}`,

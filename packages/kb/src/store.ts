@@ -301,17 +301,17 @@ function buildRecallOrFts(tokens: string[]): string | null {
 
 const TOPIC_KEYWORDS: Record<string, string[]> = {
   home_family: ['home', 'house', 'family', 'mother', 'property', 'real estate', 'peace', 'living', 'domestic'],
-  career: ['career', 'job', 'work', 'profession', 'promotion', 'boss', 'business', 'status', 'office'],
-  money: ['money', 'wealth', 'income', 'salary', 'finance', 'saving', 'rich', 'debt', 'cash'],
-  relationships: ['marriage', 'partner', 'spouse', 'love', 'relationship', 'wife', 'husband', 'dating'],
+  career: ['career', 'job', 'work', 'profession', 'promotion', 'boss', 'business', 'office', 'promoted', 'layoff', 'laid off', 'fired', 'interview', 'naukri', 'employer', 'hired', 'resign', 'unemployed'],
+  money: ['money', 'wealth', 'income', 'salary', 'finance', 'saving', 'rich', 'debt', 'cash', 'budget', 'spending', 'expense'],
+  relationships: ['marriage', 'partner', 'spouse', 'love', 'relationship', 'wife', 'husband', 'dating', 'married', 'marry', 'wedding', 'shaadi', 'shadi', 'vivah', 'engagement', 'engaged', 'commitment'],
   education: ['study', 'education', 'exam', 'college', 'degree', 'learn', 'school'],
   children_progeny: ['child', 'children', 'progeny', 'kids', 'son', 'daughter', 'baby', 'conception', 'pregnancy'],
-  travel_relocation: ['travel', 'relocat', 'foreign', 'abroad', 'visa', 'settle abroad', 'moving country', 'journey', 'immigration'],
+  travel_relocation: ['travel', 'relocate', 'relocating', 'relocation', 'foreign', 'abroad', 'visa', 'settle abroad', 'moving country', 'journey', 'immigration'],
   disputes_litigation: ['dispute', 'litigation', 'court', 'lawsuit', 'legal', 'enemy', 'enemies', 'conflict', 'adversary'],
   health_routine: ['health', 'sick', 'ill', 'disease', 'routine', 'stress', 'fitness', 'sleep', 'body'],
   self_personality: ['self', 'personality', 'who am i', 'nature', 'temperament', 'strength', 'weakness'],
-  year_ahead: ['year', '2026', '2027', 'ahead', 'upcoming', 'forecast', 'next 12'],
-  decision_timing: ['when', 'timing', 'should i', 'best time', 'decide', 'switch', 'move'],
+  year_ahead: ['year', 'ahead', 'upcoming', 'forecast', 'next 12'],
+  decision_timing: ['when', 'kab', 'timing', 'today', 'tomorrow', 'aaj', 'muhurta', 'hora', 'should i', 'best time', 'decide', 'switch', 'move'],
   spirituality: ['spirit', 'meditation', 'dharma', 'purpose', 'karma', 'moksha', 'soul'],
 };
 
@@ -589,16 +589,21 @@ export function createKnowledgeBase(dbPath: string = ':memory:'): KnowledgeBase 
     const exact = getTopic(topicOrQuestion.trim().toLowerCase());
     if (exact) return exact;
 
-    const q = topicOrQuestion.toLowerCase();
+    // Ignore chart coordinates. A mention of the tenth house is not a home question.
+    const q = topicOrQuestion.toLowerCase().replace(/\b(?:\d{1,2}(?:st|nd|rd|th)\s+houses?|houses?\s*\d{1,2})\b/g, ' ');
     let bestId = 'year_ahead';
     let bestScore = 0;
+    let hasSubject = false;
 
     for (const [tid, kws] of Object.entries(TOPIC_KEYWORDS)) {
       let score = 0;
       for (const kw of kws) {
-        if (q.includes(kw)) score += 1;
+        if (new RegExp('\\b' + kw + 's?\\b').test(q)) score += 1;
       }
-      if (score > bestScore) {
+      // Timing words qualify the subject, even when there are several of them.
+      const subject = tid !== 'decision_timing' && tid !== 'year_ahead';
+      if (score && (subject === hasSubject ? score > bestScore : subject)) {
+        hasSubject = subject;
         bestScore = score;
         bestId = tid;
       }

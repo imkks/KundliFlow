@@ -1,7 +1,8 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { AiReadingCard, type AiChatMessage } from '../src/components/AiReadingCard.tsx';
+import { cityClock, withDailyReading } from '../src/utils/daily.ts';
+import { formatCompactDateRange, AiReadingCard, type AiChatMessage } from '../src/components/AiReadingCard.tsx';
 import { buildAssistantMessageFromResult, messageFromHistory, serializeConversation } from '../src/services/askStream.ts';
 
 function render(msg: AiChatMessage, expanded = false) {
@@ -9,6 +10,25 @@ function render(msg: AiChatMessage, expanded = false) {
 }
 
 describe('Reading details', () => {
+  it('shows both boundaries of a partial month and uses the selected city clock', () => {
+    expect(formatCompactDateRange('2027-04-01', '2027-04-04')).toMatch(/1.*4 Apr 2027/);
+    const now = new Date('2026-12-31T18:30:00Z');
+    expect(cityClock('Asia/Kolkata', now)).toEqual({ date: '2027-01-01', hour: 0 });
+    expect(cityClock('America/New_York', now)).toEqual({ date: '2026-12-31', hour: 13 });
+  });
+
+  it('refreshes every reading depth without mutating a cached profile', () => {
+    const saved = { dashas: [{ summary: 'old' }], overview: { currentChapter: 'old' } };
+    const fresh = withDailyReading({ simple: saved, standard: saved, detailed: saved }, {
+      activeDashas: [{ summary: 'new' }], transitReadings: [], todayMoon: { sign: 'aries' },
+    } as any);
+    for (const depth of ['simple', 'standard', 'detailed']) {
+      expect(fresh[depth].overview.currentChapter).toBe('new');
+      expect(fresh[depth].panchang.todayMoon.sign).toBe('aries');
+    }
+    expect(saved.overview.currentChapter).toBe('old');
+  });
+
   it('keeps old answers readable without new metadata', () => {
     const old = messageFromHistory({ role: 'assistant', content: 'An older answer.' }, 1);
     expect(render(old)).toContain('An older answer.');

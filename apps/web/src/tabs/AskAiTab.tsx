@@ -24,6 +24,8 @@ import { SouthIndianChart } from '../components/SouthIndianChart.tsx';
 import { AiReadingCard, type AiChatMessage } from '../components/AiReadingCard.tsx';
 import { AskStarIcon, getPlanetGlyph } from '../components/StudioIcons.tsx';
 import { useReading } from '../context/ReadingContext.tsx';
+import { cityClock } from '../utils/daily.ts';
+import { useAppStore } from '../store/useAppStore.ts';
 import { API_BASE_URL } from '../config.ts';
 
 import {
@@ -85,16 +87,16 @@ function detectChartContextFromText(text: string): { house?: number; planet?: st
   const lower = text.toLowerCase();
   const out: { house?: number; planet?: string; varga?: 'D1' | 'D9' | 'D10' } = {};
 
-  if (/\bd10\b|dashamsha|career|promotion|job|work/.test(lower)) out.varga = 'D10';
-  else if (/\bd9\b|navamsha|marriage|spouse|partner|love/.test(lower)) out.varga = 'D9';
+  if (/\bd10\b|dashamsha|career|promotion|job|naukri|work/.test(lower)) out.varga = 'D10';
+  else if (/\bd9\b|navamsha|marriage|married|marry|shaadi|spouse|partner|love/.test(lower)) out.varga = 'D9';
 
   const houseMatch = lower.match(/\b(?:house\s*([1-9]|1[0-2])|h([1-9]|1[0-2])|([1-9]|1[0-2])(?:st|nd|rd|th)\s+house)\b/);
   if (houseMatch) {
     const num = Number(houseMatch[1] || houseMatch[2] || houseMatch[3]);
     if (num >= 1 && num <= 12) out.house = num;
-  } else if (/career|job|work|promotion|recognition/.test(lower)) {
+  } else if (/career|job|naukri|work|promotion|recognition/.test(lower)) {
     out.house = 10;
-  } else if (/marriage|love|partner|spouse|relationship/.test(lower)) {
+  } else if (/marriage|married|marry|shaadi|love|partner|spouse|relationship/.test(lower)) {
     out.house = 7;
   } else if (/wealth|money|finance|income|savings/.test(lower)) {
     out.house = 2;
@@ -172,6 +174,7 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
     setActiveTab,
   } = useReading();
 
+  const { lat, lon, tzId } = useAppStore(state => state.todayLocation);
   const [input, setInput] = useState('');
   const [deepMode, setDeepMode] = useState<boolean>(isQuant);
   const [sending, setSending] = useState(false);
@@ -216,10 +219,10 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
   }, [messages.length, sending]);
 
   // Active Dasha snapshot for right evidence pane
+  const nowIso = cityClock(tzId).date;
   const activeDasha = useMemo(() => {
-    const nowIso = new Date().toISOString();
-    const md = dashas?.periods?.find((p) => nowIso >= p.startDateIso && nowIso < p.endDateIso) ?? dashas?.periods?.[0];
-    const ad = md?.subPeriods?.find((a) => nowIso >= a.startDateIso && nowIso < a.endDateIso) ?? md?.subPeriods?.[0];
+    const md = dashas?.periods?.find((p) => nowIso >= p.startDateIso && nowIso < p.endDateIso);
+    const ad = md?.subPeriods?.find((a) => nowIso >= a.startDateIso && nowIso < a.endDateIso);
     if (!md) return null;
     const startMs = new Date(ad?.startDateIso ?? md.startDateIso).getTime();
     const endMs = new Date(ad?.endDateIso ?? md.endDateIso).getTime();
@@ -230,7 +233,7 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
       endLabel: (ad?.endDateIso ?? md.endDateIso).slice(0, 7),
       pct,
     };
-  }, [dashas]);
+  }, [dashas, nowIso]);
 
   const sendQuestion = async (rawQ?: string) => {
     const q = (rawQ ?? input).trim();
@@ -257,9 +260,11 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
     try {
       const { data, toolSteps } = await streamAskCopilot({
         apiBaseUrl,
-        body: profileId
-          ? { profileId, question: q, deepMode: deepMode || isQuant, deep: deepMode || isQuant, depth }
-          : { natal: natalChart, shadbala, ashtakvarga, dashas, transits, question: q, deepMode: deepMode || isQuant, deep: deepMode || isQuant, depth },
+        body: {
+          ...(profileId ? { profileId } : { natal: natalChart, shadbala, ashtakvarga, dashas, transits }),
+          dailyLocation: { lat, lon, tzId },
+          question: q, deepMode: deepMode || isQuant, deep: deepMode || isQuant, depth,
+        },
         onPartial: (preview) => setStreamingPreview(preview),
         onStep: ({ kind, message }) => {
           setLiveSteps((prev) => {
@@ -272,7 +277,7 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
 
       const assistantMsg = buildAssistantMessageFromResult(data, toolSteps);
       const ansCtx = detectChartContextFromText(assistantMsg.text);
-      if (ansCtx.house) setSelectedHouse(ansCtx.house);
+      if (!detected.house && ansCtx.house) setSelectedHouse(ansCtx.house);
       if (ansCtx.planet) setSelectedPlanet(ansCtx.planet);
 
       setMessages((prev) => [...prev, assistantMsg]);
@@ -309,33 +314,13 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
   const lordPlacedHouse: number | undefined = focusedLordDetail?.houses?.houseFromLagna;
   const focusedSav: number | undefined = ashtakvarga?.sarva?.[focusedSignIdx];
 
-  const starterPrompts = useMemo(
-    () => [
-      {
-        tag: 'CAREER · H10',
-        title: 'Why has career momentum felt uneven, and when does clarity accelerate?',
-        prompt: isGuided
-          ? 'In plain everyday language, what does my 10th house and current Dasha show about my career momentum over the next 12 months?'
-          : 'Analyze my 10th house, 10th lord, D10 Dashamsha, and current Dasha/Saturn transit for career momentum and upcoming shift windows.',
-      },
-      {
-        tag: 'ACTIVE CHAPTER',
-        title: `What is my ${activeDasha ? `${activeDasha.mdLord.toUpperCase()}–${(activeDasha.adLord ?? '').toUpperCase()}` : 'current'} Dasha activating right now?`,
-        prompt: 'What is my active Vimshottari Mahadasha and Antardasha activating right now, and how should I align my energy?',
-      },
-      {
-        tag: 'LOVE · D9',
-        title: 'What do my 7th house and Navamsha reveal about partnerships?',
-        prompt: 'What do my 7th house, Venus/Jupiter, and D9 Navamsha reveal about relationships and partnership harmony?',
-      },
-      {
-        tag: 'TODAY · TIMING',
-        title: 'How should I pace my decisions and focus today?',
-        prompt: 'How should I plan today given my Moon transit, active Hora, and current time quality?',
-      },
-    ],
-    [activeDasha, isGuided],
-  );
+  const [horizon, setHorizon] = useState('next 3 months');
+  const starterPrompts = [
+    { tag: 'CAREER', title: 'When should I focus on finding a new job' },
+    { tag: 'PROMOTION', title: 'When could I ask for a promotion' },
+    { tag: 'RELATIONSHIPS', title: 'When could I discuss marriage or commitment' },
+    { tag: 'MONEY', title: 'When should I review my savings and spending' },
+  ];
 
   return (
     <div className="ask-split">
@@ -466,22 +451,28 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
             <div style={{ margin: 'auto 0', maxWidth: 640, display: 'flex', flexDirection: 'column', gap: 18 }}>
               <div>
                 <div className="eyebrow" style={{ color: 'var(--gold)', marginBottom: 8 }}>
-                  GROUNDED IN YOUR VERIFIED EPHEMERIS
+                  ASK ABOUT YOUR CHART
                 </div>
                 <h2 className="editorial-title ask-welcome-title" style={{ fontSize: 30, lineHeight: 1.22, color: 'var(--text-main)' }}>
-                  Ask anything about your chart, timing, or a turning point in life.
+                  What are you planning for?
                 </h2>
                 <p style={{ marginTop: 8, fontSize: 13.5, lineHeight: 1.6, color: 'var(--text-secondary)' }}>
-                  Every answer cross-checks your D1, Navamsha, Dashas, and active transits — and highlights the exact house &amp; planets in the live evidence pane beside you.
+                  Choose a time frame for a starter question or write your own below. A reading can suggest when to pay attention. Outcomes depend on your circumstances.
                 </p>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10 }}>
+              <div className="reading-choices" role="group" aria-label="Time frame for starter questions">
+                {['next 3 months', 'next 6 months', 'next 12 months'].map(value =>
+                  <button key={value} type="button" aria-pressed={horizon === value} onClick={() => setHorizon(value)}>
+                    {value.replace('next', 'Next')}
+                  </button>)}
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: 10 }}>
                 {starterPrompts.map((item) => (
                   <button
                     key={item.tag}
                     type="button"
-                    onClick={() => sendQuestion(item.prompt)}
+                    onClick={() => sendQuestion(item.title + ' over the ' + horizon + '?')}
                     style={{
                       textAlign: 'left',
                       padding: '14px 15px',
@@ -506,7 +497,7 @@ export const AskAiTab: React.FC<AskAiTabProps> = ({
                       {item.tag}
                     </span>
                     <span style={{ fontSize: 13, lineHeight: 1.45, color: 'var(--text-main)', fontWeight: 500 }}>
-                      {item.title}
+                      {item.title}?
                     </span>
                   </button>
                 ))}

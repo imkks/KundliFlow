@@ -10,6 +10,8 @@ Open **Life** on web (`#/life`, also `#/timing`) or Android. The selected star i
 
 The view starts in the current decade in the birth chart's time zone. Choose a star to focus it, then choose the gold star again to zoom. **Quarters is the closest view.** Zooming out preserves the year and quarter. Now returns to the current decade. Phones show a moving window of stars. Use the arrows or swipe for more. Both clients support pinch and direct level selection. Web also supports the wheel, left and right arrow keys, and plus and minus while focused inside Life.
 
+On web, choose **Career**, **Relationships** or **Money** for a focused reading. The selection carries through all three levels. **Overview** returns to the general reading. The sample and Android continue to use the overview.
+
 ## First visit and privacy
 
 - Onboarding offers a clearly labeled fictional example that works before entering birth details. It uses local artwork and text and never makes a reading request.
@@ -24,11 +26,15 @@ The view starts in the current decade in the birth chart's time zone. Choose a s
 3. Look up the lord's natal `houses.houseFromLagna`. The house selects a life area. Each level uses different editorial wording. For decades and years, compare the prevailing inner periods in the two halves. A distinct later house can add a second theme.
 4. For quarters, sample Jupiter and Saturn at weekly intervals. Weight the final partial week by its length. A double transit or a double hit blocked by the Sarvashtakavarga check must cover over half of the quarter to affect the wording. Otherwise, use a short reflection associated with the period lord.
 
+For a focused reading the server looks for the longest uninterrupted inner period whose lord occupies or rules a relevant natal house. Decades use Antardashas. Years and quarters use Pratyantardashas. The house groups are 10, 6 and 11 for career, 7, 2 and 11 for relationships, and 2, 11 and 9 for money. These are editorial choices. Dates end on the last included day and show the timing of a theme. A quarter checks transits over the matching span. A reading without a direct link states the main area and leaves timing open.
+
 The text is deterministic and uses no model call. These are interpretive choices. The tests check duration, navigation and consistency. They do not establish real-world predictive accuracy.
 
 ## API and implementation map
 
 Use `GET /api/profiles/:id/life?scale=years&year=2027` for a saved profile. Web guests use `POST /api/public/life` with the same query and birth inputs in the JSON body. The guest route uses a bounded memory cache and creates no saved profile. Supply an in-range year, including for the partial decade of birth.
+
+Add the optional parameter `topic=career`, `topic=relationships` or `topic=wealth` to either grouped request. The cache separates topics. Omitting the parameter returns the overview.
 
 The response contains `scale`, `limited` and `stars`. Each star has `key`, `area`, `title` and `text`. Keys are the decade's first year, the calendar year or the quarter number from 1 to 4. A limited chart returns an empty list. The older date and topic API remains available for existing clients.
 
