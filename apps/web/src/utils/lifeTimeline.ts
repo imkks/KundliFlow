@@ -1,68 +1,66 @@
-import { vimshottariAt, type DashaNode, type VimshottariDashaTree } from '@astro/engine';
+export const scales = ['decades', 'years', 'quarters'] as const;
+export type Scale = typeof scales[number];
+export interface Reading { title: string; text: string; area: string }
+export interface Group { scale: Scale; limited: boolean; stars: (Reading & { key: number })[] }
+export interface Bounds { first: number; last: number }
 
-export const topics = {
-  career: 'Career', relationships: 'Relationships', wealth: 'Wealth',
-  family: 'Home & family', education: 'Learning', growth: 'Growth',
-};
-export type Topic = keyof typeof topics;
-export type Zoom = 'Life' | 'Chapter' | 'Year' | 'Month' | 'Day';
-export interface LifeDay {
-  date: string;
-  topic: Topic;
-  label: string;
-  tzId: string;
-  tithi: string;
-  yoga: string;
-  horas: { lord: string; start: string; end: string }[];
-  limited: boolean;
-  reflection: string;
-  limitation: string;
-  yogini?: string;
-  chara?: string;
-  house?: number;
-  houseLord?: string;
-  placedHouse?: number;
-  division?: string;
-  jupiter?: string;
-  saturn?: string;
-  activity?: 'unavailable' | 'indirect' | 'active' | 'reinforced';
-  houses?: number[];
-  periods?: { aligned: number; evaluated: number; missing: number };
-  balance?: string;
-  transit?: string;
-  cancellation?: string;
+const quarters = ['January – March', 'April – June', 'July – September', 'October – December'];
+const short = ['Jan–Mar', 'Apr–Jun', 'Jul–Sep', 'Oct–Dec'];
+
+// Use a continuous quarter index for navigation. Day precision stays on the
+// server. Clamping protects partial birth and final years on both zoom paths.
+export function quarterIndex(iso: string) {
+  return Number(iso.slice(0, 4)) * 4 + Math.floor((Number(iso.slice(5, 7)) - 1) / 3);
 }
 
-export const title = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-export const label = (iso: string, day = true) => new Date(iso).toLocaleDateString('en-GB', {
-  timeZone: 'UTC', day: day ? 'numeric' : undefined, month: 'short', year: 'numeric',
-});
-export const clamp = (date: string, from: string, to: string) => date < from ? from : date > to ? to : date;
-export const pad = (n: number) => String(n).padStart(2, '0');
-export function shift(iso: string, months = 0, days = 0) {
-  const dt = new Date(iso);
-  const day = dt.getUTCDate();
-  dt.setUTCMonth(dt.getUTCMonth() + months + 1, 0);
-  dt.setUTCDate(Math.min(day, dt.getUTCDate()) + days);
-  return dt.toISOString().slice(0, 10);
-}
-export function localToday(tzId: string) {
-  return new Intl.DateTimeFormat('sv-SE', { timeZone: tzId }).format(new Date());
-}
-export function chain(tree: VimshottariDashaTree | null, date: string) {
-  return vimshottariAt(tree, date).map(p => title(p.lord)).join(' › ');
+export function bounds(birth: string, endExclusive: string): Bounds {
+  const lastDay = new Date(Date.parse(endExclusive) - 86_400_000).toISOString();
+  return { first: quarterIndex(birth), last: quarterIndex(lastDay) };
 }
 
-// Keep only the outermost change when a new chapter and its children start together.
-export function changes(tree: VimshottariDashaTree | null, birth: string) {
-  const byDate = new Map<string, DashaNode>();
-  function visit(periods: DashaNode[] = []) {
-    for (const p of periods) {
-      if (p.endDateIso <= birth || p.startDateIso >= p.endDateIso) continue;
-      if (p.startDateIso > birth && !byDate.has(p.startDateIso)) byDate.set(p.startDateIso, p);
-      if (p.level < 3) visit(p.subPeriods);
-    }
-  }
-  visit(tree?.periods);
-  return Array.from(byDate.values()).sort((a, b) => a.startDateIso.localeCompare(b.startDateIso));
+export const clamp = (q: number, range: Bounds) => Math.max(range.first, Math.min(q, range.last));
+
+export function starGroup(scale: Scale, focus: number, range: Bounds, width: number) {
+  const year = Math.floor(focus / 4);
+  const decade = Math.floor(year / 10) * 10;
+  const decades = scale === 'decades';
+  const years = scale === 'years';
+  const unit = decades ? 40 : years ? 4 : 1;
+  const start = decades ? Math.floor(range.first / unit) : years ? decade : year * 4;
+  const count = decades ? Math.floor(range.last / unit) - start + 1 : years ? 10 : 4;
+  const stars = Array.from({ length: count }, (_, i) => {
+    const base = (start + i) * unit;
+    const key = decades ? (start + i) * 10 : years ? start + i : i + 1;
+    return {
+      key, base, end: base + unit,
+      target: clamp(base + (focus % unit), range),
+      label: decades ? key + 's' : years ? String(key) : short[i]!,
+      period: decades ? key + ' – ' + (key + 9) : years ? String(key) : quarters[i] + ' ' + year,
+    };
+  }).filter(s => s.base <= range.last && s.end > range.first);
+  const index = stars.findIndex(s => s.base <= focus && focus < s.end);
+  const visible = Math.min(stars.length, decades ? 5 : years ? Math.max(4, Math.floor(width / 77)) : 4);
+  const offset = Math.max(0, Math.min(stars.length - visible, index - Math.floor(visible / 2)));
+  const span = width < 700 ? (visible === 4 ? 72 : 78) : visible <= 4 ? 68 : 79;
+  const heights = decades ? [58, 33, 50, 28, 52] : years ? [52, 41, 56, 62, 49, 36, 49, 33, 43, 59] : [54, 32, 51, 38];
+  const points = stars.slice(offset, offset + visible).map((s, i) => ({
+    ...s, x: visible === 1 ? 50 : 50 + span * (i / (visible - 1) - .5),
+    y: visible === 1 ? 47 : heights[i]!,
+  }));
+  const heading = decades ? 'Your life in stars' : years ? 'The ' + decade + 's' : String(year);
+  // One request per chart, scale and parent, including partial decades.
+  const requestYear = decades ? Math.floor(range.first / 4) : years ? stars[0]!.key : year;
+  return { heading, points, stars, index, selected: stars[index]!, requestYear };
+}
+
+export function starPath(points: { x: number; y: number }[]) {
+  const gap = points.length < 2 ? 55 : points[1]!.x - points[0]!.x;
+  const nodes = [{ x: points[0]!.x - gap, y: 63 }, ...points, { x: points.at(-1)!.x + gap, y: 41 }];
+  return nodes.map(({ x, y }, i) => {
+    if (!i) return 'M ' + x + ' ' + y;
+    const prev = nodes[i - 1]!;
+    const a = prev.y + (y - (nodes[i - 2]?.y ?? prev.y)) / 6;
+    const b = y - ((nodes[i + 1]?.y ?? y) - prev.y) / 6;
+    return 'C ' + [x - gap * 2 / 3, a, x - gap / 3, b, x, y].join(' ');
+  }).join(' ');
 }

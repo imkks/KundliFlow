@@ -798,7 +798,7 @@ const AppShell: React.FC<AppShellProps> = (props) => {
 
           {activeTab === 'life' && (
             <React.Suspense fallback={<p>Opening your timeline…</p>}>
-              <LifeTab key={props.milestoneId} profileId={props.backendProfileId} milestoneId={props.milestoneId}
+              <LifeTab key={props.milestoneId} profileId={props.backendProfileId}
                 natal={props.natalChart} dashas={props.dashas} onEdit={props.onOpenEditProfile} />
             </React.Suspense>
           )}

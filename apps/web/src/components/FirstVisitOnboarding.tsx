@@ -15,6 +15,8 @@ import type { UserProfileInput } from './OnboardingModal.tsx';
 import type { ReadingDepth } from '../context/ReadingContext.tsx';
 import { GooglePlaceAutocomplete, type PlaceSelection } from './GooglePlaceAutocomplete.tsx';
 
+const LifePreview = React.lazy(() => import('../tabs/LifeTab.tsx').then(m => ({ default: m.LifePreview })));
+
 interface FirstVisitOnboardingProps {
   onComplete: (profile: UserProfileInput, lens: ReadingDepth) => void;
   onRequestSignIn?: () => void;
@@ -57,7 +59,7 @@ export const FirstVisitOnboarding: React.FC<FirstVisitOnboardingProps> = ({
   const [name, setName] = useState('');
   const [birthDate, setBirthDate] = useState('');
   const [birthTime, setBirthTime] = useState('');
-  const [sample, setSample] = useState(1);
+  const [sample, setSample] = useState(false);
   const [timeCertainty, setTimeCertainty] = useState<'exact' | 'approx' | 'unknown'>('exact');
   const [selectedLens, setSelectedLens] = useState<ReadingDepth>('simple');
   const [city, setCity] = useState('');
@@ -174,18 +176,11 @@ export const FirstVisitOnboarding: React.FC<FirstVisitOnboardingProps> = ({
             </div>
           </div>
 
-          <details style={{ color: 'var(--text-secondary)', fontSize: 13, lineHeight: 1.55 }}>
+          <details style={{ color: 'var(--text-secondary)', fontSize: 13, lineHeight: 1.55 }}
+            onToggle={e => setSample(e.currentTarget.open)}>
             <summary style={{ cursor: 'pointer', color: 'var(--teal)', fontWeight: 700 }}>Try a sample Life timeline</summary>
-            <p>Fictional example · Select a chapter to see its periods. Nothing here is saved.</p>
-            <div style={{ display: 'flex', gap: 4 }}>
-              {['Saturn', 'Mercury', 'Ketu'].map((name, i) => (
-                <button key={name} type="button" className="btn btn-outline" aria-pressed={sample === i}
-                  style={{ flex: [19, 17, 7][i], borderColor: sample === i ? 'var(--teal)' : undefined }}
-                  onClick={() => setSample(i)}>{name}</button>
-              ))}
-            </div>
-            <p>{['1991 – 2010 · Saturn › Venus', '2010 – 2027 · Mercury › Saturn', '2027 – 2034 · Ketu › Moon'][sample]}</p>
-            <p>Your own timeline starts with birth details. Memories are optional. Without a birth time you can explore the local calendar.</p>
+            {sample && <React.Suspense fallback={<p>Opening example…</p>}><LifePreview /></React.Suspense>}
+            <p>Nothing here is saved. Birth details unlock your personal stars. Without a birth time you can explore the example.</p>
           </details>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

@@ -24,6 +24,8 @@ import { API_BASE_URL } from '../config.ts';
 import { useReading } from '../context/ReadingContext.tsx';
 import { AskStarIcon, getPlanetGlyph } from '../components/StudioIcons.tsx';
 import {
+  assignEvent,
+  unassignedEvents,
   loadLifeEvents,
   removeLifeEvent,
   subscribeLifeEvents,
@@ -78,6 +80,7 @@ export const JournalTab: React.FC<JournalTabProps> = ({
   const [viewMode, setViewMode] = useState<'almanac' | 'calibration'>('almanac');
   const [filter, setFilter] = useState<StreamFilter>('all');
   const [entries, setEntries] = useState<JournalEntry[]>(() => loadStoredJournal());
+  const [unassigned, setUnassigned] = useState(unassignedEvents);
   const [lifeEvents, setLifeEvents] = useState<LifeEventItem[]>(() => loadLifeEvents(milestoneId));
 
   const [selectedId, setSelectedId] = useState<string | null>(() => loadStoredJournal()[0]?.id ?? null);
@@ -455,6 +458,13 @@ export const JournalTab: React.FC<JournalTabProps> = ({
             </div>
 
             <div className="mono-num" style={{ padding: '10px 14px', borderTop: '1px solid var(--border-subtle)', fontSize: 10.5, color: 'var(--text-muted)', display: 'flex', justifyContent: 'space-between' }}>
+              {unassigned.length > 0 && <details>
+                <summary>Assign earlier entries</summary>
+                {unassigned.map(e => <button type="button" key={e.id} onClick={() => {
+                  assignEvent(e.id, milestoneId);
+                  setUnassigned(unassignedEvents());
+                }}>Move {e.date} · {e.title} to this chart</button>)}
+              </details>}
               <span>{entries.length} Logs · {lifeEvents.length} Milestones</span>
               <span style={{ color: 'var(--teal)' }}>● Local-First</span>
             </div>
