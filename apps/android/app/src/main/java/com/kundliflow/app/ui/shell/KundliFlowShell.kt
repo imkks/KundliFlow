@@ -1146,8 +1146,8 @@ private fun ProfileHubSheetContent(
                     HorizontalDivider(color = KundliColors.SubtleDivider, modifier = Modifier.padding(horizontal = 14.dp))
                     HubSheetRow(
                         icon = Icons.Rounded.History,
-                        title = "Life timeline",
-                        subtitle = "Compare calculated periods with your memories",
+                        title = "Life in stars",
+                        subtitle = "Zoom from decades to quarters",
                         accent = KundliColors.Gold,
                         onClick = { onNavigatePage(AppPage.TimeMachine) },
                     )

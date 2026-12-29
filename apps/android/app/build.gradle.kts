@@ -89,7 +89,7 @@ android {
     sourceSets {
         getByName("main") {
             // Single source of truth for discovery_nodes.json, safety_resources.json & offline cities.json
-            assets.srcDirs("src/main/assets", "../../../packages/content/android", "../../../packages/content/places")
+            assets.srcDirs("src/main/assets", "../../../packages/content/android", "../../../packages/content/places", "../../../packages/content/life")
         }
     }
 }

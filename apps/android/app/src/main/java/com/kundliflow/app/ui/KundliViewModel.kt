@@ -140,8 +140,8 @@ class KundliViewModel(application: Application) : AndroidViewModel(application) 
     private var lifeSource: String? = null
     private var lifeTimeline = LifeTimeline(emptyList())
 
-    suspend fun fetchLife(profileId: String, date: String, topic: String) =
-        repo.fetchLife(profileId, date, topic)
+    suspend fun fetchLife(profileId: String, scale: String, year: Int) =
+        repo.fetchLife(profileId, scale, year)
     private var activeTodayJson: String? = null
     private var activeTomorrowJson: String? = null
     private var activeCalendarJson: String? = null

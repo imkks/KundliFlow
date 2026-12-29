@@ -12,7 +12,7 @@ import com.kundliflow.app.data.local.PreferenceEntity
 import com.kundliflow.app.data.local.RhythmEntity
 import com.kundliflow.app.data.local.StoredAuthUser
 import com.kundliflow.app.data.local.TodaySkyCacheEntity
-import com.kundliflow.app.data.mapper.LifeDay
+import com.kundliflow.app.data.mapper.LifeReadings
 import com.kundliflow.app.data.mapper.BundleMappers
 import com.kundliflow.app.data.mapper.ProfileMeta
 import com.kundliflow.app.data.remote.KundliApiClient
@@ -320,8 +320,8 @@ class KundliRepository(
         todayJson to tomorrowJson
     }
 
-    suspend fun fetchLife(profileId: String, date: String, topic: String): LifeDay? = withContext(Dispatchers.IO) {
-        api.fetchLife(profileId, date, topic).getOrNull()?.let { LifeDay.parse(it, date, topic) }
+    suspend fun fetchLife(profileId: String, scale: String, year: Int): LifeReadings? = withContext(Dispatchers.IO) {
+        api.fetchLife(profileId, scale, year).getOrNull()?.let { LifeReadings.parse(it, scale) }
     }
 
     suspend fun fetchCalendarJson(meta: ProfileMeta, year: Int, month: Int): String? = withContext(Dispatchers.IO) {

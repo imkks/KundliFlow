@@ -83,44 +83,24 @@ data class LifeTimeline(val chapters: List<LifePeriod>) {
 
 private fun JsonObject.value(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
 
-data class LifeDay(
-    val almanac: String,
-    val horas: List<String>,
-    val summary: String?,
-    val evidence: List<String>,
-    val reflection: String?,
-) {
+data class LifeReading(val area: String, val title: String, val text: String)
+
+data class LifeReadings(val stars: Map<Int, LifeReading>) {
     companion object {
-        fun parse(raw: String, date: String, topic: String): LifeDay? = runCatching {
+        fun parse(raw: String, scale: String): LifeReadings? = runCatching {
             val obj = Json.parseToJsonElement(raw).jsonObject
-            if (obj.value("date") != date || obj.value("topic") != topic) return null
-            val limited = obj.value("limited") != "false"
-            val periods = obj["periods"] as? JsonObject
-            val hours = (obj["horas"] as? JsonArray).orEmpty().mapNotNull { h ->
-                val row = h as? JsonObject ?: return@mapNotNull null
-                val lord = row.value("lord") ?: return@mapNotNull null
-                "${row.value("start")} – ${row.value("end")}   ${lord.replaceFirstChar { it.uppercase() }}"
+            if (obj.value("scale") != scale || obj.value("limited") != "false") return null
+            val rows = obj["stars"] as? JsonArray ?: return null
+            val stars = rows.associate { row ->
+                val star = row.jsonObject
+                val key = star.value("key")?.toIntOrNull() ?: return null
+                key to LifeReading(
+                    star.value("area") ?: return null,
+                    star.value("title") ?: return null,
+                    star.value("text") ?: return null,
+                )
             }
-            val summary = when (obj.value("activity")) {
-                "reinforced" -> "Several timing methods highlight this theme."
-                "active" -> "The running periods connect to this theme."
-                "indirect" -> "There is little direct connection to this theme."
-                else -> "Timing evidence is incomplete."
-            }
-            val evidence = listOfNotNull(
-                obj.value("balance")?.let { "Evidence · $it" },
-                periods?.let { "${it.value("aligned")} of ${it.value("evaluated")} period methods align · ${it.value("missing")} unavailable" },
-                obj.value("house")?.let { "House $it · " + listOfNotNull(obj.value("houseLord"), obj.value("division")).joinToString(" · ") },
-                obj.value("yogini")?.let { "Yogini · $it" },
-                obj.value("chara")?.let { "Chara · $it" },
-                obj.value("jupiter")?.let { "Jupiter · $it   Saturn · ${obj.value("saturn")}" },
-                obj.value("transit"), obj.value("cancellation"),
-            )
-            LifeDay(
-                listOfNotNull(obj.value("tithi"), obj.value("yoga")).joinToString(" · "),
-                hours, if (limited) null else listOfNotNull(summary, obj.value("limitation")).joinToString(" "),
-                if (limited) emptyList() else evidence, obj.value("reflection"),
-            )
+            if (stars.isEmpty() || stars.size != rows.size) null else LifeReadings(stars)
         }.getOrNull()
     }
 }

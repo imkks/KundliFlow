@@ -366,7 +366,7 @@ fun JournalScreen(
                             }
                         }
 
-                        // 2. Filter Rail (`All · Daily Logs · ★ Milestones · + Validate Date`)
+                        // 2. Filter Rail (`All · Daily Logs · ★ Milestones · Manage milestones`)
                         item(key = "journal_filters") {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(JournalFilter.entries) { filter ->
@@ -398,7 +398,7 @@ fun JournalScreen(
                                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                                         ) {
                                             Icon(Icons.Rounded.History, contentDescription = null, tint = KundliColors.Periwinkle, modifier = Modifier.size(14.dp))
-                                            Text("Open Life", style = MaterialTheme.typography.labelMedium, color = KundliColors.Periwinkle)
+                                            Text("Manage milestones", style = MaterialTheme.typography.labelMedium, color = KundliColors.Periwinkle)
                                         }
                                     }
                                 }

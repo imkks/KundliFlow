@@ -559,7 +559,7 @@ fun ChaptersSubPage(
             }
         }
 
-        // 7. LIFE & MILESTONES Interactive Card (Stitch time_expansive.png)
+        // 7. LIFE IN STARS (Stitch time_expansive.png)
         Surface(
             color = KundliColors.Surface,
             border = BorderStroke(1.dp, KundliColors.GoldHairline),
@@ -575,8 +575,8 @@ fun ChaptersSubPage(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("TIME-MACHINE & MILESTONES", style = MaterialTheme.typography.titleLarge, color = KundliColors.TextMain)
-                        Text("Explore chapters and compare dates", style = MaterialTheme.typography.bodySmall, color = KundliColors.TextMuted)
+                        Text("LIFE IN STARS", style = MaterialTheme.typography.titleLarge, color = KundliColors.TextMain)
+                        Text("Explore decades, years and quarters", style = MaterialTheme.typography.bodySmall, color = KundliColors.TextMuted)
                     }
                     Text("Open →", style = MaterialTheme.typography.labelMedium, color = KundliColors.Gold)
                 }

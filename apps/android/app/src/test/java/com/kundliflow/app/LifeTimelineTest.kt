@@ -1,6 +1,9 @@
 package com.kundliflow.app
 
-import com.kundliflow.app.data.mapper.LifeDay
+import com.kundliflow.app.data.mapper.LifeReadings
+import com.kundliflow.app.ui.time.StarScale
+import com.kundliflow.app.ui.time.quarterIndex
+import com.kundliflow.app.ui.time.starGroup
 import com.kundliflow.app.data.mapper.LifeTimeline
 import com.kundliflow.app.data.mapper.BundleMappers
 import java.time.LocalDate
@@ -40,12 +43,41 @@ class LifeTimelineTest {
         val limitedChart = chart.replaceFirst("{", """{"natal":{"time":{"timeCertainty":"unknown"}},""")
         assertTrue(LifeTimeline.parse(limitedChart).chapters.isEmpty())
         assertTrue(LifeTimeline.parse("{}").chapters.isEmpty())
-        val raw = """{"date":"2027-02-23","topic":"career","limited":true,"tithi":"Ashtami","house":10,"activity":"active"}"""
-        assertNull(LifeDay.parse(raw, "2027-02-24", "career"))
-        assertNull(LifeDay.parse(raw, "2027-02-23", "family"))
-        val day = LifeDay.parse(raw, "2027-02-23", "career")!!
-        assertEquals("Ashtami", day.almanac)
-        assertNull(day.summary)
-        assertTrue(day.evidence.isEmpty())
+        val raw = """{"scale":"quarters","limited":false,"stars":[{"key":3,"area":"Home","title":"Title","text":"Reading"}]}"""
+        assertNull(LifeReadings.parse(raw, "years"))
+        assertNull(LifeReadings.parse(raw.replace("false", "true"), "quarters"))
+        assertNull(LifeReadings.parse("{}", "quarters"))
+        val group = LifeReadings.parse(raw, "quarters")!!
+        assertEquals("Reading", group.stars[3]?.text)
+        assertNull(group.stars[2])
+    }
+
+    @Test fun partialDecadesKeepTheirValidYearsAndQuarters() {
+        val birth = LocalDate.parse("1998-09-07").quarterIndex()
+        val last = LocalDate.parse("2101-03-31").quarterIndex()
+        val range = birth..last
+        val decades = starGroup(StarScale.DECADES, birth, range)
+        assertEquals(1990, decades.selected.key)
+        assertEquals(1998, decades.requestYear)
+        val years = starGroup(StarScale.YEARS, birth, range)
+        assertEquals(listOf(1998, 1999), years.stars.map { it.key })
+        assertEquals(1998, years.requestYear)
+        assertEquals(listOf(3, 4), starGroup(StarScale.QUARTERS, birth, range).stars.map { it.key })
+        assertEquals(1, starGroup(StarScale.QUARTERS, last, range).stars.size)
+    }
+
+    @Test fun preservesFocusAndLoadsOneGroupAcrossPhoneSizes() {
+        val range = 2000 * 4 until 2050 * 4
+        for (year in 2020..2029) {
+            val focus = year * 4 + 1
+            val years = starGroup(StarScale.YEARS, focus, range)
+            assertEquals(2020, years.requestYear)
+            assertEquals(4, years.visible(StarScale.YEARS, 320).size)
+            assertTrue(years.selected in years.visible(StarScale.YEARS, 320))
+            assertEquals(10, years.visible(StarScale.YEARS, 1000).size)
+            val quarters = starGroup(StarScale.QUARTERS, years.selected.target, range)
+            assertEquals("April – June $year", quarters.selected.period)
+            assertEquals(year, quarters.requestYear)
+        }
     }
 }

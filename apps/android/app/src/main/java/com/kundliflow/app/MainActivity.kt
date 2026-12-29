@@ -703,20 +703,12 @@ private fun KundliFlowRootScreen(
                     }
 
                     MainDestination.Life -> if (activeProfile != null) {
-                        androidx.compose.runtime.key(activeProfile) {
+                        androidx.compose.runtime.key(activeProfile, state.lifeTimeline) {
                             LifeScreen(
                                 profile = activeProfile,
                                 timeline = state.lifeTimeline,
-                                onYearBrowser = { currentPage = AppPage.TimeMachine },
-                                milestones = state.milestones,
                                 fetch = viewModel::fetchLife,
-                                onAdd = viewModel::addMilestone,
-                                onAsk = { prompt -> jumpToAskTab("Life", prompt) },
-                                onTools = {
-                                    pendingKundliSubSection = "timeline"
-                                    activeDestination = MainDestination.Kundli
-                                },
-                                onJournal = { activeDestination = MainDestination.Journal },
+                                onSettings = { currentPage = AppPage.SettingsAndVault },
                             )
                         }
                     }
@@ -742,7 +734,7 @@ private fun KundliFlowRootScreen(
                         externalOpenComposer = openJournalComposer,
                         onExternalComposerHandled = { openJournalComposer = false },
                         todaySky = todaySky,
-                        onOpenTimeMachine = { activeDestination = MainDestination.Life },
+                        onOpenTimeMachine = { currentPage = AppPage.TimeMachine },
                         onAskMilestone = { ms ->
                             jumpToAskTab(
                                 "Milestone · ${ms.eventDate}",
